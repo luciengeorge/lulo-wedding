@@ -10,11 +10,13 @@
  * dances, the chairs ride. As the story starts the dots take the drawing over,
  * laid on it pixel for pixel, and give it back when the guest returns to the top.
  */
+import type { Act, PlaceName } from "./acts";
+
 import { pairFlat, pairingOrder, sampleSketch } from "./flat";
 import { atTop, grow, isTall } from "./height";
 import { createPlayer } from "./player";
-import { createScene } from "./scene";
-import { FILM_SECONDS, metresPerPixel, momentAt, towards } from "./timeline";
+import { createScene, type Place } from "./scene";
+import { film, metresPerPixel, towards } from "./timeline";
 import { buildWorld } from "./world";
 
 /** Fewer points on a phone: a smaller screen needs fewer, and has less to draw them with. */
@@ -38,13 +40,14 @@ function part<T extends HTMLElement>(root: HTMLElement, name: string) {
 /**
  * Starts the story in `section`. Aborting `signal` stops it and leaves the hero
  * as it was. `since` is when the page showed the hero, for the film's first
- * showing.
+ * showing, and `acts` are the ones this guest's story has.
  */
 export async function mountStory(
   section: HTMLElement,
   context: WebGL2RenderingContext,
   signal: AbortSignal,
   since: number,
+  acts: readonly Act[],
 ): Promise<void> {
   const stage = part(section, "stage");
   const canvas = part<HTMLCanvasElement>(section, "canvas");
@@ -55,9 +58,39 @@ export async function mountStory(
 
   await idle();
   if (signal.aborted) return;
-  const world = buildWorld(pointCount());
-  const scene = createScene(canvas, context, world);
+  const story = film(acts);
+  const count = pointCount();
+  // A place is only fetched for a guest whose story has it, and so is the tent the brunch is in.
+  const builders: Record<PlaceName, () => Promise<Omit<Place, "seat">>> = {
+    terrace: async () => {
+      const { buildTerrace, TERRACE_FLOORS, TERRACE_WALLS } = await import("./terrace");
+      return { world: buildTerrace(count), slabs: TERRACE_FLOORS, screens: TERRACE_WALLS };
+    },
+    garden: async () => {
+      const { buildGarden, GARDEN_CEILINGS, GARDEN_WALLS, GARDEN_WAY_OUT } = await import("./garden");
+      return { world: buildGarden(count), slabs: GARDEN_CEILINGS, screens: GARDEN_WALLS, last: GARDEN_WAY_OUT };
+    },
+    mountain: async () => {
+      const tent = acts.includes("brunch") ? (await import("./tent")).pitchTent : undefined;
+      return { world: buildWorld(count, undefined, tent) };
+    },
+  };
+  const places: Place[] = [];
+  for (const { name, seat } of story.places) {
+    places.push({ ...(await builders[name]()), seat });
+    // Each is a moment's work; the page gets a turn between them.
+    await idle();
+    if (signal.aborted) return;
+  }
+  // The dots leave the sketch for the first place, so it is that one they are paired with.
+  const { world, seat } = places[0] as Place;
+  const scene = createScene(canvas, context, places);
   const order = pairingOrder(world);
+  // A place turned half round to face the sketch has its left on the sketch's right.
+  if (seat && Math.cos(seat.turn) < 0) {
+    order.splice(0, 2, order[1] as Uint32Array, order[0] as Uint32Array);
+    order[2]?.reverse();
+  }
 
   let width = stage.clientWidth;
   let height = stage.clientHeight;
@@ -79,7 +112,7 @@ export async function mountStory(
     return;
   }
   grow(section);
-  const player = createPlayer(section, stage, since, FILM_SECONDS);
+  const player = createPlayer(section, stage, since, story.seconds);
   // Only for a guest who has not moved since the page opened. One who has is finding their own way.
   if (untouched) player.premiere();
 
@@ -123,7 +156,7 @@ export async function mountStory(
     p += (raw - p) * (1 - Math.exp(-dt * 5.5));
     if (Math.abs(raw - p) < 0.0002) p = raw;
 
-    const moment = momentAt(p, width / height);
+    const moment = story.at(p, width / height);
     const moving = raw > 0 || p > 0;
     // The picture is the dots' only while the story is under way.
     if (moving !== (inked.goal === 1)) {

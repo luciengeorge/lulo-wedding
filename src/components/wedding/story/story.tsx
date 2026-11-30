@@ -1,24 +1,21 @@
 import { ScriptOnce, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
+import { type Act, filmSeconds, type Line } from "./acts";
 import { atTop, isTall, keep, REGROW_SCRIPT, regrow, shrink } from "./height";
 
-/** The lines that come up as the story runs. Their timing is CAPTIONS in timeline.ts, in the same order. */
-const LINES = [
-  { eyebrow: "Saturday 17 July 2027", text: "In winter, a ski slope.", turn: "In July, a dance floor." },
-  { eyebrow: "The mountain", text: "Warm days, cooler evenings.", turn: "Bring a jacket or a shawl." },
-  { eyebrow: "The night", text: "And your dancing shoes.", turn: "We expect you on the dance floor all night long." },
-  { eyebrow: "17 · 07 · 27", text: "The moon will be all but full.", turn: "Come and dance under it." },
-] as const;
+/** Screens of scrolling to a second of story, on top of the one screen the hero is. */
+const SCREENS_A_SECOND = 0.165;
 
 /**
  * The hero, and the story it opens into.
  *
  * At rest this is the hero and nothing else. As the story starts, the pencil
  * sketch behind the names is taken over by dots, one to a pixel; the dots come
- * apart and become the place itself, and the page pins while the camera goes
- * up the slope past the two lifts and down to the dance floor at night. Then
- * the page carries on.
+ * apart and become the places of this guest's story, one after another, and
+ * the page pins while the camera goes through them: the terrace, the garden
+ * and the car out of its gate, the slope and the dance floor at night, the tent
+ * the morning after. Then the page carries on.
  *
  * It is an extra, and the page is whole without it: it stays the plain hero for
  * anyone who asked for less motion or whose device has no graphics card to draw
@@ -29,8 +26,23 @@ const LINES = [
  *
  * Scrolling plays it by hand. It also plays itself, the first time by itself:
  * player.ts, which the buttons here belong to.
+ *
+ * `acts` are the parts of the story this guest gets (acts.ts), which sets how
+ * long it is, and `lines` the text that comes up as it runs, in order. Both
+ * are the loader's to give: not every guest is told of every part.
  */
-export function Story({ children }: { children: ReactNode }) {
+export function Story({
+  acts,
+  lines,
+  children,
+}: {
+  acts: readonly Act[];
+  lines: readonly Line[];
+  children: ReactNode;
+}) {
+  const length = `${Math.round((1 + filmSeconds(acts) * SCREENS_A_SECOND) * 100)}svh`;
+  // The story is set up once, for the acts the page arrived with.
+  const story = useRef(acts);
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -70,7 +82,9 @@ export function Story({ children }: { children: ReactNode }) {
               failIfMajorPerformanceCaveat: true,
             });
         if (!context) return shrink(section);
-        return import("./controller").then(({ mountStory }) => mountStory(section, context, signal, since));
+        return import("./controller").then(({ mountStory }) =>
+          mountStory(section, context, signal, since, story.current),
+        );
       })
       // A chunk that fails to load leaves the hero as it was, which is a whole page.
       .catch(() => {
@@ -80,7 +94,7 @@ export function Story({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <div ref={ref} className="lulo-story">
+    <div ref={ref} className="lulo-story" style={{ "--story-length": length } as React.CSSProperties}>
       <ScriptOnce>{REGROW_SCRIPT}</ScriptOnce>
       <div data-story="stage" className="lulo-story-stage">
         <div data-story="dusk" aria-hidden className="lulo-story-sky lulo-story-dusk" />
@@ -90,7 +104,7 @@ export function Story({ children }: { children: ReactNode }) {
         </div>
         <canvas ref={canvasRef} data-story="canvas" aria-hidden />
         <div className="lulo-story-captions">
-          {LINES.map((line) => (
+          {lines.map((line) => (
             <p
               key={line.text}
               data-story="caption"

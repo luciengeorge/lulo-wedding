@@ -470,8 +470,9 @@
   overflow: hidden;
 }
 
+/* As long as this guest's story is: set by story.tsx. */
 .lulo-story[data-active] {
-  height: 760svh;
+  height: var(--story-length, 760svh);
 }
 
 /* As the story starts the dots take the drawing over (controller.ts), and the
