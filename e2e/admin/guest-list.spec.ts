@@ -67,8 +67,12 @@ test.describe("the guest list", () => {
     await expect(page.getByText(/^Welcome,/)).toHaveCount(0);
     expect((await backend.activity("e2e-preview")).visits).toEqual([]);
 
+    // The hero's story is set up once, for the page it arrives with, so the couple's own page has to be a new one.
+    await page.locator(".lulo-story").evaluate((story) => story.setAttribute("data-was", "preview"));
     await page.getByRole("link", { name: "EXIT" }).click();
     await expect(page.getByText("Viewing as")).toHaveCount(0);
+    await expect(page.locator(".lulo-story")).toHaveCount(1);
+    await expect(page.locator(".lulo-story[data-was]")).toHaveCount(0);
   });
 
   test("opens the home page without being asked for a name, with every event", async ({ page }) => {

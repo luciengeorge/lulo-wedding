@@ -29,6 +29,8 @@ export const Route = createFileRoute("/")({
     return { isAdmin };
   },
   loaderDeps: ({ search }) => ({ as: search.as }),
+  // The hero's story is set up once for the acts the page arrives with, so another party's page is a new page.
+  remountDeps: ({ loaderDeps }) => loaderDeps,
   loader: ({ deps }) => getHomeContent({ data: { as: deps.as } }),
   head: () => ({
     meta: seo({
