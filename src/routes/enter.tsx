@@ -191,7 +191,8 @@ function GateForm({ letIn }: { letIn: boolean }) {
           className={`${FIELD_CLASS} mt-6 short:mt-3`}
         />
 
-        {/* Every guest shares it and it is not a login, so the browser is asked not to keep it. */}
+        {/* Every guest shares it and it is not a login. A browser may still offer to
+            save it: they do not listen to `off` on a password field. */}
         {passed ? null : (
           <input
             ref={passwordField}
