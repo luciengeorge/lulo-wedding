@@ -1,4 +1,4 @@
-import { enterPassword, expect, GUEST_PASSWORD, GUEST_STATE, test as setup, visit } from "./fixtures";
+import { expect, GUEST_PASSWORD, GUEST_STATE, searchName, test as setup, visit } from "./fixtures";
 
 /**
  * Types the shared password once and saves the cookie for the guest specs, which
@@ -11,8 +11,10 @@ import { enterPassword, expect, GUEST_PASSWORD, GUEST_STATE, test as setup, visi
  */
 setup("get a device past the password", async ({ page }) => {
   await visit(page, "/enter");
-  await enterPassword(page, GUEST_PASSWORD);
-  await expect(page.getByLabel("Please enter your first and last name")).toBeVisible();
+  // The form wants a name with it. Nobody by this one is invited, and nobody needs to be.
+  await searchName(page, "Nobody Here", GUEST_PASSWORD);
+  await expect(page.getByText(/We couldn't find that name\./)).toBeVisible();
+  await expect(page.getByLabel("Password from your invitation")).toHaveCount(0);
 
   await page.context().storageState({ path: GUEST_STATE });
 });

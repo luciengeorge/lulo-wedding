@@ -19,21 +19,15 @@ test("a guest finds their name, replies, and the couple see it", async ({ browse
   const smoke = smokeClient(request, await convexSiteUrl(page), secret);
   const party = await smoke.reset();
 
-  // The shared password, once.
+  // A new device: its name and the shared password, in one form. The smoke party
+  // is "Smoke & Test", surname "Preview".
   await expect(page).toHaveURL(/\/enter/);
-  const passwordField = page.getByLabel("Please enter the password from your invitation");
-  const enter = page.getByRole("button", { name: "ENTER" });
-  await expect(async () => {
-    await passwordField.fill(password);
-    await expect(enter).toBeEnabled({ timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
-  await enter.click();
-
-  // The name search: the smoke party is "Smoke & Test", surname "Preview".
-  const nameField = page.getByLabel("Please enter your first and last name");
+  const nameField = page.getByLabel("First and last name");
+  const passwordField = page.getByLabel("Password from your invitation");
   const find = page.getByRole("button", { name: "FIND MY INVITATION" });
   await expect(async () => {
     await nameField.fill(`Smoke ${party.surname}`);
+    await passwordField.fill(password);
     await expect(find).toBeEnabled({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
   await find.click();

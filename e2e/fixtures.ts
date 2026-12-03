@@ -314,30 +314,19 @@ export async function visit(page: Page, path: string): Promise<void> {
 }
 
 /**
- * Types the shared password on /enter and submits. Same care as `searchName`
- * below: type until the button agrees, then press.
+ * Types a name into the form on /enter and submits. A device that has never been
+ * here is asked for the shared password in the same form, so it passes
+ * `password` too. The form can hydrate a beat after <main>; a value typed before
+ * then sits in the DOM while React's state stays empty and the button stays
+ * disabled. So: type until the button agrees, then press.
  */
-export async function enterPassword(page: Page, password: string) {
-  const field = page.getByLabel("Please enter the password from your invitation");
-  const enter = page.getByRole("button", { name: "ENTER" });
-  await expect(async () => {
-    await field.fill(password);
-    await expect(enter).toBeEnabled({ timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
-  await enter.click();
-}
-
-/**
- * Types a name into the name search on /enter and submits. The form can hydrate
- * a beat after <main>; a value typed before then sits in the DOM while React's
- * state stays empty and the button stays disabled. So: type until the button
- * agrees, then press.
- */
-export async function searchName(page: Page, name: string) {
-  const field = page.getByLabel("Please enter your first and last name");
+export async function searchName(page: Page, name: string, password?: string) {
+  // Matches the field either way: named in full after the password, in short beside it.
+  const field = page.getByLabel("first and last name");
   const find = page.getByRole("button", { name: "FIND MY INVITATION" });
   await expect(async () => {
     await field.fill(name);
+    if (password !== undefined) await page.getByLabel("Password from your invitation").fill(password);
     await expect(find).toBeEnabled({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
   await find.click();

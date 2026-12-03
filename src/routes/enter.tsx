@@ -1,5 +1,5 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import z from "zod";
 
 import { Monogram } from "@/components/wedding/monogram";
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/enter")({
     // and should land on what they were actually trying to open.
     if (await isGuestUnlocked()) throw redirect({ to: search.redirect ?? "/" });
   },
-  // The password comes first and is typed once per device; after it, the name search.
+  // A device gives the password once, along with its name; after that, only the name.
   loader: async () => ({ passed: await hasPassedGate() }),
   head: () => ({
     // Same preview as the save-the-date: a guest who is sent the bare link
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/enter")({
   component: GatePage,
 });
 
-/** A search that ran. "locked" never gets this far: it sends the guest back to the password. */
+/** A search that ran. "locked" never gets this far: it brings the password back. */
 type LookupResult = Exclude<Awaited<ReturnType<typeof lookupParty>>, { kind: "locked" }>;
 type GateResult = Awaited<ReturnType<typeof enterGate>>;
 
@@ -79,103 +79,59 @@ export function gateMessage(result: Exclude<GateResult, { ok: true }>): string {
 }
 
 const FIELD_CLASS =
-  "mt-6 h-[54px] w-full rounded-[3px] border border-field bg-[#fffcf7]/75 px-[18px] text-center font-display text-[18px] text-ink outline-none placeholder:text-[#a8998b] focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15 short:mt-3 short:h-12";
+  "h-[54px] w-full rounded-[3px] border border-field bg-[#fffcf7]/75 px-[18px] text-center font-display text-[18px] text-ink outline-none placeholder:text-pending focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15 short:h-12";
+// Faded with a solid tint, not opacity: on a phone the olive branch reaches behind
+// the button, and would show through it.
 const SUBMIT_CLASS =
-  "mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-caps text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 short:mt-2.5 short:h-12";
-
-function PasswordStep({ onLetIn }: { onLetIn: () => void }) {
-  const [password, setPassword] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending || password.trim() === "") return;
-    setPending(true);
-    setMessage(null);
-
-    try {
-      const result = await enterGate({ data: { password } });
-      if (result.ok) {
-        onLetIn();
-        return;
-      }
-      setMessage(gateMessage(result));
-    } catch (cause) {
-      console.error("[gate] enterGate failed", cause);
-      setMessage("Something went wrong. Please try again.");
-    }
-    setPending(false);
-  }
-
-  return (
-    <>
-      <form
-        onSubmit={onSubmit}
-        className="lulo-rise mt-5 flex w-full flex-col items-center short:mt-3"
-        style={{ "--rise-delay": "1820ms" } as React.CSSProperties}
-      >
-        <label htmlFor="guest-password" className="font-display text-[16px] text-bark lg:text-[17px]">
-          Please enter the password from your invitation
-        </label>
-
-        {/* Plain text, not dots: one short word every guest shares, typed on a
-            phone. And not a login, so nothing here should offer to save it. */}
-        <input
-          id="guest-password"
-          name="invitation-password"
-          type="text"
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="go"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          aria-invalid={message ? true : undefined}
-          aria-describedby="guest-password-status"
-          className={`${FIELD_CLASS} tracking-[0.16em] aria-invalid:border-ink`}
-        />
-
-        <button type="submit" disabled={pending || password.trim().length === 0} className={SUBMIT_CLASS}>
-          {pending ? "ONE MOMENT" : "ENTER"}
-        </button>
-      </form>
-
-      <div id="guest-password-status" role="status" aria-live="polite" className="mt-4 flex w-full flex-col gap-3">
-        {message ? <p className="font-display text-[15px] leading-[22px] text-ink">{message}</p> : null}
-      </div>
-    </>
-  );
-}
+  "mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-caps text-paper transition-[background-color,opacity] hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[color-mix(in_srgb,var(--color-ink)_45%,var(--color-paper))] short:mt-2.5 short:h-12";
 
 /**
- * `fresh` is a guest who typed the password a moment ago: the page is already on
- * screen, so the search comes up at once and takes the cursor.
+ * One form. A device that has never been here gives its name and the password
+ * together; once the password is through, only the name is ever asked again.
  */
-function NameStep({ fresh, onLocked }: { fresh: boolean; onLocked: () => void }) {
+function GateForm({ letIn }: { letIn: boolean }) {
   const router = useRouter();
   const { redirect: redirectTo } = Route.useSearch();
+  const passwordField = useRef<HTMLInputElement>(null);
+  const [passed, setPassed] = useState(letIn);
   const [query, setQuery] = useState("");
+  const [password, setPassword] = useState("");
   const [searched, setSearched] = useState<{ query: string; result: LookupResult } | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
+  const ready = query.trim() !== "" && (passed || password.trim() !== "");
+
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || query.trim() === "") return;
+    if (pending || !ready) return;
     setPending(true);
     setError(null);
+    setRefused(null);
 
     try {
+      if (!passed) {
+        const gate = await enterGate({ data: { password } });
+        if (!gate.ok) {
+          setSearched(null);
+          setRefused(gateMessage(gate));
+          setPending(false);
+          return;
+        }
+        setPassed(true);
+        setPassword("");
+      }
+
       const result = await lookupParty({ data: { query } });
       if (result.kind === "locked") {
-        onLocked();
-        return;
+        setPassed(false);
+        setSearched(null);
+      } else {
+        setSearched({ query, result });
       }
-      setSearched({ query, result });
     } catch (cause) {
-      console.error("[gate] lookupParty failed", cause);
+      console.error("[gate] search failed", cause);
       setSearched(null);
       setError("Something went wrong. Please try again.");
     }
@@ -199,7 +155,7 @@ function NameStep({ fresh, onLocked }: { fresh: boolean; onLocked: () => void })
     setPending(false);
   }
 
-  const message = error ?? (searched ? lookupMessage(searched.result, searched.query) : null);
+  const message = error ?? refused ?? (searched ? lookupMessage(searched.result, searched.query) : null);
   const found = searched?.result.kind === "matches" ? searched.result : null;
   const matches = found?.matches ?? [];
 
@@ -208,10 +164,10 @@ function NameStep({ fresh, onLocked }: { fresh: boolean; onLocked: () => void })
       <form
         onSubmit={onSubmit}
         className="lulo-rise mt-5 flex w-full flex-col items-center short:mt-3"
-        style={{ "--rise-delay": fresh ? "0ms" : "1820ms" } as React.CSSProperties}
+        style={{ "--rise-delay": "1820ms" } as React.CSSProperties}
       >
         <label htmlFor="guest-name" className="font-display text-[16px] text-bark lg:text-[17px]">
-          Please enter your first and last name
+          {passed ? "Please enter your first and last name" : "Please enter your name and password"}
         </label>
 
         <input
@@ -220,20 +176,47 @@ function NameStep({ fresh, onLocked }: { fresh: boolean; onLocked: () => void })
           type="text"
           autoComplete="name"
           autoCapitalize="words"
-          autoFocus={fresh}
+          enterKeyHint={passed ? "search" : "next"}
+          aria-label={passed ? undefined : "First and last name"}
+          placeholder={passed ? undefined : "First and last name"}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-describedby="guest-name-status"
-          className={FIELD_CLASS}
+          onKeyDown={(e) => {
+            // Return on the name goes on to the password, as it would on any form with two fields.
+            if (e.key !== "Enter" || passed || password.trim() !== "") return;
+            e.preventDefault();
+            passwordField.current?.focus();
+          }}
+          aria-describedby="gate-status"
+          className={`${FIELD_CLASS} mt-6 short:mt-3`}
         />
 
-        <button type="submit" disabled={pending || query.trim().length === 0} className={SUBMIT_CLASS}>
+        {/* Every guest shares it and it is not a login, so the browser is asked not to keep it. */}
+        {passed ? null : (
+          <input
+            ref={passwordField}
+            id="guest-password"
+            name="invitation-password"
+            type="password"
+            autoComplete="off"
+            enterKeyHint="go"
+            aria-label="Password from your invitation"
+            placeholder="Password from your invitation"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={refused ? true : undefined}
+            aria-describedby="gate-status"
+            className={`${FIELD_CLASS} mt-2.5 tracking-[0.16em] placeholder:tracking-normal aria-invalid:border-ink short:mt-2`}
+          />
+        )}
+
+        <button type="submit" disabled={pending || !ready} className={SUBMIT_CLASS}>
           {pending ? "ONE MOMENT" : "FIND MY INVITATION"}
         </button>
       </form>
 
       {/* Polite, so a screen reader hears the outcome without losing its place. */}
-      <div id="guest-name-status" role="status" aria-live="polite" className="mt-4 flex w-full flex-col gap-3">
+      <div id="gate-status" role="status" aria-live="polite" className="mt-4 flex w-full flex-col gap-3">
         {message ? <p className="font-display text-[15px] leading-[22px] text-ink">{message}</p> : null}
 
         {matches.length > 0 ? (
@@ -273,20 +256,19 @@ function NameStep({ fresh, onLocked }: { fresh: boolean; onLocked: () => void })
 
 function GatePage() {
   const { passed } = Route.useLoaderData();
-  const [step, setStep] = useState<"password" | "name" | "nameAfterPassword">(passed ? "name" : "password");
 
   return (
     <div className="relative flex min-h-svh w-full flex-col items-center justify-center overflow-hidden bg-paper [background-image:url('/art/paper-tile.webp')] bg-[length:560px_428px] bg-repeat px-6 text-ink">
       <div
         aria-hidden
-        className="lulo-sway pointer-events-none absolute -top-9 -left-12 w-[min(168px,22svh)] lg:-top-12 lg:-left-14 lg:w-[236px]"
+        className="lulo-sway pointer-events-none absolute -top-9 -left-12 w-[min(168px,20svh)] lg:-top-12 lg:-left-14 lg:w-[236px]"
         style={{ "--sway-duration": "13s" } as React.CSSProperties}
       >
         <img alt="" src="/art/olive-branch.webp" className="lulo-grow block w-full" />
       </div>
       <div
         aria-hidden
-        className="lulo-sway pointer-events-none absolute -right-12 -bottom-9 w-[min(168px,22svh)] lg:-right-14 lg:-bottom-12 lg:w-[236px]"
+        className="lulo-sway pointer-events-none absolute -right-12 -bottom-9 w-[min(168px,20svh)] lg:-right-14 lg:-bottom-12 lg:w-[236px]"
         style={
           {
             "--sway-duration": "16s",
@@ -324,11 +306,7 @@ function GatePage() {
           style={{ "--rise-delay": "1700ms" } as React.CSSProperties}
         />
 
-        {step === "password" ? (
-          <PasswordStep onLetIn={() => setStep("nameAfterPassword")} />
-        ) : (
-          <NameStep fresh={step === "nameAfterPassword"} onLocked={() => setStep("password")} />
-        )}
+        <GateForm letIn={passed} />
       </div>
     </div>
   );

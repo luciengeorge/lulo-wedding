@@ -20,8 +20,8 @@ test("the site loads and asks for the password", async ({ page }) => {
   const response = await page.goto("/");
   expect(response?.ok()).toBe(true);
   await expect(page).toHaveURL(/\/enter/);
-  await expect(page.getByLabel("Please enter the password from your invitation")).toBeVisible();
-  await expect(page.getByLabel("Please enter your first and last name")).toHaveCount(0);
+  await expect(page.getByLabel("First and last name")).toBeVisible();
+  await expect(page.getByLabel("Password from your invitation")).toBeVisible();
 });
 
 /**
