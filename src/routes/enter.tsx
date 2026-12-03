@@ -3,7 +3,7 @@ import { useState } from "react";
 import z from "zod";
 
 import { Monogram } from "@/components/wedding/monogram";
-import { enterAs, isGuestUnlocked } from "@/lib/functions/guest-gate";
+import { enterAs, enterGate, hasPassedGate, isGuestUnlocked } from "@/lib/functions/guest-gate";
 import { lookupParty } from "@/lib/functions/rsvp";
 import { safeRedirect } from "@/lib/safe-redirect";
 import { canonical, seo } from "@/lib/seo";
@@ -28,6 +28,8 @@ export const Route = createFileRoute("/enter")({
     // and should land on what they were actually trying to open.
     if (await isGuestUnlocked()) throw redirect({ to: search.redirect ?? "/" });
   },
+  // The password comes first and is typed once per device; after it, the name search.
+  loader: async () => ({ passed: await hasPassedGate() }),
   head: () => ({
     // Same preview as the save-the-date: a guest who is sent the bare link
     // lands here first, and the unfurl should still be the invitation.
@@ -40,7 +42,9 @@ export const Route = createFileRoute("/enter")({
   component: GatePage,
 });
 
-type LookupResult = Awaited<ReturnType<typeof lookupParty>>;
+/** A search that ran. "locked" never gets this far: it sends the guest back to the password. */
+type LookupResult = Exclude<Awaited<ReturnType<typeof lookupParty>>, { kind: "locked" }>;
+type GateResult = Awaited<ReturnType<typeof enterGate>>;
 
 function wordCount(value: string) {
   return value.trim().split(/\s+/).filter(Boolean).length;
@@ -66,7 +70,90 @@ export function lookupMessage(result: LookupResult, query: string): string | nul
   return "We couldn't find that name. Try another spelling, or the name of someone you are coming with.";
 }
 
-function GatePage() {
+/** What to say for a password that was not let through. */
+export function gateMessage(result: Exclude<GateResult, { ok: true }>): string {
+  if (result.reason === "rateLimited") {
+    return `That is a lot of tries. Please take a short break and try again in ${minutes(result.retryAfterMs)}.`;
+  }
+  return "That password does not match. Please check your invitation, or ask Laura or Lucien.";
+}
+
+const FIELD_CLASS =
+  "mt-6 h-[54px] w-full rounded-[3px] border border-field bg-[#fffcf7]/75 px-[18px] text-center font-display text-[18px] text-ink outline-none placeholder:text-[#a8998b] focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15 short:mt-3 short:h-12";
+const SUBMIT_CLASS =
+  "mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-caps text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 short:mt-2.5 short:h-12";
+
+function PasswordStep({ onLetIn }: { onLetIn: () => void }) {
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || password.trim() === "") return;
+    setPending(true);
+    setMessage(null);
+
+    try {
+      const result = await enterGate({ data: { password } });
+      if (result.ok) {
+        onLetIn();
+        return;
+      }
+      setMessage(gateMessage(result));
+    } catch (cause) {
+      console.error("[gate] enterGate failed", cause);
+      setMessage("Something went wrong. Please try again.");
+    }
+    setPending(false);
+  }
+
+  return (
+    <>
+      <form
+        onSubmit={onSubmit}
+        className="lulo-rise mt-5 flex w-full flex-col items-center short:mt-3"
+        style={{ "--rise-delay": "1820ms" } as React.CSSProperties}
+      >
+        <label htmlFor="guest-password" className="font-display text-[16px] text-bark lg:text-[17px]">
+          Please enter the password from your invitation
+        </label>
+
+        {/* Plain text, not dots: one short word every guest shares, typed on a
+            phone. And not a login, so nothing here should offer to save it. */}
+        <input
+          id="guest-password"
+          name="invitation-password"
+          type="text"
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          aria-invalid={message ? true : undefined}
+          aria-describedby="guest-password-status"
+          className={`${FIELD_CLASS} tracking-[0.16em] aria-invalid:border-ink`}
+        />
+
+        <button type="submit" disabled={pending || password.trim().length === 0} className={SUBMIT_CLASS}>
+          {pending ? "ONE MOMENT" : "ENTER"}
+        </button>
+      </form>
+
+      <div id="guest-password-status" role="status" aria-live="polite" className="mt-4 flex w-full flex-col gap-3">
+        {message ? <p className="font-display text-[15px] leading-[22px] text-ink">{message}</p> : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * `fresh` is a guest who typed the password a moment ago: the page is already on
+ * screen, so the search comes up at once and takes the cursor.
+ */
+function NameStep({ fresh, onLocked }: { fresh: boolean; onLocked: () => void }) {
   const router = useRouter();
   const { redirect: redirectTo } = Route.useSearch();
   const [query, setQuery] = useState("");
@@ -81,7 +168,12 @@ function GatePage() {
     setError(null);
 
     try {
-      setSearched({ query, result: await lookupParty({ data: { query } }) });
+      const result = await lookupParty({ data: { query } });
+      if (result.kind === "locked") {
+        onLocked();
+        return;
+      }
+      setSearched({ query, result });
     } catch (cause) {
       console.error("[gate] lookupParty failed", cause);
       setSearched(null);
@@ -110,6 +202,78 @@ function GatePage() {
   const message = error ?? (searched ? lookupMessage(searched.result, searched.query) : null);
   const found = searched?.result.kind === "matches" ? searched.result : null;
   const matches = found?.matches ?? [];
+
+  return (
+    <>
+      <form
+        onSubmit={onSubmit}
+        className="lulo-rise mt-5 flex w-full flex-col items-center short:mt-3"
+        style={{ "--rise-delay": fresh ? "0ms" : "1820ms" } as React.CSSProperties}
+      >
+        <label htmlFor="guest-name" className="font-display text-[16px] text-bark lg:text-[17px]">
+          Please enter your first and last name
+        </label>
+
+        <input
+          id="guest-name"
+          name="name"
+          type="text"
+          autoComplete="name"
+          autoCapitalize="words"
+          autoFocus={fresh}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-describedby="guest-name-status"
+          className={FIELD_CLASS}
+        />
+
+        <button type="submit" disabled={pending || query.trim().length === 0} className={SUBMIT_CLASS}>
+          {pending ? "ONE MOMENT" : "FIND MY INVITATION"}
+        </button>
+      </form>
+
+      {/* Polite, so a screen reader hears the outcome without losing its place. */}
+      <div id="guest-name-status" role="status" aria-live="polite" className="mt-4 flex w-full flex-col gap-3">
+        {message ? <p className="font-display text-[15px] leading-[22px] text-ink">{message}</p> : null}
+
+        {matches.length > 0 ? (
+          <>
+            <p className="font-display text-[15px] leading-[22px] text-faded">
+              {matches.length === 1 ? "Is this you?" : "Which one is you?"}
+            </p>
+            <ul className="flex flex-col border-y border-[#E7D9C4] text-left">
+              {matches.map((match) => (
+                <li key={match.choice} className="border-b border-[#E7D9C4] last:border-b-0">
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => found && void choose(found.search, match.choice)}
+                    className="flex min-h-14 w-full items-center justify-between gap-3 px-1 py-3 text-left font-display text-[18px] text-bark transition-colors hover:text-ink focus-visible:text-ink focus-visible:outline-none disabled:opacity-60"
+                  >
+                    <span>{match.displayName}</span>
+                    <span aria-hidden className="text-[20px] text-ink">
+                      ›
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+
+        {searched ? (
+          <p className="font-display text-[14px] leading-5 text-faded">
+            Can't find your name? Send Laura or Lucien a message.
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function GatePage() {
+  const { passed } = Route.useLoaderData();
+  const [step, setStep] = useState<"password" | "name" | "nameAfterPassword">(passed ? "name" : "password");
 
   return (
     <div className="relative flex min-h-svh w-full flex-col items-center justify-center overflow-hidden bg-paper [background-image:url('/art/paper-tile.webp')] bg-[length:560px_428px] bg-repeat px-6 text-ink">
@@ -160,71 +324,11 @@ function GatePage() {
           style={{ "--rise-delay": "1700ms" } as React.CSSProperties}
         />
 
-        <form
-          onSubmit={onSubmit}
-          className="lulo-rise mt-5 flex w-full flex-col items-center short:mt-3"
-          style={{ "--rise-delay": "1820ms" } as React.CSSProperties}
-        >
-          <label htmlFor="guest-name" className="font-display text-[16px] text-bark lg:text-[17px]">
-            Please enter your first and last name
-          </label>
-
-          <input
-            id="guest-name"
-            name="name"
-            type="text"
-            autoComplete="name"
-            autoCapitalize="words"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-describedby="guest-name-status"
-            className="mt-6 h-[54px] w-full rounded-[3px] border border-field bg-[#fffcf7]/75 px-[18px] text-center font-display text-[18px] text-ink outline-none placeholder:text-[#a8998b] focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15 short:mt-3 short:h-12"
-          />
-
-          <button
-            type="submit"
-            disabled={pending || query.trim().length === 0}
-            className="mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-caps text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 short:mt-2.5 short:h-12"
-          >
-            {pending ? "ONE MOMENT" : "FIND MY INVITATION"}
-          </button>
-        </form>
-
-        {/* Polite, so a screen reader hears the outcome without losing its place. */}
-        <div id="guest-name-status" role="status" aria-live="polite" className="mt-4 flex w-full flex-col gap-3">
-          {message ? <p className="font-display text-[15px] leading-[22px] text-ink">{message}</p> : null}
-
-          {matches.length > 0 ? (
-            <>
-              <p className="font-display text-[15px] leading-[22px] text-faded">
-                {matches.length === 1 ? "Is this you?" : "Which one is you?"}
-              </p>
-              <ul className="flex flex-col border-y border-[#E7D9C4] text-left">
-                {matches.map((match) => (
-                  <li key={match.choice} className="border-b border-[#E7D9C4] last:border-b-0">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => found && void choose(found.search, match.choice)}
-                      className="flex min-h-14 w-full items-center justify-between gap-3 px-1 py-3 text-left font-display text-[18px] text-bark transition-colors hover:text-ink focus-visible:text-ink focus-visible:outline-none disabled:opacity-60"
-                    >
-                      <span>{match.displayName}</span>
-                      <span aria-hidden className="text-[20px] text-ink">
-                        ›
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-
-          {searched ? (
-            <p className="font-display text-[14px] leading-5 text-faded">
-              Can't find your name? Send Laura or Lucien a message.
-            </p>
-          ) : null}
-        </div>
+        {step === "password" ? (
+          <PasswordStep onLetIn={() => setStep("nameAfterPassword")} />
+        ) : (
+          <NameStep fresh={step === "nameAfterPassword"} onLocked={() => setStep("password")} />
+        )}
       </div>
     </div>
   );

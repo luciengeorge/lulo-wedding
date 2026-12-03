@@ -1,16 +1,157 @@
-import { backend, enterAsGuest, expect, party, searchName, test, visit } from "../fixtures";
+import {
+  backend,
+  enterAsGuest,
+  enterPassword,
+  expect,
+  GUEST_PASSWORD,
+  party,
+  searchName,
+  STRANGER,
+  test,
+  visit,
+} from "../fixtures";
 
 /**
- * Getting in. There is no shared password: a guest either follows their own link
- * (arrival.spec.ts) or types their name on /enter and picks their party. Nothing
- * on the guest side is reachable before one of those, the save-the-date included.
+ * Getting in. A guest either follows their own link (arrival.spec.ts), or types
+ * the shared password once and then their name on /enter, and picks their party.
+ * Nothing on the guest side is reachable before one of those, the save-the-date
+ * included.
  *
- * How the search matches names is lookup.spec.ts; this is what getting in does.
+ * These specs start on a device already past the password (e2e/guest.setup.ts),
+ * apart from the block about the password itself. How the search matches names
+ * is lookup.spec.ts; this is what getting in does.
  */
 
 const TOKEN = "e2e-gate";
 
 test.beforeEach(() => backend.seed([party({ token: TOKEN, displayName: "Rae & Cherif", surname: "Haddad" })]));
+
+const PASSWORD_LABEL = "Please enter the password from your invitation";
+const NAME_LABEL = "Please enter your first and last name";
+
+test.describe("a device that has never been here", () => {
+  test.use(STRANGER);
+
+  test("is asked for the password first, then for a name, and lands on its own home page", async ({ page }) => {
+    await visit(page, "/");
+    await expect(page).toHaveURL(/\/enter$/);
+    await expect(page.getByLabel(PASSWORD_LABEL)).toBeVisible();
+    await expect(page.getByLabel(NAME_LABEL)).toHaveCount(0);
+
+    await enterPassword(page, GUEST_PASSWORD);
+    await expect(page.getByLabel(NAME_LABEL)).toBeFocused();
+    await expect(page.getByLabel(PASSWORD_LABEL)).toHaveCount(0);
+
+    await enterAsGuest(page, "Rae Haddad");
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("Welcome, Rae & Cherif")).toBeVisible();
+  });
+
+  test("is let in with capitals and spaces it did not mean", async ({ page }) => {
+    await visit(page, "/enter");
+    await enterPassword(page, `  ${GUEST_PASSWORD.toUpperCase()} `);
+    await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
+  });
+
+  test("is told when the password is wrong, and who to ask", async ({ page }) => {
+    await visit(page, "/enter");
+    await enterPassword(page, "not-the-password");
+
+    await expect(page.getByRole("status")).toHaveText(
+      "That password does not match. Please check your invitation, or ask Laura or Lucien.",
+    );
+    await expect(page.getByLabel(NAME_LABEL)).toHaveCount(0);
+
+    // And the right one still works after a wrong one.
+    await enterPassword(page, GUEST_PASSWORD);
+    await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
+  });
+
+  test("types the password once, not on every visit", async ({ page }) => {
+    await visit(page, "/enter");
+    await enterPassword(page, GUEST_PASSWORD);
+    await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
+
+    await visit(page, "/");
+    await expect(page).toHaveURL(/\/enter$/);
+    await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
+    await expect(page.getByLabel(PASSWORD_LABEL)).toHaveCount(0);
+  });
+
+  test("is told to take a break after too many tries, even with the right password", async ({ page }) => {
+    await backend.exhaustGuestGate();
+    await visit(page, "/enter");
+    await enterPassword(page, GUEST_PASSWORD);
+
+    await expect(page.getByRole("status")).toContainText(/That is a lot of tries\. .* try again in \d+ minutes\./);
+    await expect(page.getByLabel(NAME_LABEL)).toHaveCount(0);
+  });
+
+  test("keeps the page it asked for through the password and the search", async ({ page }) => {
+    await visit(page, "/rsvp");
+    await expect(page).toHaveURL(/\/enter\?redirect=%2Frsvp$/);
+
+    await enterPassword(page, GUEST_PASSWORD);
+    await enterAsGuest(page, "Rae Haddad");
+
+    await expect(page).toHaveURL(`/rsvp/${TOKEN}?via=remembered`);
+  });
+
+  /** The link is the better credential: every guest knows the password, one party holds the link. */
+  test('with its own link is never asked for the password, not even after "Not you?"', async ({ page }) => {
+    await visit(page, `/rsvp/${TOKEN}`);
+    await expect(page.getByText("Rae & Cherif")).toBeVisible();
+
+    await visit(page, "/");
+    await page.getByRole("button", { name: "Not you?" }).click();
+
+    await expect(page).toHaveURL(/\/enter$/);
+    await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
+    await expect(page.getByLabel(PASSWORD_LABEL)).toHaveCount(0);
+  });
+
+  test("whose party was deleted after it opened its link is asked for a name, not the password", async ({ page }) => {
+    await visit(page, `/rsvp/${TOKEN}`);
+    await expect(page.getByText("Rae & Cherif")).toBeVisible();
+
+    await backend.reset();
+    await backend.seed([party({ token: "e2e-gate-new", displayName: "Rae & Cherif", surname: "Haddad" })]);
+
+    await visit(page, "/");
+    await expect(page).toHaveURL(/\/enter$/);
+    await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
+    await expect(page.getByLabel(PASSWORD_LABEL)).toHaveCount(0);
+  });
+});
+
+/**
+ * The page only shows the search after the password, but the search is a request
+ * like any other. It has to refuse a device that skipped the page.
+ */
+test.describe("a name search sent by a device that never typed the password", () => {
+  test("finds nobody", async ({ page, browser }) => {
+    await visit(page, "/enter");
+    const sent = page.waitForRequest(
+      (request) => request.method() === "POST" && (request.postData() ?? "").includes("Rae Haddad"),
+    );
+    await searchName(page, "Rae Haddad");
+    const search = await sent;
+    await expect(page.getByText("Is this you?")).toBeVisible();
+
+    const stranger = await browser.newContext(STRANGER);
+    const headers = Object.fromEntries(
+      Object.entries(await search.allHeaders()).filter(
+        ([name]) => !name.startsWith(":") && !["cookie", "content-length", "host"].includes(name),
+      ),
+    );
+    const answer = await stranger.request.post(search.url(), { headers, data: search.postDataBuffer()! });
+    const body = await answer.text();
+    await stranger.close();
+
+    expect(body).toContain("locked");
+    expect(body).not.toContain("Rae & Cherif");
+  });
+});
 
 test.describe("a guest this device does not know", () => {
   test("is sent to the name search, and lands on their own home page once they pick themselves", async ({ page }) => {

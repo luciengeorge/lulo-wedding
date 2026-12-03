@@ -137,6 +137,10 @@ export const lookupParty = createServerFn({ method: "POST" })
   .validator(z.object({ query: z.string().trim().min(1).max(200) }))
   .handler(async ({ data }) => {
     return Sentry.startSpan({ name: "lookupParty" }, async () => {
+      // The search hands out a way in, so it is only for a device past the password.
+      const session = await useGuestSession();
+      if (session.data.unlocked !== true) return { kind: "locked" as const };
+
       const result = await fetchAuthMutation(api.rsvp.lookupByName, {
         query: data.query,
         clientKey: getClientKey(),
@@ -144,7 +148,6 @@ export const lookupParty = createServerFn({ method: "POST" })
       });
       if (result.kind !== "matches") return result;
 
-      const session = await useGuestSession();
       const search = crypto.randomUUID();
       await session.update({ matches: { search, tokens: result.matches.map((match) => match.token) } });
       return {

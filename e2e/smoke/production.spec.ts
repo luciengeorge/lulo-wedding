@@ -16,15 +16,16 @@ test.beforeEach(async ({ context, baseURL }) => {
   await passProtection(context, baseURL!);
 });
 
-test("the site loads and asks for a name", async ({ page }) => {
+test("the site loads and asks for the password", async ({ page }) => {
   const response = await page.goto("/");
   expect(response?.ok()).toBe(true);
   await expect(page).toHaveURL(/\/enter/);
-  await expect(page.getByLabel("Please enter your first and last name")).toBeVisible();
+  await expect(page.getByLabel("Please enter the password from your invitation")).toBeVisible();
+  await expect(page.getByLabel("Please enter your first and last name")).toHaveCount(0);
 });
 
 /**
- * Either a 404 while the RSVP is switched off in production, or the name search
+ * Either a 404 while the RSVP is switched off in production, or the password page
  * once it is on. Never an invitation.
  */
 test("a link that names no party opens nothing", async ({ page }) => {

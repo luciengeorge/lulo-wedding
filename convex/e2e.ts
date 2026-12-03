@@ -107,8 +107,9 @@ export const reset = internalMutation({
       await rateLimiter.reset(ctx, "rsvpSubmit", { key: party.token });
     }
     // Every spec looks names up from the same address; the lookup spec drains the
-    // bucket on purpose.
+    // bucket on purpose. The same goes for the password in front of the search.
     await resetNameLookup(ctx);
+    for (const key of LOCAL_CLIENT_KEYS) await rateLimiter.reset(ctx, "guestGate", { key });
 
     // Tracking rows hang off parties and would outlive them otherwise. Not counted:
     // the specs only assert on the three tables below.
@@ -266,6 +267,19 @@ async function resetNameLookup(ctx: MutationCtx) {
   for (const key of LOCAL_CLIENT_KEYS) await rateLimiter.reset(ctx, "nameLookup", { key });
   await rateLimiter.reset(ctx, "nameLookupGlobal");
 }
+
+/** Spends this machine's whole allowance of password tries, so the next one is refused. */
+export const exhaustGuestGate = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    assertTestDeployment();
+    for (const key of LOCAL_CLIENT_KEYS) {
+      await rateLimiter.limit(ctx, "guestGate", { key, count: 20 });
+    }
+    return null;
+  },
+});
 
 /** Spends this machine's whole name-lookup allowance, so the next search is refused. */
 export const exhaustNameLookup = internalMutation({

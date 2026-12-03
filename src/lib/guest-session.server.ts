@@ -14,6 +14,12 @@ const GUEST_SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 interface GuestSessionData {
   at?: number;
   /**
+   * This device has been let in: it typed the shared password, or it opened a
+   * party's own link, which is the better credential. It is what the name search
+   * asks for, and it outlives "Not you?".
+   */
+  unlocked?: boolean;
+  /**
    * The party this device belongs to: the token of the link they opened, or of
    * the name they picked from the search. No token means a stranger, who only
    * gets the name search. "Not you?" clears it, for a shared phone.

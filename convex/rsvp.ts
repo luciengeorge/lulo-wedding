@@ -19,7 +19,7 @@ import {
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { isAdmin } from "./lib/adminAuth";
-import { requireAppServer } from "./lib/secrets";
+import { constantTimeEqual, requireAppServer } from "./lib/secrets";
 import { rateLimiter } from "./rateLimiter";
 
 /**
@@ -517,6 +517,48 @@ export const recordVisit = mutation({
       ...(send?.partyId === party._id ? { sendId: send._id } : {}),
     });
     return null;
+  },
+});
+
+/** Guests type the password on a phone, so capitals and stray spaces are not what it checks. */
+function typedPassword(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+/**
+ * Checks the one password every guest shares, which stands in front of the name
+ * search. A party's own link needs neither.
+ *
+ * `clientKey` and `serverSecret` are as for `lookupByName` below: the limit is
+ * per IP, and only the app server is trusted to say what the IP is.
+ */
+export const verifyGuestPassword = mutation({
+  args: { password: v.string(), clientKey: v.string(), serverSecret: v.string() },
+  returns: v.union(
+    v.object({ ok: v.literal(true) }),
+    v.object({ ok: v.literal(false), reason: v.literal("wrong") }),
+    v.object({ ok: v.literal(false), reason: v.literal("rateLimited"), retryAfterMs: v.number() }),
+  ),
+  handler: async (ctx, { password, clientKey, serverSecret }) => {
+    requireAppServer(serverSecret);
+
+    const limit = await rateLimiter.limit(ctx, "guestGate", { key: clientKey });
+    if (!limit.ok) {
+      return { ok: false as const, reason: "rateLimited" as const, retryAfterMs: Math.ceil(limit.retryAfter ?? 0) };
+    }
+
+    const expected = process.env.GUEST_PASSWORD;
+    if (!expected) {
+      // Loudly, rather than letting everyone in or telling every guest they mistyped.
+      throw new Error(
+        "GUEST_PASSWORD is not set on the Convex deployment. Set it with: npx convex env set GUEST_PASSWORD '<password>'",
+      );
+    }
+
+    if (!constantTimeEqual(typedPassword(password.slice(0, 200)), typedPassword(expected))) {
+      return { ok: false as const, reason: "wrong" as const };
+    }
+    return { ok: true as const };
   },
 });
 

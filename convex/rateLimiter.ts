@@ -29,8 +29,12 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   //   their reply several times in one sitting, and the point is only to stop one
   //   link being used to fire confirmation emails in a loop.
   rsvpSubmit: { kind: "token bucket", rate: 20, period: HOUR, capacity: 8 },
+  // Guest password: attempts per client IP. Fixed window rather than a token bucket
+  //   so a whole family behind one NAT or venue wifi gets an allowance that fully
+  //   resets. The password is short and shared, so this is what makes guessing slow.
+  guestGate: { kind: "fixed window", rate: 20, period: 15 * MINUTE },
   // RSVP: name lookups per client IP. A match hands out a party's link, so this
-  //   caps how fast anyone can guess names. It is the only way in, so it is the guard.
+  //   caps how fast anyone can guess names, on the same terms as the password.
   nameLookup: { kind: "fixed window", rate: 20, period: 15 * MINUTE },
   // RSVP: name lookups across everyone. A backstop, no longer the main guard: the
   //   mutation now refuses any caller without APP_SERVER_SECRET, so `clientKey` is
