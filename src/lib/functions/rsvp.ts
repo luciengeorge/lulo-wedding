@@ -89,6 +89,9 @@ export const getRsvp = createServerFn({ method: "GET" })
         await session.update({
           token: data.token,
           at: session.data.token === data.token ? session.data.at : Date.now(),
+          // This write is the one that reaches the browser on a first visit, after
+          // the route's own, so it has to say the same: a link holder is let in.
+          unlocked: true,
         });
 
         // Stats, not the page. A guest must never see an error because a visit

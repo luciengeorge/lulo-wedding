@@ -122,6 +122,18 @@ test.describe("a device that has never been here", () => {
     await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
     await expect(page.getByLabel(PASSWORD_LABEL)).toHaveCount(0);
   });
+
+  /** Straight to /enter, so the dead party is found and the password decided in one request. */
+  test("whose party was deleted is asked for a name on /enter itself, not the password", async ({ page }) => {
+    await visit(page, `/rsvp/${TOKEN}`);
+    await expect(page.getByText("Rae & Cherif")).toBeVisible();
+
+    await backend.reset();
+
+    await visit(page, "/enter");
+    await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
+    await expect(page.getByLabel(PASSWORD_LABEL)).toHaveCount(0);
+  });
 });
 
 /**
