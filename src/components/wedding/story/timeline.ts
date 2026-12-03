@@ -69,7 +69,7 @@ const DANCE_FLOOR: Vec3 = [0, 1.9, 0];
 /** A time on the mountain's own clock, given in seconds. */
 const at = (seconds: number) => seconds / MOUNTAIN_SECONDS;
 /** Once round the dance floor: when the camera gets to it, and how long the circle takes. */
-const ROUND = { from: 17.2, seconds: 9 };
+const ROUND = { from: 11, seconds: 6 };
 /** How far round it is, 0 to 1: it sets off gently, and comes to rest as gently. */
 function circled(t: number, ramp = 0.24) {
   const top = 1 / (1 - ramp);
@@ -87,7 +87,7 @@ const KEYS: Key[] = [
   { at: OPENING, target: FLAT.target, radius: FLAT.radius, elevation: 0, azimuth: 0, fit: 0 },
   // The whole slope, from below, the party at its foot.
   { at: ARRIVED, target: [0, 18.5, -15], radius: 92, elevation: 1, azimuth: 0, fit: 0.8 },
-  { at: at(12.4), target: [0, 17.5, -15], radius: 82, elevation: 2, azimuth: -8, fit: 0.8 },
+  { at: at(9.3), target: [0, 17.5, -15], radius: 86, elevation: 2, azimuth: -5, fit: 0.8 },
   // Down to the dance floor as the light goes, and once round it.
   ...Array.from({ length: 10 }, (_, i): Key => {
     const t = i / 9;
@@ -107,10 +107,8 @@ const KEYS: Key[] = [
 
 /** The mountain's lines of text, and the stretch of that act each is up for. */
 export const CAPTIONS = [
-  { from: at(8), to: at(12.6) },
-  { from: at(13.4), to: at(17.8) },
-  { from: at(18.8), to: at(24.6) },
-  { from: at(27), to: 2 },
+  { from: at(8.2), to: at(12) },
+  { from: at(12.8), to: 2 },
 ] as const;
 
 /** Where the car is, and which way it points: x, y, z, and the turn about the upright. */
@@ -192,7 +190,7 @@ export function momentAt(p: number, aspect: number): Moment {
     from: 0,
     to: 0,
     turn: 0,
-    night: inOut(span(p, at(12.8), at(18))),
+    night: inOut(span(p, at(9.2), at(11.8))),
     caption: CAPTIONS.findIndex((caption) => p >= caption.from && p < caption.to),
     lift: liftFor(aspect) * morph,
     car: PARKED,
@@ -325,58 +323,74 @@ const on = (seconds: number) => seconds / TERRACE_SECONDS;
  * sketch, 1 as it sets off for the door in the back of the pergola. The house
  * stands along -z there and the valley is to +z (terrace.ts), so the camera
  * starts out over the valley, comes along the terrace over the dancing, and
- * looks out at the sunset from under the pergola.
+ * in under the pergola, where the door is.
  */
 const TERRACE_KEYS: Key[] = [
   { at: 0, target: FLAT.target, radius: FLAT.radius, elevation: 0, azimuth: 0, fit: 0 },
   // As a drone sees it: the house, the terrace along its front, the pergola at the far end, the lights coming on.
-  { at: on(2.6), target: [0.5, 2.5, -0.5], radius: 46, elevation: 21, azimuth: -32, fit: 1 },
-  { at: on(4), target: [0.5, 2.5, -0.5], radius: 42.5, elevation: 20, azimuth: -36, fit: 1 },
+  { at: on(2), target: [0.5, 2.5, -0.5], radius: 46, elevation: 21, azimuth: -32, fit: 1 },
+  { at: on(2.8), target: [0.5, 2.5, -0.5], radius: 43.5, elevation: 20, azimuth: -35, fit: 1 },
   // Down to the round balcony, and along the terrace over the dancing.
-  { at: on(6), target: [-2.5, 1.6, 0.3], radius: 12.8, elevation: 7.5, azimuth: -88.6, fit: 0 },
-  { at: on(7.5), target: [7.5, 1.2, 0.8], radius: 10.2, elevation: 13.6, azimuth: -95.8, fit: 0 },
-  // In under the pergola, and round to face the sunset, from a little below so the sky has the top of the picture.
-  { at: on(8.3), target: [10.8, 1.3, 0.9], radius: 5.55, elevation: 9, azimuth: -103.5, fit: 0 },
-  { at: on(9.4), target: [11.2, 2.3, 2], radius: 7.6, elevation: -4.1, azimuth: -180, fit: 0 },
+  { at: on(3.9), target: [-2.5, 1.6, 0.3], radius: 12.8, elevation: 7.5, azimuth: -88.6, fit: 0 },
+  { at: on(4.8), target: [7.5, 1.2, 0.8], radius: 10.2, elevation: 13.6, azimuth: -95.8, fit: 0 },
+  // On towards the pergola: where it is heading as it is taken by hand, and never gets to.
+  { at: on(5.3), target: [10.8, 1.3, 0.9], radius: 5.55, elevation: 9, azimuth: -103.5, fit: 0 },
 ];
-/** Where the orbiting stops, and the camera is taken by hand for the way out. */
-const SUNSET = TERRACE_KEYS[TERRACE_KEYS.length - 1] as Key;
+/**
+ * The camera is taken by hand for the way out. Over the dancing the two fly the
+ * same line, and there the one gives way to the other, so that it never stops.
+ */
+const BY_HAND = { from: on(3.9), to: on(4.8) };
+/** One of the terrace's keys as the walk out has it, on the walk's clock. */
+const flown = (key: Key): Shot => ({
+  at: (key.at - 1) * TERRACE_SECONDS,
+  pos: standing(key),
+  look: key.target,
+  fit: key.fit,
+});
 
-/** The couple at the rail, and the last of the way to them, which both ways into the garden share. */
+/** The couple at the rail, and where both ways into the garden come to rest in front of them. */
 const AT_THE_RAIL: Vec3 = [20.3, 3.95, -44.5];
-const OVER_THE_AISLE: Vec3 = [14, 4.8, -44.4];
 /** Low, just over the heads of the front rows, so that the valley is behind the two of them. */
 const CLOSER: Vec3 = [15.3, 4.2, -44.45];
 
 const DOOR_X = (DOORWAY.x0 + DOORWAY.x1) / 2;
 /**
- * The way from the terrace to the ceremony, in one walk: round from the sunset
- * past a last look at the dancing, through the door in the back of the pergola,
- * down the alley at the height of someone walking and at a run, up the lit
- * steps, and over the guests' heads to the rail. In seconds from the dots starting through the
- * door: the terrace has what comes before, the garden what comes after they
- * have all gone through, and while they go the two agree.
+ * The way from the terrace to the ceremony, in one move: along the terrace, in
+ * under the pergola and round to the left in one curve, slowing into it, to the
+ * door in its back wall; through it and down the alley at a run; and slower
+ * again from the foot of the lit steps, up them and round over the guests'
+ * heads to the rail. In seconds from the dots starting through the door: the
+ * terrace has what comes before, the garden what comes after they have all
+ * gone through, and while they go the two agree.
  */
 const WAY: Shot[] = [
-  { at: (SUNSET.at - 1) * TERRACE_SECONDS, pos: standing(SUNSET), look: SUNSET.target },
-  { at: -1.36, pos: [11.9, 1.72, -2.8], look: [4, 1.5, -1.2] },
-  { at: -0.48, pos: [9.6, 1.68, -0.3], look: [6.5, 1.8, -5] },
-  // Facing the door, the lamps of the alley showing through it, and already on the way in.
-  { at: 0, pos: [DOOR_X + 0.8, 1.66, -1], look: [DOOR_X, 2.3, DOORWAY.z] },
-  { at: DOORWAY_SECONDS / 2, pos: [DOOR_X, 1.64, DOORWAY.z + 0.3], look: [6.8, 1.55, -20] },
-  { at: DOORWAY_SECONDS, pos: [6.7, 1.62, -11.6], look: [6.6, 1.45, -30] },
-  { at: DOORWAY_SECONDS + 1.5, pos: [6.6, 1.62, -26], look: [6.6, 2.4, -36] },
-  { at: DOORWAY_SECONDS + 2.4, pos: [6.6, 4.25, -33.3], look: [9.5, 4.2, -40.5] },
-  { at: DOORWAY_SECONDS + 3.1, pos: [9.5, 5.3, -38.5], look: [17, 4, -44.3] },
-  { at: DOORWAY_SECONDS + 4.3, pos: OVER_THE_AISLE, look: AT_THE_RAIL },
+  // Along the terrace as the orbit flies it, down from the drone's view and over the dancing.
+  ...TERRACE_KEYS.slice(2, 5).map(flown),
+  // Slower, on the valley side of the terrace, and already looking round to the pergola's back wall.
+  { at: -0.9, pos: [2.6, 3, 0.05], look: [8.1, 1.5, -2.4] },
+  { at: -0.5, pos: [6.3, 2.45, 0.3], look: [9.3, 1.8, -4.3] },
+  { at: -0.25, pos: [7.65, 2.1, -0.7], look: [8.45, 1.95, -5.6] },
+  // Facing the door, the lamps of the alley showing through it, and from here straight through and faster.
+  { at: 0, pos: [8.05, 1.85, -2.4], look: [DOOR_X + 0.2, 2, DOORWAY.z - 0.5] },
+  { at: DOORWAY_SECONDS / 2, pos: [7.35, 1.64, DOORWAY.z - 0.1], look: [6.7, 1.55, -20] },
+  { at: DOORWAY_SECONDS - 0.2, pos: [6.78, 1.62, -11], look: [6.6, 1.5, -27] },
+  { at: DOORWAY_SECONDS + 0.1, pos: [6.62, 1.62, -17.7], look: [6.6, 1.9, -33] },
+  { at: DOORWAY_SECONDS + 0.3, pos: [6.6, 1.64, -23.1], look: [6.7, 2.6, -36] },
+  // The foot of the lit steps. From here it is slower all the way, and looks round to the two of them as it climbs.
+  { at: DOORWAY_SECONDS + 0.5, pos: [6.6, 1.72, -27.3], look: [6.9, 3.4, -38.5] },
+  { at: DOORWAY_SECONDS + 1, pos: [6.95, 4.45, -34], look: [11.3, 4.3, -41.5] },
+  { at: DOORWAY_SECONDS + 1.5, pos: [8.6, 5.1, -38.4], look: [16.5, 4.1, -44.2] },
+  { at: DOORWAY_SECONDS + 2, pos: [10.55, 5.05, -41.15], look: [19, 4, -44.4] },
+  { at: DOORWAY_SECONDS + 2.5, pos: [12.1, 4.95, -42.95], look: AT_THE_RAIL },
+  { at: DOORWAY_SECONDS + 3, pos: [13.35, 4.85, -43.9], look: AT_THE_RAIL },
+  { at: DOORWAY_SECONDS + 3.4, pos: [14, 4.8, -44.4], look: AT_THE_RAIL },
+  { at: DOORWAY_SECONDS + 4, pos: [14.75, 4.45, -44.43], look: AT_THE_RAIL },
   { at: DOORWAY_SECONDS + GARDEN_SECONDS.walk, pos: CLOSER, look: AT_THE_RAIL },
 ];
 
 /** The terrace's lines of text, and the stretch of that act each is up for. */
-export const TERRACE_CAPTIONS = [
-  { from: on(1.5), to: on(4.6) },
-  { from: on(5.6), to: on(10.2) },
-] as const;
+export const TERRACE_CAPTIONS = [{ from: on(1.3), to: on(5.6) }] as const;
 
 /** How dark the terrace gets: dusk, with the lamps on. It never gets to night. */
 const DUSK = 0.56;
@@ -392,13 +406,17 @@ const terrace: Track = {
     const q = t / TERRACE_SECONDS;
     return {
       // It runs on past its end, through the door, while the dots go on to the garden.
-      pose: q > SUNSET.at ? shotAt(WAY, t - TERRACE_SECONDS, aspect) : posed(orbitAt(TERRACE_KEYS, q, aspect)),
-      night: DUSK * inOut(span(q, on(2.8), on(5))),
+      pose: between(
+        posed(orbitAt(TERRACE_KEYS, q, aspect)),
+        shotAt(WAY, t - TERRACE_SECONDS, aspect),
+        inOut(span(q, BY_HAND.from, BY_HAND.to)),
+      ),
+      night: DUSK * inOut(span(q, on(2.1), on(3.8))),
       line: upAt(TERRACE_CAPTIONS, q),
       act: "terrace",
-      morph: inOut(span(q, 0, on(2.6))),
+      morph: inOut(span(q, 0, on(2))),
       // The way through the door is not there to be seen until the camera turns to it.
-      cue: inOut(span(t, TERRACE_SECONDS - 2, TERRACE_SECONDS - 1)),
+      cue: inOut(span(t, TERRACE_SECONDS - 1.3, TERRACE_SECONDS - 0.5)),
     };
   },
 };
@@ -408,25 +426,28 @@ const terrace: Track = {
 /** Or in from the road, for a story that starts here: the white gate, the drive under its trees, the path, and down the aisle. */
 const ARRIVE: Shot[] = [
   { at: 0, pos: [GATE.x, 10, ROAD.z1 - 58.5], look: [GATE.x, 10, ROAD.z1 + 1.5] },
-  { at: 3.4, pos: [GATE.x, 7.6, -164], look: [GATE.x, 4.6, -132], fit: 0.5 },
-  { at: 5.2, pos: [GATE.x, 6.9, -158], look: [GATE.x, 4.6, -130], fit: 0.5 },
-  { at: 7.6, pos: [-7.9, 7, -137], look: [-8.2, 5, -112] },
+  { at: 2.1, pos: [GATE.x, 7.4, -162], look: [GATE.x, 4.6, -131], fit: 0.5 },
+  { at: 3.1, pos: [-7.9, 7, -137], look: [-8.2, 5, -112] },
   // Down the left hand lane, clear of the trees on the island, and across to the path once past its end.
-  { at: 10.2, pos: [-8.6, 6, -88], look: [-7.6, 4.2, -66] },
+  { at: 4.4, pos: [-8.6, 6, -88], look: [-7.6, 4.2, -66] },
   // With a look at the car that is waiting at the end of the path.
-  { at: 11.6, pos: [-8.5, 5.8, -69.5], look: [-2.8, 3.3, -61] },
-  { at: 12.6, pos: [-5, 5.6, -61.5], look: [2, 4.2, -50] },
-  { at: 14.2, pos: [-2.4, 5.6, -47.2], look: [10, 4, -44.6] },
-  { at: 16.6, pos: OVER_THE_AISLE, look: AT_THE_RAIL },
+  { at: 5, pos: [-8.5, 5.8, -69.5], look: [-2.8, 3.3, -61] },
+  { at: 5.4, pos: [-5, 5.6, -61.5], look: [5, 4.2, -52.5] },
+  // Round onto the aisle and over the guests' heads, slower all the way to the two of them.
+  { at: 5.9, pos: [-2.85, 5.6, -51.45], look: [9, 4, -46] },
+  { at: 6.4, pos: [1.3, 5.5, -46], look: [17, 4, -44.6] },
+  { at: 6.9, pos: [6.65, 5.3, -44.67], look: AT_THE_RAIL },
+  { at: 7.4, pos: [10.75, 5.05, -44.5], look: AT_THE_RAIL },
+  { at: 7.9, pos: [13.95, 4.6, -44.46], look: AT_THE_RAIL },
   { at: GARDEN_SECONDS.arrive, pos: CLOSER, look: AT_THE_RAIL },
 ];
 /** Where the garden stands for a story that starts in it: turned to face the hero's sketch, the road where the sketch is. */
 const FROM_THE_ROAD: Seat = { at: [GATE.x, 0, ROAD.z1 + 1.5], turn: Math.PI };
 
 /**
- * And out: back from the rail to the car at the end of the path, round the
- * turning circle with it, and behind it down the drive. The dots leave for the
- * mountain as it nears the gate, and it runs on meanwhile, the camera still
+ * And out: back from the rail to the car at the end of the path, which waits
+ * facing the gate, and behind it straight down the drive. The dots leave for
+ * the mountain as it nears the gate, and it runs on meanwhile, the camera still
  * behind it: out through the gate, left onto the road and off up the hill. In
  * seconds from the couple leaving the rail.
  */
@@ -434,25 +455,26 @@ const LEAVE = GARDEN_SECONDS.leave;
 const AWAY: Shot[] = [
   { at: 0, pos: CLOSER, look: AT_THE_RAIL },
   // Round and back over the guests' heads, under the trees.
-  { at: 1, pos: [10.5, 5.3, -46.3], look: [3, 3.6, -55.5] },
-  { at: 1.9, pos: [-6.3, 5.8, -56.8], look: [-3.3, 3.1, -62.3] },
-  { at: 3.9, pos: [-7.4, 7.4, -59.5], look: [-3.3, 3.1, -62.3] },
+  { at: 0.7, pos: [10.5, 5.3, -46.3], look: [3, 3.6, -55.5] },
+  // Down the path to the car, from behind it, the drive ahead of them both.
+  { at: 1.4, pos: [-3.1, 6.1, -51], look: [-3.3, 3.1, -62.3] },
+  { at: 2.1, pos: [-3.2, 6.6, -54], look: [-3.5, 3.1, -68] },
   // From here on it rides with the car.
-  { at: LEAVE + 0.8, pos: [-5.6, 8.5, -128], look: [-3.3, 3.1, -62.3] },
+  { at: LEAVE + 0.8, pos: [-4.4, 8, -118], look: [-3.7, 3.4, -128] },
 ];
 /** How far along its way the car is. It pulls away as the camera reaches it. */
 const DRIVEN = {
-  at: [1.8, 2.5, 4.5, LEAVE, LEAVE + 1.3, LEAVE + TURN_SECONDS],
-  metres: [0, 4, 36, TO_GATE - 30, TO_GATE, TO_GATE + 40],
+  at: [1.1, 1.6, 2.7, LEAVE, LEAVE + 1.1, LEAVE + TURN_SECONDS],
+  metres: [0, 3, 22, TO_GATE - 28, TO_GATE, TO_GATE + 40],
 };
 /** How much the camera rides with the car, and how much it looks at it. */
-const RIDES = { at: [3.9, 5.2], share: [0, 1] };
-const WATCHES = { at: [1.3, 1.9], share: [0, 1] };
+const RIDES = { at: [1.9, 2.9], share: [0, 1] };
+const WATCHES = { at: [0.8, 1.3], share: [0, 1] };
 /** Riding, it comes along behind and above the car, on the line the car took. Watching, it looks at it, or a little ahead of it down the drive; and over it, once it is on the road, to where the road goes. */
 const BEHIND = { back: 9.5, side: 0.3, up: 3.3 };
-const AHEAD = { at: [1.9, 5.2, LEAVE + 0.6, LEAVE + 1.4], by: [0, -3.5, -2, 0], up: [0.55, 0.9, 0.8, 0.8] };
+const AHEAD = { at: [1.4, 3, LEAVE + 0.5, LEAVE + 1.1], by: [0, -3.5, -2, 0], up: [0.55, 0.9, 0.8, 0.8] };
 /** And once it is through the gate, the camera looks on past it, up the road it has turned onto, to where the party is. */
-const BEYOND = { at: [LEAVE + 1.4, LEAVE + 2.3], share: [0, 1] };
+const BEYOND = { at: [LEAVE + 1.1, LEAVE + 1.9], share: [0, 1] };
 
 function away(t: number, aspect: number): { pose: Pose; car: Car } {
   const metres = through(DRIVEN.at, DRIVEN.metres, t);
@@ -471,18 +493,13 @@ function away(t: number, aspect: number): { pose: Pose; car: Car } {
   };
 }
 
-/** The garden's lines: the way in, the ceremony, the car. When each is up depends on the way in. */
+/** The garden's lines: the ceremony, then the car. When the first is up depends on the way in. */
 const GARDEN_CAPTIONS = {
-  walk: [
-    // The first comes up at the door, while the dots are still going through it.
-    { from: -1.7, to: 1.8 },
-    { from: 2.5, to: GARDEN_SECONDS.walk - 0.2 },
-  ],
-  arrive: [
-    { from: 3, to: 8.4 },
-    { from: 13.4, to: GARDEN_SECONDS.arrive - 0.2 },
-  ],
-  leave: { from: 1.6, to: LEAVE - 0.2 },
+  // It comes up in the alley, on the way, and stays while the camera rests on the two of them.
+  walk: [{ from: 0.2, to: GARDEN_SECONDS.walk - 0.2 }],
+  // Or on the way down the drive.
+  arrive: [{ from: 4.2, to: GARDEN_SECONDS.arrive - 0.2 }],
+  leave: { from: 0.4, to: LEAVE - 0.1 },
 } as const;
 
 function garden(way: "walk" | "arrive"): Track {
@@ -492,17 +509,17 @@ function garden(way: "walk" | "arrive"): Track {
     place: "garden",
     seconds: first + LEAVE,
     // It follows the car out through the gate before it looks up the hill.
-    stays: 1.2,
+    stays: 1,
     at(t, aspect) {
       if (t < first) {
         return {
           // From the terrace its clock is already running as the dots come through the door.
           pose: way === "walk" ? shotAt(WAY, t + DOORWAY_SECONDS, aspect) : shotAt(ARRIVE, t, aspect),
-          // From the terrace it is still dusk at the door, and day by the foot of the steps.
-          night: way === "walk" ? DUSK * (1 - inOut(span(t, 0.1, 1.5))) : 0,
+          // From the terrace it is still dusk at the door, and day by the top of the steps.
+          night: way === "walk" ? DUSK * (1 - inOut(span(t, 0, 0.9))) : 0,
           line: upAt(GARDEN_CAPTIONS[way], t),
           act: "garden",
-          morph: way === "arrive" ? inOut(span(t, 0, 3.2)) : 1,
+          morph: way === "arrive" ? inOut(span(t, 0, 2.1)) : 1,
           car: [car0.at[0], car0.at[1], car0.at[2], car0.yaw],
           cue: 0,
         };
@@ -513,10 +530,10 @@ function garden(way: "walk" | "arrive"): Track {
       return {
         pose,
         night: 0,
-        line: since >= line.from && since < line.to ? 2 : -1,
+        line: since >= line.from && since < line.to ? 1 : -1,
         act: "garden",
         car,
-        cue: inOut(span(since, 0.5, 1.2)),
+        cue: inOut(span(since, 0.3, 0.9)),
       };
     },
   };
@@ -562,8 +579,8 @@ function brunch(aspect: number): Shot[] {
   const last = posed(mountainOrbit(1, aspect));
   return [
     { at: 0, pos: last.position, look: last.target },
-    { at: 3.4, pos: [-13, TENT.y + 5, 6], look: [TENT.x + 4, TENT.y + 1.5, TENT.back + 4] },
-    { at: 5.6, pos: [TENT.x + 7, TENT.y + 3, TENT.front + 14], look: [TENT.x, TENT.y + 1.9, TENT.back + 4], fit: 0.9 },
+    { at: 2.2, pos: [-13, TENT.y + 5, 6], look: [TENT.x + 4, TENT.y + 1.5, TENT.back + 4] },
+    { at: 3.6, pos: [TENT.x + 7, TENT.y + 3, TENT.front + 14], look: [TENT.x, TENT.y + 1.9, TENT.back + 4], fit: 0.9 },
     // And slowly in on its open side, the whole of it still in the picture.
     {
       at: BRUNCH_SECONDS,
@@ -579,11 +596,11 @@ const morning: Track = {
   at(t, aspect) {
     return {
       pose: shotAt(brunch(aspect), t, aspect),
-      night: 1 - inOut(span(t, 0.2, 3)),
-      line: t >= 2.6 ? 0 : -1,
+      night: 1 - inOut(span(t, 0.1, 2)),
+      line: t >= 1.4 ? 0 : -1,
       act: "brunch",
       // The dancers have gone home, and the tables in the tent are full.
-      cue: inOut(span(t, 0.8, 2.4)),
+      cue: inOut(span(t, 0.5, 1.6)),
     };
   },
 };

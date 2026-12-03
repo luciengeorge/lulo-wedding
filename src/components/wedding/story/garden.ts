@@ -32,7 +32,7 @@ import {
   WHITE,
   type World,
 } from "./cloud";
-import { createKit } from "./draw";
+import { createKit, LEAF } from "./draw";
 import {
   AISLE,
   ALLEY,
@@ -106,16 +106,31 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
   const where = (x: number, _y: number, z: number): number =>
     z > DRIVE.from - 1.5 ? GROUP.party : x < GATE.x ? GROUP.left : GROUP.right;
   const kit = createKit(cloud, where);
-  const { dots, dot, ink, soft, faint, leaf, green, bulb, halo, seg, path, patch, disc, ball, crate, lamp, archWidth } =
-    kit;
+  const { dots, dot, ink, soft, faint, bulb, halo, seg, path, patch, disc, ball, crate, lamp, archWidth } = kit;
+
+  /**
+   * Leaves, grass and petals as a brush lays them: round dabs that keep their
+   * size on the ground. A crown or a lawn made of pencil marks is a dusting
+   * from across the garden; the same number of dabs is green.
+   */
+  const dab = (c: RGB, a: number, size: number): Mat => ({ ...paint(c, a), size, solid: true });
+  const leaf = dab(LEAF, 0.7, 6);
+  const green = dab(FOLIAGE, 0.72, 6);
+  /** For what grows in a pot, where a full dab would be bigger than the plant. */
+  const sprig = dab(LEAF, 0.72, 3);
+  const CROWN = [dab(LEAF, 0.64, 10), dab(FOLIAGE, 0.6, 9), dab([150, 170, 88], 0.5, 11)];
+  const GRASS = [dab([122, 152, 78], 0.42, 16), dab(LEAF, 0.3, 13)];
+  /** The beds as the house plants them in summer: red, pink, white and purple, a colour at a time. */
+  const PETALS = [dab([196, 36, 48], 0.9, 5), dab(PINK, 0.9, 5), dab(WHITE, 0.92, 5), dab([128, 84, 164], 0.9, 5)];
+  const petal = (along: number) => PETALS[Math.floor(Math.abs(along)) % PETALS.length] as Mat;
 
   const mortar = pencil(0.36, 0.2, 0.9);
   const stoneWash = paint(STONE, 0.5);
   const tile = paint(TERRACOTTA, 0.5);
   const concrete = paint(CONCRETE, 0.34);
   const plaster: Mat = { ...paint(WHITE, 0.42), night: [255, 236, 204], nightA: 0.5 };
-  const conifer = paint(CONIFER, 0.74);
-  const cedar = paint(BLUE_GREEN, 0.68);
+  const conifer = dab(CONIFER, 0.74, 7);
+  const cedar = dab(BLUE_GREEN, 0.68, 8);
   const bark = pencil(0.78, 0.52, 1.6);
   const shutter = paint(SHUTTER, 0.82);
   const water = paint(WATER, 0.6);
@@ -267,7 +282,6 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
         );
       }
     } else {
-      const lit = paint(FOLIAGE, 0.62);
       for (let i = 0; i < n * 0.86; i++) {
         const u = rnd() * 2 - 1;
         const ang = rnd() * TAU;
@@ -276,7 +290,7 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
           top[0] + Math.cos(ang) * q * r,
           y + (clear + h) / 2 + (u * (h - clear)) / 2,
           top[2] + Math.sin(ang) * q * r,
-          rnd() < 0.5 ? leaf : rnd() < 0.5 ? green : lit,
+          pick(CROWN),
         );
       }
     }
@@ -583,14 +597,7 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
   for (let z = A.from - 4.8; z > A.to + 2; z -= 1.15) {
     const pot = rnd() < 0.5;
     disc(A.x0 + 0.21, 0.8, z, 0.11, dots(16), soft);
-    ball(
-      A.x0 + 0.21,
-      pot ? 1.02 : 1.1,
-      z,
-      [0.17, pot ? 0.2 : 0.3, 0.17],
-      dots(pot ? 60 : 90),
-      rnd() < 0.5 ? leaf : green,
-    );
+    ball(A.x0 + 0.21, pot ? 1.02 : 1.1, z, [0.17, pot ? 0.2 : 0.3, 0.17], dots(pot ? 60 : 90), sprig);
   }
   // Its floor: a runner of grey boards between pale borders.
   patch([mid - 0.8, 0, A.to], [1.6, 0, 0], [0, 0, A.from - A.to], 46, pencil(0.34, 0.2, 0.95), {
@@ -663,7 +670,13 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
 
   // The lawn beside it, shut in by a hedge.
   const SIDE = { x1: 17, z0: A.from + 1.5, z1: A.to };
-  patch([A.x1 + 0.3, 0, SIDE.z1], [SIDE.x1 - A.x1 - 0.3, 0, 0], [0, 0, SIDE.z0 - SIDE.z1], 5, green);
+  patch(
+    [A.x1 + 0.3, 0, SIDE.z1],
+    [SIDE.x1 - A.x1 - 0.3, 0, 0],
+    [0, 0, SIDE.z0 - SIDE.z1],
+    5,
+    dab([122, 152, 78], 0.42, 8),
+  );
   hedge([SIDE.x1, SIDE.z1 - 3], [SIDE.x1, SIDE.z0], 0, 2.6, 0.8, 60);
   hedge([A.x1 + 0.4, SIDE.z0], [SIDE.x1, SIDE.z0], 0, 2.6, 0.8, 60);
   for (const [x, z] of [
@@ -771,7 +784,7 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
   stone([F.x - 3.2, P.z1 + 0.25], [F.x + 3.2, P.z1 + 0.25], Y, Y + 2.3, undefined, 26);
   for (const s of [-1, 1]) {
     crate(F.x + s * 3.2 - 0.3, F.x + s * 3.2 + 0.3, Y, Y + 2.7, P.z1 + 0.05, P.z1 + 0.6, ink, stoneWash, 18, 40);
-    ball(F.x + s * 3.2, Y + 3.05, P.z1 + 0.32, [0.34, 0.36, 0.34], dots(160), leaf);
+    ball(F.x + s * 3.2, Y + 3.05, P.z1 + 0.32, [0.34, 0.36, 0.34], dots(160), sprig);
     // A carved cross on the wall each side.
     for (let i = 0; i < dots(70); i++) {
       const a = rnd() * TAU;
@@ -779,7 +792,7 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
       dot(F.x + s * 1.9 + Math.cos(a) * q, Y + 1.5 + Math.sin(a) * q, P.z1 + 0.27, soft);
     }
   }
-  hedge([P.x0 + 6, P.z1 - 0.1], [P.x1, P.z1 - 0.1], Y, 4.2, 0.6, 30, paint([62, 92, 58], 0.72));
+  hedge([P.x0 + 6, P.z1 - 0.1], [P.x1, P.z1 - 0.1], Y, 4.2, 0.6, 30, dab([62, 92, 58], 0.72, 6));
 
   // The open side: a low wall and the white rail, two benches, a little iron arbour, and the view.
   const R = P.x1;
@@ -923,7 +936,7 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
     );
   lanterns(PATH.x0 + 0.1, Y, -42.6);
   crate(PATH.x0 - 0.1, PATH.x0 + 0.5, Y, Y + 0.55, -44.3, -43.7, soft, paint(TERRACOTTA, 0.8), 20, 80);
-  ball(PATH.x0 + 0.2, Y + 2.1, -44, [0.7, 0.9, 0.7], dots(200), paint(FOLIAGE, 0.6));
+  ball(PATH.x0 + 0.2, Y + 2.1, -44, [0.7, 0.9, 0.7], dots(200), green);
   seg([PATH.x0 + 0.2, Y + 0.55, -44], [PATH.x0 + 0.2, Y + 1.5, -44], soft, 20);
 
   // ---------- the lawn ----------
@@ -935,9 +948,13 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
     const z = lerp(LAWN.z1, LAWN.z0, rnd());
     // Not where the house and the drive are.
     if ((z > WING.z && x > WING.x0) || (z < DRIVE.from && x > DRIVE.x0 - 0.3)) continue;
-    dot(x, Y + rnd() * 0.07, z, rnd() < 0.5 ? green : paint(FOLIAGE, 0.5));
+    dot(x, Y + rnd() * 0.07, z, pick(GRASS));
   }
-  seg([LAWN.x1, Y, GARDEN_WALL.to], [LAWN.x1, Y, DRIVE.from], soft, 14);
+  // A border of flowers along its edge, where the path runs beside it.
+  for (let i = 0; i < dots((GARDEN_WALL.to - DRIVE.from) * 14); i++) {
+    const z = lerp(DRIVE.from, GARDEN_WALL.to, rnd());
+    dot(LAWN.x1 - rnd() * 0.55, Y + 0.08 + rnd() * 0.22, z, rnd() < 0.3 ? leaf : petal(z / 2.4));
+  }
   // Stepping stones across it, two lines of them.
   for (const [a, b] of [
     [
@@ -1003,12 +1020,12 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
     const z = lerp(I.to, I.from, rnd());
     const x = islandX + (rnd() * 2 - 1) * nose(z) * 0.9;
     const front = z < I.to + 7;
-    const bloom = rnd() < (front ? 0.6 : 0.22);
+    const bloom = rnd() < (front ? 0.75 : 0.45);
     dot(
       x,
       driveY(z) + 0.16 + rnd() ** 1.6 * (bloom ? 0.3 : 0.9),
       z,
-      bloom ? paint(pick([RED, PINK, WHITE] as RGB[]), 0.9, 1.1) : rnd() < 0.5 ? leaf : green,
+      bloom ? petal(z / 3.1) : rnd() < 0.5 ? leaf : green,
     );
   }
   for (const [z, lean] of [
@@ -1030,7 +1047,9 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
   // Lawn and clipped cones along one side, with a tall hedge behind; big trees and lamps along the other.
   for (let i = 0; i < dots(900); i++) {
     const z = lerp(D.gate + 6, LAWN.z1, rnd());
-    dot(lerp(-18, D.x0 - 0.3, rnd()), driveY(z) + rnd() * 0.07, z, rnd() < 0.5 ? green : paint(FOLIAGE, 0.5));
+    // A bed along the kerb, and grass behind it.
+    if (rnd() < 0.3) dot(D.x0 - 0.3 - rnd() * 0.6, driveY(z) + 0.08 + rnd() * 0.22, z, petal(z / 2.7 + 1));
+    else dot(lerp(-18, D.x0 - 0.9, rnd()), driveY(z) + rnd() * 0.07, z, pick(GRASS));
   }
   hedge([-18.5, D.gate + 4], [-18.5, LAWN.z1], 3.4, 3.6, 1.2, 14, conifer);
   for (const z of [-92, -103, -114.5, -126]) cone(-13.2, driveY(z), z, 1.2, 3.6, dots(450));
@@ -1052,7 +1071,9 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
   for (let i = 0; i < dots(800); i++) {
     // Beds under the trees, on the circle's side.
     const z = lerp(D.gate + 5, -85, rnd());
-    dot(lerp(D.x1 + 0.4, 6, rnd()), driveY(z) + rnd() * 0.5, z, rnd() < 0.5 ? leaf : green);
+    // A bed along the kerb here too, and green behind it.
+    if (rnd() < 0.4) dot(D.x1 + 0.3 + rnd() * 0.6, driveY(z) + 0.08 + rnd() * 0.22, z, petal(z / 2.7 + 2));
+    else dot(lerp(D.x1 + 0.9, 6, rnd()), driveY(z) + rnd() * 0.5, z, rnd() < 0.5 ? leaf : green);
   }
 
   // The turning circle: paving round an island of tall trees, an iron fence beyond it.
@@ -1087,9 +1108,10 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
     const edge = q > C.island - 1.6;
     dot(
       C.x + Math.cos(a) * q,
-      Y + 0.14 + (edge ? rnd() * 0.08 : rnd() ** 1.5 * 1.1),
+      Y + 0.14 + (edge ? rnd() * 0.2 : rnd() ** 1.5 * 1.1),
       C.z + Math.sin(a) * q,
-      rnd() < 0.5 ? green : leaf,
+      // Round its rim, a bed of flowers, in a run of each colour.
+      edge && rnd() < 0.8 ? petal((a / TAU) * 12) : rnd() < 0.5 ? green : leaf,
     );
   }
   for (const [dx, dz, lean] of [
@@ -1144,8 +1166,8 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
     stone([x + s * 0.8, gz], [near, gz], G.top, G.top + 2.6, undefined, 44, pencil(0.5, 0.36, 1.05));
     stone([near, gz], [end, gz], G.top, G.top + 2.6, undefined, 16);
     seg([x + s * 0.8, G.top + 2.6, gz], [end, G.top + 2.6, gz], ink, 20);
-    hedge([x + s * 0.8, gz - 0.3], [near, gz - 0.3], G.top + 1.3, 2, 0.7, 120, paint([62, 92, 58], 0.76));
-    hedge([near, gz - 0.3], [end, gz - 0.3], G.top + 1.3, 2, 0.7, 40, paint([62, 92, 58], 0.72));
+    hedge([x + s * 0.8, gz - 0.3], [near, gz - 0.3], G.top + 1.3, 2, 0.7, 120, dab([62, 92, 58], 0.76, 6));
+    hedge([near, gz - 0.3], [end, gz - 0.3], G.top + 1.3, 2, 0.7, 40, dab([62, 92, 58], 0.72, 6));
   }
   // The frame the cars stand under, just inside.
   crate(D.x1 + 1, D.x1 + 6, driveY(-131), driveY(-131) + 2.4, -134, -128, soft, null, 14);
@@ -1235,7 +1257,7 @@ export function buildGarden(count: number, seed = 17_072_028, tally?: Tally): Wo
       210,
       edge ? near(z) : near(z) - rnd() ** 0.7 * 34,
       z,
-      edge ? pencil(0.46, 0.3, 1.4) : paint([112, 138, 104], 0.3, 1.5),
+      edge ? pencil(0.46, 0.3, 1.4) : rnd() < 0.6 ? dab([112, 138, 104], 0.24, 260) : paint([112, 138, 104], 0.3, 1.5),
       GROUP.sky,
       0,
     );

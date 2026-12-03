@@ -106,7 +106,11 @@ export function buildTerrace(count: number, seed = 15_072_027, tally?: Tally): W
   /** Which part of the hero's sketch a point starts on: the balcony end, the pergola end, or between. */
   const where = (x: number): number => (x < -4.5 ? GROUP.left : x > 4.5 ? GROUP.right : GROUP.party);
   const kit = createKit(cloud, where);
-  const { dots, dot, ink, soft, faint, leaf, green, flame } = kit;
+  const { dots, dot, ink, soft, faint, flame } = kit;
+  /** Leaves, grass and petals as a brush lays them: round dabs that keep their size on the ground (see garden.ts). */
+  const dab = (c: RGB, a: number, size: number): Mat => ({ ...paint(c, a), size, solid: true });
+  const leaf = dab(LEAF, 0.7, 4);
+  const green = dab(FOLIAGE, 0.72, 4);
   const { seg, path, frame, patch, tri, disc, ball, crate, lamp, archWidth, arch } = kit;
 
   const white = paint(WHITE, 0.6);
@@ -730,7 +734,7 @@ export function buildTerrace(count: number, seed = 15_072_027, tally?: Tally): W
     crate(x - w / 2, x + w / 2, 0, h, z - w / 2, z + w / 2, soft, pot, 20, 60);
     if (grow === "ball") ball(x, h + 0.42, z, [0.42, 0.44, 0.42], dots(420), rnd() < 0.5 ? leaf : green);
     if (grow !== "ball")
-      ball(x, h + 0.12, z, [w * 0.42, 0.16, w * 0.42], dots(110), paint(rnd() < 0.5 ? RED : PINK, 0.9));
+      ball(x, h + 0.12, z, [w * 0.42, 0.16, w * 0.42], dots(110), dab(rnd() < 0.5 ? [196, 36, 48] : PINK, 0.9, 3.5));
     if (grow === "tree") {
       // A small tree with a spreading head.
       tube([x, h, z], [x, h + 1.0, z], 0.04, 0.03, dots(60), soft, where(x));
@@ -744,7 +748,7 @@ export function buildTerrace(count: number, seed = 15_072_027, tally?: Tally): W
           18,
         );
       }
-      ball(x, h + 1.75, z, [0.85, 0.6, 0.85], dots(260), paint(FOLIAGE, 0.5));
+      ball(x, h + 1.75, z, [0.85, 0.6, 0.85], dots(260), dab(FOLIAGE, 0.55, 6));
     }
   }
   const whitePot = paint(WHITE, 0.5);
@@ -762,8 +766,8 @@ export function buildTerrace(count: number, seed = 15_072_027, tally?: Tally): W
     const x = lerp(P.x0 + 1.0, P.x1 - 0.8, rnd());
     const y = 0.32 + rnd() ** 0.8 * (0.82 + 0.12 * Math.sin(x * 2.3));
     const z = lerp(P.front - 0.72, P.front - 0.18, rnd());
-    const flower = y > 0.7 && rnd() < 0.2;
-    dot(x, y, z, flower ? paint(rnd() < 0.6 ? PINK : ROSE, 0.9, 1.15) : rnd() < 0.5 ? leaf : green);
+    const flower = y > 0.7 && rnd() < 0.3;
+    dot(x, y, z, flower ? dab(rnd() < 0.6 ? PINK : ROSE, 0.9, 3.5) : rnd() < 0.5 ? leaf : green);
   }
   // White troughs hang outside the front, with green trailing from them, and small lamps among it.
   for (let i = 0; i < dots(3400); i++) {
@@ -993,7 +997,7 @@ export function buildTerrace(count: number, seed = 15_072_027, tally?: Tally): W
     let x = lerp(-9.5, 17, rnd());
     let z = lerp(EDGE + 0.5, 10.8, rnd());
     if (onLawn(x, z)) {
-      dot(x, GARDEN, z, paint(FOLIAGE, 0.55), GROUP.party);
+      dot(x, GARDEN, z, dab(FOLIAGE, 0.45, 12), GROUP.party);
       continue;
     }
     if (rnd() < 0.5) x = Math.round(x / 0.8) * 0.8;
@@ -1031,8 +1035,8 @@ export function buildTerrace(count: number, seed = 15_072_027, tally?: Tally): W
   // ---------- trees ----------
   tally?.("trees", cloud.asked());
 
-  const light: Mat = { ...paint(FOLIAGE, 0.6), night: [66, 88, 64], nightA: 0.62 };
-  const shade: Mat = { ...paint(LEAF, 0.66), night: [44, 62, 54], nightA: 0.66 };
+  const light: Mat = { ...dab(FOLIAGE, 0.6, 8), night: [66, 88, 64], nightA: 0.62 };
+  const shade: Mat = { ...dab(LEAF, 0.66, 8), night: [44, 62, 54], nightA: 0.66 };
   /** A head of leaves: clumps of them on a dome, darker underneath. */
   function canopy(x: number, y: number, z: number, r: number, n: number) {
     const clumps = 11;

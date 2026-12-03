@@ -44,6 +44,31 @@ import { buildWorld, FX, GROUP, ground, LIFTS, MODE, type World } from "./world"
 
 const WIDE = 1440 / 836;
 const TALL = 393 / 600;
+
+type Camera = { position: readonly number[]; target: readonly number[] };
+/** How fast a camera is going at a time, in metres a second, and how fast it is turning its head, in degrees a second. */
+function going(at: (seconds: number) => { camera: Camera }, seconds: number) {
+  const dt = 1 / 120;
+  const [a, b] = [at(seconds - dt).camera, at(seconds + dt).camera];
+  const facing = ({ position, target }: Camera) =>
+    Math.atan2((target[0] as number) - (position[0] as number), (target[2] as number) - (position[2] as number));
+  const turned = facing(b) - facing(a);
+  return {
+    speed: Math.hypot(...[0, 1, 2].map((k) => (b.position[k] as number) - (a.position[k] as number))) / (2 * dt),
+    turning: (Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * 180) / Math.PI / (2 * dt),
+  };
+}
+/** That a camera comes to rest slowing all the way: it never picks up again, and is never pulled up short. */
+function expectToSlowIn(at: (seconds: number) => { camera: Camera }, from: number, to: number) {
+  let slowest = Infinity;
+  for (let t = from; t <= to; t += 0.02) {
+    const { speed } = going(at, t);
+    expect(speed).toBeLessThan(slowest + 2);
+    expect(speed - going(at, Math.min(to, t + 0.1)).speed).toBeLessThan(4);
+    slowest = Math.min(slowest, speed);
+  }
+  expect(going(at, to - 0.05).speed).toBeLessThan(1.5);
+}
 /** What a party can be invited to, as the film has it: every mix that makes a different story. */
 const EVERY_STORY = [
   ["", "", ""],
@@ -238,8 +263,8 @@ describe("the story by scroll position", () => {
   });
 
   it("goes from day to night once, and ends at night", () => {
-    expect(momentAt(12 / MOUNTAIN_SECONDS, WIDE).night).toBe(0);
-    expect(momentAt(19 / MOUNTAIN_SECONDS, WIDE).night).toBe(1);
+    expect(momentAt(9 / MOUNTAIN_SECONDS, WIDE).night).toBe(0);
+    expect(momentAt(12.5 / MOUNTAIN_SECONDS, WIDE).night).toBe(1);
     expect(momentAt(1, WIDE)).toMatchObject({ morph: 1, night: 1 });
   });
 
@@ -264,7 +289,7 @@ describe("the story by scroll position", () => {
 
   it("comes straight down from the slope to the dance floor, with no stop at either lift on the way", () => {
     let last = Infinity;
-    for (let p = ARRIVED; p <= 17.2 / MOUNTAIN_SECONDS; p += 0.002) {
+    for (let p = ARRIVED; p <= 11 / MOUNTAIN_SECONDS; p += 0.002) {
       const { position, target } = momentAt(p, WIDE).camera;
       // The party stays in the middle of the picture: the lifts stand well to either side of it.
       expect(Math.abs(target[0])).toBeLessThan(0.01);
@@ -277,8 +302,8 @@ describe("the story by scroll position", () => {
   });
 
   it("goes once round the dance floor, the one way, and no more", () => {
-    const arrives = 17.2 / MOUNTAIN_SECONDS;
-    const leaves = 26.2 / MOUNTAIN_SECONDS;
+    const arrives = 11 / MOUNTAIN_SECONDS;
+    const leaves = 17 / MOUNTAIN_SECONDS;
     const round = swept(arrives, leaves);
     expect(round.turns).toBeCloseTo(1, 3);
     expect(round.back).toBeGreaterThan(-1e-9);
@@ -433,11 +458,15 @@ describe("the way the car goes", () => {
     expect(end[1]).toBeGreaterThan(gate[1] + 3);
   });
 
-  it("goes round the turning circle, and never over its island", () => {
+  it("waits facing the gate and goes straight to it, and not round the turning circle", () => {
+    expect(Math.abs(Math.abs(carAt(0).yaw) - Math.PI)).toBeLessThan(0.1);
     const from = steps.map(({ at }) => Math.hypot(at[0] - CIRCLE.x, at[2] - CIRCLE.z));
     expect(Math.min(...from)).toBeGreaterThan(CIRCLE.island + 0.9);
-    // Right round the far side of it.
-    expect(Math.max(...steps.map(({ at }) => at[0]))).toBeGreaterThan(CIRCLE.x + CIRCLE.island + 0.9);
+    // All the way to the gate it stays on the path's own side, and every step takes it nearer.
+    const drive = steps.filter(({ at }) => at[2] > DRIVE.gate);
+    expect(Math.max(...drive.map(({ at }) => at[0]))).toBeLessThan(PATH.x1);
+    for (let i = 1; i < drive.length; i++)
+      expect((drive[i] as (typeof drive)[number]).at[2]).toBeLessThan((drive[i - 1] as (typeof drive)[number]).at[2]);
   });
 
   it("keeps to the right hand lane down the drive, clear of the island and the kerb", () => {
@@ -524,7 +553,17 @@ describe("who is sent which story", () => {
 
   it("says nothing of the pre-wedding or the brunch to a party not invited to them", () => {
     const wedding = words(storyFor(["wedding"]));
-    for (const word of ["terrace", "pre-wedding", "thursday", "brunch", "tent", "sunday", "two days later"])
+    for (const word of [
+      "terrace",
+      "pre-wedding",
+      "thursday",
+      "achkout",
+      "two nights",
+      "brunch",
+      "khaymeh",
+      "sunday",
+      "then",
+    ])
       expect(wedding).not.toContain(word);
     expect(words(storyFor(["wedding", "brunch"]))).not.toContain("terrace");
     expect(words(storyFor(["preWedding", "wedding"]))).not.toContain("brunch");
@@ -672,8 +711,8 @@ describe("the whole story, from the terrace to the brunch", () => {
     expect(facing.target[2]).toBeLessThan(facing.position[2] - 4);
     expect(Math.abs(facing.target[0] - (DOORWAY.x0 + DOORWAY.x1) / 2)).toBeLessThan(0.3);
     expect(at(alley).camera.position[2]).toBeLessThan(ALLEY.from);
-    // It does not stop on the way: every tenth of a second takes it further in.
-    for (let t = door; t < alley + 3; t += 0.1)
+    // It does not stop on the way: every tenth of a second takes it further in, to the top of the steps and on.
+    for (let t = door; t < alley + 1.2; t += 0.1)
       expect(at(t + 0.1).camera.position[2]).toBeLessThan(at(t).camera.position[2] - 0.15);
     // The dots go through with it, at its pace, and only here do they go by a door.
     expect(at(door + DOORWAY_SECONDS / 2)).toMatchObject({ from: 0, to: 1, byDoor: true });
@@ -683,10 +722,24 @@ describe("the whole story, from the terrace to the brunch", () => {
     expect(at(road + 1).byDoor).toBe(false);
   });
 
+  it("goes round to the door in one move: it never stops on the way, and never snaps its head round", () => {
+    for (let t = door - 2; t <= alley + 1; t += 0.02) {
+      const { speed, turning } = going(at, t);
+      expect(speed).toBeGreaterThan(5);
+      expect(turning).toBeLessThan(120);
+    }
+  });
+
+  it("is quick down the alley, and slower all the way from the foot of the steps to the two of them", () => {
+    expect(going(at, alley + 0.2).speed).toBeGreaterThan(20);
+    expectToSlowIn(at, alley + 0.5, rail);
+    for (let t = alley; t <= rail; t += 0.02) expect(going(at, t).turning).toBeLessThan(90);
+  });
+
   it("shows the alley through the door only once the camera has turned to it", () => {
-    expect(at(door - 3).cue[0]).toBe(0);
-    expect(at(door - 1).cue[0]).toBe(1);
-    expect(at(door + 1).cue[0]).toBe(1);
+    expect(at(door - 2).cue[0]).toBe(0);
+    expect(at(door - 0.5).cue[0]).toBe(1);
+    expect(at(door + DOORWAY_SECONDS / 2).cue[0]).toBe(1);
     const terrace = buildTerrace(160_000);
     const garden = buildGarden(160_000);
     let shown = 0;
@@ -726,14 +779,14 @@ describe("the whole story, from the terrace to the brunch", () => {
   it("has them at the rail for the ceremony, and in the car when it pulls away", () => {
     expect(at(rail - 1).cue[0]).toBe(0);
     expect(at(rail + 2).cue[0]).toBe(1);
-    const parked = at(rail + 1.5).car;
-    const moving = at(rail + 6).car;
+    const parked = at(rail + 1).car;
+    const moving = at(rail + 3.5).car;
     expect(Math.hypot(moving[0] - parked[0], moving[2] - parked[2])).toBeGreaterThan(20);
     // On the drive, short of the gate, as the dots start to leave for the mountain: they follow it out.
     expect(at(road).car[2]).toBeGreaterThan(DRIVE.gate + 20);
     expect(at(road).car[2]).toBeLessThan(DRIVE.gate + 40);
     // And through the gate with the camera still on it, before the camera looks up the hill.
-    const out = at(road + 1.4);
+    const out = at(road + 1.15);
     expect(out.car[2]).toBeLessThan(DRIVE.gate);
     expect(Math.hypot(out.camera.target[0] - out.car[0], out.camera.target[2] - out.car[2])).toBeLessThan(6);
   });
@@ -753,7 +806,7 @@ describe("the whole story, from the terrace to the brunch", () => {
   });
 
   it("follows the car down the drive from behind it, clear of the island", () => {
-    for (let t = rail + 5.2; t <= road; t += 0.05) {
+    for (let t = rail + 2.9; t <= road; t += 0.05) {
       const moment = at(t);
       const [x, y, z] = moment.camera.position;
       expect(z).toBeGreaterThan(moment.car[2] + 3);
@@ -777,7 +830,7 @@ describe("the whole story, from the terrace to the brunch", () => {
     const seat = story.places[2]?.seat;
     expect(seat).toBeDefined();
     if (!seat) return;
-    for (const clock of [0.3, 0.5, 0.77, 1]) {
+    for (const clock of [0.45, 0.6, 0.8, 1]) {
       const here = at(road + TURN_SECONDS + (clock - ARRIVED) * MOUNTAIN_SECONDS);
       const alone = momentAt(clock, WIDE);
       expect(here.night).toBeCloseTo(alone.night, 6);
@@ -835,11 +888,17 @@ describe("a story that starts at the white gate", () => {
   });
 
   it("walks the left hand lane, clear of the island, and stays above the guests' heads", () => {
-    for (let t = opening + 5.5; t <= opening + GARDEN_SECONDS.arrive; t += 0.05) {
+    for (let t = opening + 3.3; t <= opening + GARDEN_SECONDS.arrive; t += 0.05) {
       const [x, y, z] = local(at(t).camera.position);
       if (z < DRIVE.island.from && z > DRIVE.island.to) expect(x).toBeLessThan(DRIVE.island.x0 - 0.5);
       expect(y).toBeGreaterThan(PLAZA_Y + 1.5);
     }
+  });
+
+  it("comes round onto the aisle slower all the way to the two of them", () => {
+    expectToSlowIn(at, opening + 5.9, opening + GARDEN_SECONDS.arrive);
+    for (let t = opening + 5.4; t <= opening + GARDEN_SECONDS.arrive; t += 0.02)
+      expect(going(at, t).turning).toBeLessThan(90);
   });
 
   it("is day from start to the mountain, and has no pre-wedding in it", () => {

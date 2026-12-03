@@ -21,26 +21,26 @@ const ORDER: readonly Act[] = ["terrace", "garden", "mountain", "brunch"];
 export const inOrder = (acts: readonly Act[]): Act[] => ORDER.filter((act) => act === "mountain" || acts.includes(act));
 
 /** The mountain's running time when it is the whole story, the hero's own moment at its start included. */
-export const MOUNTAIN_SECONDS = 30;
+export const MOUNTAIN_SECONDS = 20.4;
 /** The hero's moment: the names going, before the dots leave the sketch. As a share of the mountain's time. */
 export const OPENING = 1.4 / MOUNTAIN_SECONDS;
 /** Where the mountain picks up when another place has come before it: the dots have already left the sketch. */
 export const ARRIVED = 8.4 / MOUNTAIN_SECONDS;
 /** The terrace's running time, from the dots leaving the sketch to the door at the back of the pergola. */
-export const TERRACE_SECONDS = 11.8;
+export const TERRACE_SECONDS = 6.2;
 /**
  * The garden's: `walk` down the alley and up to the plaza, for a guest who
  * comes from the terrace, or `arrive` through the gate and down the drive, for
  * one whose story starts here; then `leave`, the car down the drive, for both.
  */
-export const GARDEN_SECONDS = { walk: 6.9, arrive: 18.8, leave: 6.4 } as const;
-export const BRUNCH_SECONDS = 7.5;
+export const GARDEN_SECONDS = { walk: 5, arrive: 8.4, leave: 4 } as const;
+export const BRUNCH_SECONDS = 5;
 /** How long the dots take to go from one place to the next. Through a doorway it is quicker. */
-export const TURN_SECONDS = 3;
-export const DOORWAY_SECONDS = 2;
+export const TURN_SECONDS = 2.5;
+export const DOORWAY_SECONDS = 1;
 
 /** How many lines of text each act has. Their timing is in timeline.ts, and the words in wedding-details.server.ts. */
-export const LINES_IN: Record<Act, number> = { terrace: 2, garden: 3, mountain: 4, brunch: 1 };
+export const LINES_IN: Record<Act, number> = { terrace: 1, garden: 2, mountain: 2, brunch: 1 };
 
 /** How long the story runs when it plays itself. */
 export function filmSeconds(given: readonly Act[]): number {

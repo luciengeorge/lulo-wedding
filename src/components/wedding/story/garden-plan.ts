@@ -60,23 +60,15 @@ export function driveY(z: number): number {
 export const roadY = (x: number) => GATE.top + 0.075 * Math.max(0, -12 - x);
 
 /**
- * The way the car goes: from the end of the tiled path, round the turning
- * circle, down the right hand lane to the gate, left onto the road and up it.
- * In x and z; the line runs smoothly through these.
+ * The way the car goes: from the end of the tiled path, where it waits facing
+ * the gate, straight down the right hand lane to it, left onto the road and up
+ * it. The turning circle is beside it and it does not go round. In x and z; the
+ * line runs smoothly through these.
  */
 const WAY: [number, number][] = [
   [-3.3, -62.3],
-  [0.5, -62.6],
-  [5.1, -63.9],
-  [10.6, -64.9],
-  [13.6, -67.9],
-  [14.7, -72],
-  [13.6, -76.1],
-  [10.6, -79.1],
-  [6.5, -80.2],
-  [3, -81.2],
-  [-0.6, -83.6],
-  [-2.9, -87.6],
+  [-3.4, -66],
+  [-3.7, -72],
   [-3.7, -93],
   [-3.7, -110],
   [-3.7, -124],
@@ -125,7 +117,7 @@ const MARKS = (() => {
 })();
 export const WAY_LENGTH = MARKS[MARKS.length - 1] as number;
 /** How far along the way the gate is. */
-export const TO_GATE = MARKS[Math.round(17 / STEP)] as number;
+export const TO_GATE = MARKS[Math.round(8 / STEP)] as number;
 
 function along(metres: number): [number, number] {
   const s = Math.min(WAY_LENGTH, Math.max(0, metres));

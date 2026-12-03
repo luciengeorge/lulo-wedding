@@ -48,6 +48,8 @@ export type Place = {
 };
 /** How big a dot that covers what it stands for may be drawn, in CSS pixels: a person a step from the camera. */
 const WIDEST = 64;
+/** And a dab of paint: leaves, grass, petals. Bigger than a person's dots on the ground, and held smaller on the screen, so that a lawn underfoot stays brushwork. */
+const DAB = { over: 4.6, widest: 34 };
 const SLABS = 3;
 const SCREENS = 5;
 
@@ -350,7 +352,8 @@ const VERTEX = /* glsl */ `
 
     // A mark stays a mark however near it is. A dot that covers keeps its size on the ground, so it goes on covering.
     float across = ${DOT} * big * uLens / dist;
-    float size = mix(clamp(across, 1.0, 5.0 * big), clamp(across, 1.0, ${WIDEST}.0), solid) * (1.0 + lit * n * 1.6);
+    float widest = mix(${WIDEST}.0, ${DAB.widest}.0, step(${DAB.over}, big));
+    float size = mix(clamp(across, 1.0, 5.0 * big), clamp(across, 1.0, widest), solid) * (1.0 + lit * n * 1.6);
     size = mix(aFlat.z, size, m);
     vSoft = lit * n;
     vRound = solid * m;
