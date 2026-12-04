@@ -189,6 +189,7 @@ export function party(overrides: Partial<SeedParty> = {}): SeedParty {
 }
 
 export type CapturedEmail = { subject: string; template: string; html: string };
+export type CapturedWhatsApp = { displayName: string; events: string; replyBy: string; button: string };
 
 export const backend = {
   reset: () => convexRun<{ parties: number; guests: number; emails: number }>("e2e:reset"),
@@ -208,6 +209,8 @@ export const backend = {
     deliveredAt?: number;
     openCount?: number;
     clickCount?: number;
+    uncertain?: boolean;
+    waMessageId?: string;
   }) => convexRun<string>("e2e:seedSend", args),
   seedCampaign: (args: { kind: "invite" | "reminder"; createdAt: number; total: number }) =>
     convexRun<string>("e2e:seedCampaign", args),
@@ -222,7 +225,10 @@ export const backend = {
   exhaustSubmit: (token: string) => convexRun<null>("e2e:exhaustSubmit", { token }),
   emailCount: (to: string) => convexRun<number>("e2e:emailCount", { to }),
   markReplied: (token: string) => convexRun<null>("e2e:markReplied", { token }),
-  feedWhatsAppWebhook: (body: object) => convexRun<null>("e2e:feedWhatsAppWebhook", { body: JSON.stringify(body) }),
+  latestWhatsApp: (to: string) => convexRun<CapturedWhatsApp | null>("e2e:latestWhatsApp", { to }),
+  whatsAppCount: (to: string) => convexRun<number>("e2e:whatsAppCount", { to }),
+  feedWhatsAppWebhook: (body: unknown) => convexRun<null>("e2e:feedWhatsAppWebhook", { body: JSON.stringify(body) }),
+  fillWhatsAppWindow: (count: number, sentAt: number) => convexRun<null>("e2e:fillWhatsAppWindow", { count, sentAt }),
   storeTestMedia: (messageId: string) => convexRun<null>("e2e:storeTestMedia", { messageId }),
 };
 
