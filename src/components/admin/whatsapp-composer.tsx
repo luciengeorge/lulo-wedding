@@ -43,7 +43,9 @@ function dayWord(at: number, now: number) {
   const days = Math.round((midnight(at) - midnight(now)) / 86_400_000);
   if (days <= 0) return "today";
   if (days === 1) return "tomorrow";
-  return `on ${new Date(at).toLocaleDateString("en-GB", { weekday: "long" })}`;
+  const format: Intl.DateTimeFormatOptions =
+    days >= 7 ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "long" };
+  return `on ${new Date(at).toLocaleDateString("en-GB", format)}`;
 }
 
 export function slotText(at: number, now = Date.now()) {
