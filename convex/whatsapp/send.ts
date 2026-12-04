@@ -19,8 +19,11 @@ import { whatsAppError } from "../sends";
 const GRAPH_VERSION = "v27.0";
 const TIMEOUT_MS = 15_000;
 /** Meta's rate limits, refused before it took the message, so safe to try again. */
-const RETRY_CODES: ReadonlySet<number> = new Set([429, 130429, 131056]);
+const RETRY_CODES: ReadonlySet<number> = new Set([429, 130429]);
 const TRIES = 3;
+/** Meta's pair limit: about one message every 6 s to the same number, which two parties may share. */
+const PAIR_LIMIT = 131056;
+const PAIR_WAIT_MS = 7_000;
 
 const logger = createLogger("whatsapp.send");
 
@@ -70,8 +73,9 @@ async function graph(config: Setup, path: string, init: RequestInit = {}) {
 
 /**
  * Sends the invitation template. Rate limits are tried again, three tries in
- * all. Any other refusal is final. No answer, or an answer without Meta's
- * message id, is uncertain: Meta may have it, so it is never tried again here.
+ * all; the pair limit is left to `sendInvite`. Any other refusal is final. No
+ * answer, or an answer without Meta's message id, is uncertain: Meta may have
+ * it, so it is never tried again here.
  */
 async function sendTemplate(
   config: Setup,
@@ -114,7 +118,8 @@ async function sendTemplate(
       return waMessageId ? { kind: "sent", waMessageId } : { kind: "uncertain" };
     }
     const code = answer?.error?.code;
-    if ((status === 429 || (code !== undefined && RETRY_CODES.has(code))) && attempt < TRIES) {
+    const limited = status === 429 || (code !== undefined && RETRY_CODES.has(code));
+    if (limited && code !== PAIR_LIMIT && attempt < TRIES) {
       await wait(1000 * 2 ** (attempt - 1));
       continue;
     }
@@ -200,12 +205,13 @@ export const testParams = internalQuery({
 
 /**
  * One message of a run, handed over by `campaigns.dispatch`. Looks at the row
- * once more first: Stop may have landed since.
+ * once more first: Stop may have landed since. A pair limit is tried again
+ * PAIR_WAIT_MS later, three tries in all.
  */
 export const sendInvite = internalAction({
-  args: { sendId: v.id("sends"), to: v.string(), params },
+  args: { sendId: v.id("sends"), to: v.string(), params, tries: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { sendId, to, params: values }): Promise<null> => {
+  handler: async (ctx, { sendId, to, params: values, tries = 1 }): Promise<null> => {
     if (!(await ctx.runQuery(internal.whatsapp.send.stillQueued, { sendId }))) return null;
 
     if (capturing()) {
@@ -222,7 +228,14 @@ export const sendInvite = internalAction({
     }
 
     const outcome = await sendTemplate(config, { to, params: values, image, callbackData: sendId });
-    if (outcome.kind === "sent") {
+    if (outcome.kind === "failed" && outcome.errorCode === PAIR_LIMIT && tries < TRIES) {
+      await ctx.scheduler.runAfter(PAIR_WAIT_MS, internal.whatsapp.send.sendInvite, {
+        sendId,
+        to,
+        params: values,
+        tries: tries + 1,
+      });
+    } else if (outcome.kind === "sent") {
       await ctx.runMutation(internal.sends.markSent, { sendId, waMessageId: outcome.waMessageId });
     } else if (outcome.kind === "failed") {
       logger.warn("meta refused an invitation", { to: maskPhone(to), errorCode: outcome.errorCode });

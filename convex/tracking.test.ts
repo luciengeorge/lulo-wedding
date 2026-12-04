@@ -818,6 +818,65 @@ describe("WhatsApp invites and the funnel", () => {
     expect(reminded).not.toHaveProperty("firstInvitedAt");
     expect(reminded).not.toHaveProperty("invitedVia");
   });
+
+  async function runRow(t: T, partyId: Id<"parties">, overrides: Partial<Doc<"sends">>) {
+    const campaignId = await t.run((ctx) =>
+      ctx.db.insert("campaigns", {
+        kind: "invite",
+        channel: "whatsapp",
+        createdAt: 1,
+        createdBy: "laura@example.com",
+        total: 1,
+        status: "sending",
+        clientRequestId: `wa-${partyId}`,
+      }),
+    );
+    return await insertSend(t, partyId, { channel: "whatsapp", to: "+442079460123", campaignId, ...overrides });
+  }
+
+  it.each([
+    ["waiting for a later slot", { status: "queued", sentAt: Date.now() + 24 * 60 * 60 * 1000 }],
+    ["refused by Meta", { status: "failed", sentAt: 1, errorCode: 131026, error: "Not on WhatsApp" }],
+  ] as const)("does not count a run's WhatsApp message %s as an invitation", async (_name, overrides) => {
+    const t = setup();
+    const party = await insertParty(t);
+    await runRow(t, party, overrides);
+
+    expect((await t.query(api.admin.funnel, {})).invited).toEqual({ email: 0, whatsapp: 0, any: 0 });
+    const [row] = await t.query(api.admin.pipeline, {});
+    expect(row).not.toHaveProperty("invitedVia");
+    expect(row).not.toHaveProperty("firstInvitedAt");
+    const { rows } = await t.query(api.admin.listParties, {});
+    expect(rows[0]).not.toHaveProperty("invitedVia");
+  });
+
+  it("counts a run's WhatsApp message once Meta has it, even when its answer was lost", async () => {
+    const t = setup();
+    const party = await insertParty(t);
+    await runRow(t, party, { status: "sent", uncertain: true, sentAt: 5 });
+
+    expect((await t.query(api.admin.funnel, {})).invited).toEqual({ email: 0, whatsapp: 1, any: 1 });
+    expect((await t.query(api.admin.pipeline, {}))[0]).toMatchObject({ invitedVia: "whatsapp", firstInvitedAt: 5 });
+  });
+
+  it("lets a party whose WhatsApp message failed be marked invited by hand", async () => {
+    const t = setup();
+    const party = await insertParty(t);
+    await runRow(t, party, { status: "failed", sentAt: 1, errorCode: 131026, error: "Not on WhatsApp" });
+
+    expect(await t.mutation(api.admin.markInvitedOnWhatsApp, { partyIds: [party] })).toEqual({
+      marked: 1,
+      alreadyMarked: 0,
+      missing: 0,
+    });
+
+    const handMarked = (await t.run((ctx) => ctx.db.query("sends").collect())).find((send) => !send.to);
+    expect((await t.query(api.admin.funnel, {})).invited).toEqual({ email: 0, whatsapp: 1, any: 1 });
+    expect((await t.query(api.admin.pipeline, {}))[0]).toMatchObject({
+      invitedVia: "whatsapp",
+      firstInvitedAt: handMarked?.sentAt,
+    });
+  });
 });
 
 describe("the pipeline board's query", () => {

@@ -185,7 +185,6 @@ describe("sendInvite against Meta", () => {
   it.each([
     ["HTTP 429", 429, 130429],
     ["130429", 400, 130429],
-    ["131056", 400, 131056],
   ])("tries a rate limit (%s) three times in all, then fails with Meta's code", async (_name, status, code) => {
     const t = setup();
     const sendId = await insertRow(t);
@@ -199,6 +198,25 @@ describe("sendInvite against Meta", () => {
       errorCode: code,
       error: `Rate limit hit (${code})`,
     });
+  });
+
+  it("tries the pair limit (131056) again over 6 s later, without spending the in-line tries", async () => {
+    const t = setup();
+    const sendId = await insertRow(t);
+    fetchMock.mockResolvedValueOnce(refused(400, 131056)).mockResolvedValueOnce(accepted("wamid.PAIR"));
+
+    await sendInvite(t, sendId, 1_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read(t, sendId)).toMatchObject({ status: "queued" });
+    const [job] = (await jobs(t)).filter((row) => row.name === "whatsapp/send:sendInvite");
+    expect(job?.scheduledTime).toBeGreaterThan(NOW + 6_000);
+    expect(job?.args).toMatchObject([{ sendId, tries: 2 }]);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.PAIR" });
   });
 
   it("sends on the retry when a rate limit clears", async () => {

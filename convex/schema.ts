@@ -201,7 +201,7 @@ export default defineSchema({
     /** "Done" is not stored: it is a run with nothing left to send. */
     status: v.union(v.literal("sending"), v.literal("cancelled")),
     cancelledAt: v.optional(v.number()),
-    /** Set when the app stopped a WhatsApp run itself: Meta blocking for spam, or the number's quality dropping. */
+    /** Set when the app stopped a WhatsApp run itself: Meta holding messages back, or the number's quality dropping. */
     stopReason: v.optional(v.union(v.literal("spam"), v.literal("quality"))),
     /** Invitations only: the couple chose to send again to parties already emailed one. */
     includeAlreadySent: v.optional(v.boolean()),

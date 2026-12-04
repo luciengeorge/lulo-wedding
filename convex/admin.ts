@@ -186,12 +186,21 @@ async function loadAll(ctx: QueryCtx) {
   return {
     parties,
     guestsByParty: bucketByParty(guests),
-    // A message stopped before it went out never reached the party. It shows on
-    // their timeline, and nowhere that counts what was sent.
-    sendsByParty: bucketByParty(sends.filter((send) => send.status !== "cancelled")),
+    sendsByParty: bucketByParty(sends.filter(reachedParty)),
     visitsByParty: bucketByParty(visits),
   };
 }
+
+/**
+ * The rows that count as sent. A message stopped before it went out never
+ * reached the party, nor did a WhatsApp one waiting for a later slot or refused
+ * by Meta: a WhatsApp row counts once Meta has it. Each still shows on the
+ * party's timeline.
+ */
+const reachedParty = (send: Doc<"sends">) =>
+  send.channel === "whatsapp"
+    ? send.status === "sent" || send.status === "delivered" || send.status === "read"
+    : send.status !== "cancelled";
 
 /** The emails the funnel and the board count. Not receipts: those go to people who already replied. */
 const isFunnelEmail = (send: Doc<"sends">) =>
@@ -1165,9 +1174,12 @@ const campaignArgs = {
   includeAlreadySent: v.optional(v.boolean()),
 };
 
-/** Why a WhatsApp run cannot start on this deployment, or undefined when it can. */
-function whatsAppRefusal(kind: CampaignKind): string | undefined {
+/** Why a WhatsApp run to this many numbers cannot start, or undefined when it can. */
+function whatsAppRefusal(kind: CampaignKind, numbers: number): string | undefined {
   if (kind !== "invite") return "Only invitations go out on WhatsApp.";
+  if (numbers > MAX_CAMPAIGN) {
+    return `That is ${numbers} numbers, and one run sends to ${MAX_CAMPAIGN} at most. Choose fewer parties.`;
+  }
   if (!process.env.WHATSAPP_INVITE_IMAGE_URL) {
     return "The invitation picture is not set up yet (WHATSAPP_INVITE_IMAGE_URL), so WhatsApp invitations cannot go out. Test sends still work.";
   }
@@ -1248,7 +1260,7 @@ export const prepareCampaign = query({
       goNow === -1
         ? { now: slots.length, later: 0 }
         : { now: goNow, later: slots.length - goNow, firstLaterAt: slots[goNow] };
-    const refusal = whatsAppRefusal(kind);
+    const refusal = whatsAppRefusal(kind, recipients.length);
     return { ...result, split, ...(refusal ? { refusal } : {}) };
   },
 });
@@ -1283,10 +1295,9 @@ async function startRun(
     .unique();
   if (existing) return { campaignId: existing._id, total: existing.total, duplicate: true };
 
-  const refusal = channel === "whatsapp" ? whatsAppRefusal(kind) : undefined;
-  if (refusal) throw new ConvexError(refusal);
-
   const { recipients } = await sortRecipients(ctx, kind, partyIds, includeAlreadySent === true, channel);
+  const refusal = channel === "whatsapp" ? whatsAppRefusal(kind, recipients.length) : undefined;
+  if (refusal) throw new ConvexError(refusal);
   if (recipients.length === 0) {
     throw new ConvexError(
       channel === "email"

@@ -861,6 +861,19 @@ describe("WhatsApp runs", () => {
     expect(prepared.refusal).toMatch(/WHATSAPP_INVITE_IMAGE_URL/);
   });
 
+  it("refuses a run to more than 500 numbers before writing anything", async () => {
+    const t = setup();
+    const ids: Id<"parties">[] = [];
+    for (let index = 0; index < 251; index++) {
+      ids.push(await insertParty(t, { contactPhone: `${num(2 * index + 1)}, ${num(2 * index + 2)}` }));
+    }
+
+    await expect(startWa(t, ids)).rejects.toThrow("That is 502 numbers, and one run sends to 500 at most");
+    expect(await sendsTable(t)).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query("campaigns").collect())).toHaveLength(0);
+    expect(await dispatchJobs(t)).toHaveLength(0);
+  });
+
   it("only sends invitations on WhatsApp, and email starts never take the WhatsApp channel", async () => {
     const t = setup();
     const ids = await phoneParties(t, 1);

@@ -412,14 +412,14 @@ export async function stopCampaign(
   return stopped;
 }
 
-/** Meta's errors for a number flagged for spam: too many people blocking or reporting us. */
+/** Meta holding a message back: 131048 for spam, 131049 so people do not get too many business messages. */
 const BRAKE_CODES: ReadonlySet<number> = new Set([131048, 131049]);
 const BRAKE_RUN = 3;
 
 const BRAKE_ALERTS = {
   spam: {
-    subject: "WhatsApp invitations stopped: Meta flagged them as spam",
-    body: "Meta refused three invitations in a row for spam, so every WhatsApp run still going was stopped. Wait a day before sending more, and check who blocked or reported the number.",
+    subject: "WhatsApp invitations stopped: Meta held some back",
+    body: "Meta held back 3 messages in a row, so every WhatsApp run still going was stopped. Wait a day before sending more.",
   },
   quality: {
     subject: "WhatsApp invitations stopped: the number's quality dropped",
@@ -461,8 +461,8 @@ export async function brakeWhatsApp(
 }
 
 /**
- * The spam brake: the run's last three messages with a known outcome all failed
- * for spam. A delivered or read one in between resets it. Accepted-only rows
+ * The spam brake: the run's last three messages with a known outcome were all
+ * held back by Meta. A delivered or read one in between resets it. Accepted-only rows
  * are no outcome yet, since Meta reports 131049 later on a message it took.
  */
 export async function checkSpamBrake(ctx: MutationCtx, campaignId: Id<"campaigns">): Promise<void> {

@@ -9,7 +9,10 @@
  */
 export const SEND_SPACING_MS = 600;
 
-/** The whole guest list with room to spare, and well inside a mutation's 1,000 scheduled jobs. */
+/**
+ * Parties per send, and numbers per WhatsApp run: the whole guest list with room
+ * to spare, and one scheduled job each, well inside a mutation's 1,000.
+ */
 export const MAX_CAMPAIGN = 500;
 
 /**
