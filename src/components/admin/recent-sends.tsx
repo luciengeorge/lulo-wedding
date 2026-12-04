@@ -11,7 +11,6 @@ const KIND_LABEL = { invite: "Invitation", reminder: "Reminder" } as const;
 /** Enough to see the run in progress and the one before. Older runs live on each party's timeline. */
 const SHOWN = 3;
 
-/** The latest runs from the composer, with their progress and a way to stop one. */
 export function RecentSends() {
   const campaigns = useQuery(api.admin.campaigns, {});
   if (!campaigns || campaigns.length === 0) return null;
@@ -33,7 +32,7 @@ export function RecentSends() {
               {KIND_LABEL[campaign.kind]}{" "}
               {campaign.channel === "whatsapp"
                 ? `on WhatsApp to ${numberCount(campaign.total)}`
-                : `by email to ${partyCount(campaign.total)}`}
+                : `to ${partyCount(campaign.total)}`}
             </span>
             <RelativeTime at={campaign.createdAt} className="text-[#71717A]" />
             <span

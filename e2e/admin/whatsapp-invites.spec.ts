@@ -2,7 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 
 import { ADMIN_STATE, backend, expect, openAdmin, party, showLane, test } from "../fixtures";
 
-test.use({ storageState: ADMIN_STATE, timezoneId: "Europe/London" });
+const ZONE = "Asia/Beirut";
+test.use({ storageState: ADMIN_STATE, timezoneId: ZONE });
 
 /**
  * Invitations on WhatsApp from /admin, end to end on the throwaway backend: the
@@ -142,7 +143,7 @@ test.describe("inviting on WhatsApp", () => {
     const laterAt = new Date(filledAt + DAY_AND_MARGIN_MS).toLocaleTimeString("en-GB", {
       hour: "2-digit",
       minute: "2-digit",
-      timeZone: "Europe/London",
+      timeZone: ZONE,
     });
 
     await openAdmin(page);

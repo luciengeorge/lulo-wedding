@@ -60,9 +60,9 @@ export function splitText(split: { now: number; later: number; firstLaterAt?: nu
 }
 
 function fillBody({ displayName, events, replyBy }: WhatsAppMessage) {
-  return WHATSAPP_BODY.replace("{{display_name}}", displayName)
-    .replace("{{events}}", events)
-    .replace("{{reply_by}}", replyBy);
+  return WHATSAPP_BODY.replace("{{display_name}}", () => displayName)
+    .replace("{{events}}", () => events)
+    .replace("{{reply_by}}", () => replyBy);
 }
 
 export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {

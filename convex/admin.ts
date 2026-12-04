@@ -855,7 +855,6 @@ const sendFields = {
   complainedAt: v.optional(v.number()),
   failedAt: v.optional(v.number()),
   error: v.optional(v.string()),
-  /** A WhatsApp message Meta may or may not have taken. */
   uncertain: v.optional(v.boolean()),
 };
 

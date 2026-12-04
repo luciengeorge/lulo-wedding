@@ -114,6 +114,11 @@ describe("WhatsAppPreview", () => {
     expect(figure).not.toHaveTextContent("{{");
     expect(figure).toHaveTextContent("Reply to our invitation");
   });
+
+  it("keeps a dollar sign in a name as typed", () => {
+    render(<WhatsAppPreview message={{ ...message, displayName: "Rae $& Cherif $1" }} />);
+    expect(screen.getByRole("figure", { name: "WhatsApp message" })).toHaveTextContent("Dear Rae $& Cherif $1,");
+  });
 });
 
 describe("AccountLine", () => {

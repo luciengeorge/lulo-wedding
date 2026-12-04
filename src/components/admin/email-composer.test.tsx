@@ -313,6 +313,54 @@ describe("EmailComposerDialog", () => {
     expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
   });
 
+  async function startWhatsAppRun(run: CampaignSummary) {
+    const base = mocks.query.getMockImplementation()!;
+    mocks.query.mockImplementation((name: string, args: unknown) => (name === "campaigns" ? [run] : base(name, args)));
+    prepared = plan({ recipients: [recipient(rae, "Rae & Cherif", "+14165550123")], split: { now: 1, later: 0 } });
+    await switchToWhatsApp();
+    fireEvent.click(screen.getByRole("button", { name: "Send to 1 number" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, send to 1 number" }));
+    const progress = await screen.findByRole("region", { name: "Progress" });
+    const counts = Object.fromEntries(
+      within(progress)
+        .getAllByRole("term")
+        .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    );
+    return { progress, counts };
+  }
+
+  it("follows a WhatsApp run with delivered and read beside sent, and what still waits", async () => {
+    const { progress, counts } = await startWhatsAppRun(
+      campaign({
+        channel: "whatsapp",
+        status: "sending",
+        total: 10,
+        sent: 6,
+        delivered: 5,
+        read: 2,
+        failed: 1,
+        remaining: 3,
+      }),
+    );
+
+    expect(counts).toEqual({ Sent: "6", Delivered: "5", Read: "2", Skipped: "0", Failed: "1", Waiting: "3" });
+    expect(progress).toHaveTextContent("Delivered and Read are part of Sent.");
+    expect(within(progress).queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["spam", "Stopped by itself: Meta held back several messages in a row."],
+    ["quality", "Stopped by itself: Meta marked the number's quality low."],
+  ] as const)("says why a WhatsApp run stopped by itself (%s)", async (stopReason, why) => {
+    const { progress, counts } = await startWhatsAppRun(
+      campaign({ channel: "whatsapp", status: "cancelled", total: 10, sent: 4, delivered: 4, stopped: 6, stopReason }),
+    );
+
+    expect(counts).toMatchObject({ Sent: "4", Stopped: "6" });
+    expect(counts).not.toHaveProperty("Waiting");
+    expect(within(progress).getByRole("note")).toHaveTextContent(why);
+  });
+
   it("starts an email run through the mutation", async () => {
     renderComposer();
 

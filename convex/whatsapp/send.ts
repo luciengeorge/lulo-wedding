@@ -209,10 +209,7 @@ export const testParams = internalQuery({
   handler: (ctx, { partyId }) => testParamsFor(ctx, partyId),
 });
 
-/**
- * What the composer's bubble shows for one party: the template's words and
- * the picture a test send uses. Not the button's link, which holds the token.
- */
+/** Leaves out the button's link, which holds the token. */
 export const preview = query({
   args: { partyId: v.id("parties") },
   returns: v.object({

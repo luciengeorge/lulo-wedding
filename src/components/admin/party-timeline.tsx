@@ -52,10 +52,7 @@ function times(count: number) {
   return count === 1 ? "once" : `${count} times`;
 }
 
-/**
- * What happened to one email after it left, in the order it happened. Opens are
- * a hint, not proof: some mail apps fetch every image the moment a message lands.
- */
+/** Opens are a hint, not proof: some mail apps fetch every image the moment a message lands. */
 function sendDetails(send: SendItem): Detail[] {
   if (send.channel === "whatsapp") return send.to ? whatsAppDetails(send) : [];
   const details: Detail[] = [];
