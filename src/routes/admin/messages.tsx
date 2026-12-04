@@ -29,7 +29,6 @@ export const Route = createFileRoute("/admin/messages")({
 
 type Item = FunctionReturnType<typeof api.whatsapp.inbox.conversations>[number];
 
-/** A number no message of ours reached belongs to nobody we know, and shows only its last digits. */
 const who = (item: Item) =>
   item.parties.map((party) => party.displayName).join(" and ") || `Unknown number ${maskPhone(item.phone)}`;
 

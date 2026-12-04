@@ -7,7 +7,7 @@ import { WHATSAPP_MAX_REPLY, WHATSAPP_REPLY_WINDOW_MS } from "../../src/lib/phon
 import { internal } from "../_generated/api";
 import { internalMutation, mutation, type MutationCtx, query, type QueryCtx } from "../_generated/server";
 import { reachedParty } from "../admin";
-import { brakeWhatsApp, checkSpamBrake, siteUrl, whatsAppSendsTo } from "../campaigns";
+import { brakeWhatsApp, checkSpamBrake, sendsOf, siteUrl, whatsAppSendsTo } from "../campaigns";
 import { requireAdmin } from "../lib/adminAuth";
 import schema from "../schema";
 import { applyWhatsAppStatus, type WhatsAppStatus } from "../sends";
@@ -101,23 +101,25 @@ async function receiveMessage(ctx: MutationCtx, message: Message): Promise<void>
   await alert(ctx, phone, messageId);
 }
 
-async function receiveReplyStatus(ctx: MutationCtx, status: Status): Promise<void> {
-  const id = status.biz_opaque_callback_data && ctx.db.normalizeId("whatsappMessages", status.biz_opaque_callback_data);
-  const row = id ? await ctx.db.get(id) : await byWaMessageId(ctx, status.id).first();
+async function applyToReply(ctx: MutationCtx, row: Doc<"whatsappMessages"> | null, status: Status): Promise<void> {
   if (row?.direction !== "out" || !row.status) return;
   const patch = applyWhatsAppStatus({ ...row, status: row.status }, status, Date.now());
   if (Object.keys(patch).length > 0) await ctx.db.patch(row._id, patch);
 }
 
 async function receiveStatus(ctx: MutationCtx, status: Status): Promise<void> {
-  const sendId = status.biz_opaque_callback_data && ctx.db.normalizeId("sends", status.biz_opaque_callback_data);
+  const data = status.biz_opaque_callback_data;
+  const replyId = data && ctx.db.normalizeId("whatsappMessages", data);
+  if (replyId) return await applyToReply(ctx, await ctx.db.get(replyId), status);
+
+  const sendId = data && ctx.db.normalizeId("sends", data);
   const send = sendId
     ? await ctx.db.get(sendId)
     : await ctx.db
         .query("sends")
         .withIndex("by_wa_message_id", (q) => q.eq("waMessageId", status.id))
         .first();
-  if (!send) return await receiveReplyStatus(ctx, status);
+  if (!send) return await applyToReply(ctx, await byWaMessageId(ctx, status.id).first(), status);
   if (send.channel !== "whatsapp") return;
 
   const patch = applyWhatsAppStatus(send, status, Date.now());
@@ -325,11 +327,7 @@ export const partyWhatsAppNumbers = query({
   returns: v.array(v.string()),
   handler: async (ctx, { partyId }) => {
     await requireAdmin(ctx);
-    const sends = await ctx.db
-      .query("sends")
-      .withIndex("by_party", (q) => q.eq("partyId", partyId))
-      .collect();
-    const reached = sends.filter((send) => send.channel === "whatsapp" && reachedParty(send));
+    const reached = (await sendsOf(ctx, partyId)).filter((send) => send.channel === "whatsapp" && reachedParty(send));
     return [...new Set(reached.flatMap((send) => send.to ?? []))];
   },
 });
