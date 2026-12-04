@@ -334,6 +334,12 @@ describe("applyWhatsAppStatus", () => {
     );
   });
 
+  it("never moves a delivered or read row back to failed", () => {
+    const event = { id: "wamid.1", status: "failed" as const, errors: [{ code: 131049 }] };
+    expect(applyWhatsAppStatus(wa({ status: "delivered", deliveredAt: NOW }), event, NOW)).toEqual({});
+    expect(applyWhatsAppStatus(wa({ status: "read", deliveredAt: NOW, readAt: NOW }), event, NOW)).toEqual({});
+  });
+
   it("settles an uncertain row with any status, and clears the doubt", () => {
     const uncertain = wa({ uncertain: true });
     expect(applyWhatsAppStatus(uncertain, { id: "wamid.1", status: "delivered", timestamp: at() }, NOW)).toEqual({
