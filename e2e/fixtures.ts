@@ -222,6 +222,8 @@ export const backend = {
   exhaustSubmit: (token: string) => convexRun<null>("e2e:exhaustSubmit", { token }),
   emailCount: (to: string) => convexRun<number>("e2e:emailCount", { to }),
   markReplied: (token: string) => convexRun<null>("e2e:markReplied", { token }),
+  feedWhatsAppWebhook: (body: object) => convexRun<null>("e2e:feedWhatsAppWebhook", { body: JSON.stringify(body) }),
+  storeTestMedia: (messageId: string) => convexRun<null>("e2e:storeTestMedia", { messageId }),
 };
 
 /**

@@ -1,18 +1,112 @@
 import { v } from "convex/values";
 
+import type { Doc, Id } from "../_generated/dataModel";
+
 import { createLogger } from "../../src/lib/logger";
-import { internalMutation, type MutationCtx } from "../_generated/server";
-import { brakeWhatsApp, checkSpamBrake } from "../campaigns";
+import { internal } from "../_generated/api";
+import { internalMutation, type MutationCtx, query, type QueryCtx } from "../_generated/server";
+import { reachedParty } from "../admin";
+import { brakeWhatsApp, checkSpamBrake, siteUrl, whatsAppSendsTo } from "../campaigns";
+import { requireAdmin } from "../lib/adminAuth";
+import schema from "../schema";
 import { applyWhatsAppStatus, type WhatsAppStatus } from "../sends";
 
 const logger = createLogger("whatsapp.inbox");
 
 type Status = WhatsAppStatus & { biz_opaque_callback_data?: string };
 
+const MEDIA = ["image", "audio", "video", "document", "sticker"] as const;
+type Media = { id?: string; caption?: string; filename?: string };
+type Message = { id?: string; from?: string; timestamp?: string; type?: string } & {
+  [kind in (typeof MEDIA)[number]]?: Media;
+} & { text?: { body?: string }; reaction?: { emoji?: string }; button?: { text?: string } };
+
 type Change = {
   field?: string;
-  value?: { statuses?: Status[]; event?: string };
+  value?: { statuses?: Status[]; messages?: Message[]; event?: string };
 };
+
+const ALERT_EVERY_MS = 60 * 60 * 1000;
+
+const phoneRows = (ctx: QueryCtx, phone: string) =>
+  ctx.db.query("whatsappMessages").withIndex("by_phone", (q) => q.eq("phone", phone));
+const byWaMessageId = (ctx: QueryCtx, id: string) =>
+  ctx.db.query("whatsappMessages").withIndex("by_wa_message_id", (q) => q.eq("waMessageId", id));
+
+/** The parties we reached at a number. None means nobody we know: we never messaged it. */
+async function partiesAt(ctx: QueryCtx, phone: string) {
+  const sends = (await whatsAppSendsTo(ctx, phone)).filter(reachedParty);
+  const parties = await Promise.all([...new Set(sends.map((send) => send.partyId))].map((id) => ctx.db.get(id)));
+  return parties.flatMap((party) => (party ? [{ _id: party._id, displayName: party.displayName }] : []));
+}
+
+/** At most one email an hour per number, counted from the last one sent. Carries no message text and no number. */
+async function alert(ctx: MutationCtx, phone: string, messageId: Id<"whatsappMessages">, now: number) {
+  const to = process.env.SUPPORT_EMAIL;
+  if (!to) return;
+  const recent = await ctx.db
+    .query("whatsappMessages")
+    .withIndex("by_phone_alerted", (q) => q.eq("phone", phone).gt("alertedAt", now - ALERT_EVERY_MS))
+    .first();
+  if (recent) return;
+  await ctx.db.patch(messageId, { alertedAt: now });
+
+  const names = (await partiesAt(ctx, phone)).map((party) => party.displayName).join(" and ");
+  const title = `New WhatsApp message from ${names || "an unknown number"}`;
+  const key = (await phoneRows(ctx, phone).first())?._id ?? messageId;
+  await ctx.scheduler.runAfter(0, internal.email.send.sendEmail, {
+    to,
+    subject: title,
+    template: "whatsappAlert",
+    props: {
+      title,
+      body: "Open the conversation in /admin to read it and reply. You can reply for 24 hours after their last message.",
+      actionLabel: "Open the conversation",
+      actionUrl: `${siteUrl()}/admin/messages?c=${key}`,
+    },
+  });
+}
+
+function contentOf(message: Message): Pick<Doc<"whatsappMessages">, "kind" | "body"> & { mediaId?: string } {
+  const media = MEDIA.find((kind) => kind === message.type);
+  if (media) {
+    const file = message[media];
+    return { kind: media, body: file?.caption ?? file?.filename, mediaId: file?.id };
+  }
+  if (message.type === "text") return { kind: "text", body: message.text?.body };
+  if (message.type === "reaction") return { kind: "reaction", body: message.reaction?.emoji };
+  if (message.type === "button") return { kind: "button", body: message.button?.text };
+  return { kind: "other" };
+}
+
+/** A guest's message. Meta repeats webhooks, so its message id is the guard against a second row. */
+async function receiveMessage(ctx: MutationCtx, message: Message): Promise<void> {
+  const { id, from } = message;
+  if (!id || !from || (await byWaMessageId(ctx, id).first())) return;
+
+  const now = Date.now();
+  const seconds = Number(message.timestamp);
+  const phone = `+${from}`;
+  const { mediaId, ...content } = contentOf(message);
+  const messageId = await ctx.db.insert("whatsappMessages", {
+    phone,
+    direction: "in",
+    waMessageId: id,
+    at: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : now,
+    ...content,
+  });
+  if (mediaId) await ctx.scheduler.runAfter(0, internal.whatsapp.send.fetchMedia, { messageId, mediaId });
+  await alert(ctx, phone, messageId, now);
+}
+
+/** A status for one of our replies, found the way a send row is. */
+async function receiveReplyStatus(ctx: MutationCtx, status: Status): Promise<void> {
+  const id = status.biz_opaque_callback_data && ctx.db.normalizeId("whatsappMessages", status.biz_opaque_callback_data);
+  const row = id ? await ctx.db.get(id) : await byWaMessageId(ctx, status.id).first();
+  if (row?.direction !== "out" || !row.status) return;
+  const patch = applyWhatsAppStatus({ ...row, status: row.status }, status, Date.now());
+  if (Object.keys(patch).length > 0) await ctx.db.patch(row._id, patch);
+}
 
 async function receiveStatus(ctx: MutationCtx, status: Status): Promise<void> {
   const sendId = status.biz_opaque_callback_data && ctx.db.normalizeId("sends", status.biz_opaque_callback_data);
@@ -22,7 +116,8 @@ async function receiveStatus(ctx: MutationCtx, status: Status): Promise<void> {
         .query("sends")
         .withIndex("by_wa_message_id", (q) => q.eq("waMessageId", status.id))
         .first();
-  if (!send || send.channel !== "whatsapp") return;
+  if (!send) return await receiveReplyStatus(ctx, status);
+  if (send.channel !== "whatsapp") return;
 
   const patch = applyWhatsAppStatus(send, status, Date.now());
   if (Object.keys(patch).length === 0) return;
@@ -50,6 +145,7 @@ export async function receiveWebhook(ctx: MutationCtx, body: string): Promise<vo
       switch (change.field) {
         case "messages":
           for (const status of value.statuses ?? []) await receiveStatus(ctx, status);
+          for (const message of value.messages ?? []) await receiveMessage(ctx, message);
           break;
         case "phone_number_quality_update":
           logger.info("quality update", { event: value.event });
@@ -69,5 +165,152 @@ export const receive = internalMutation({
   handler: async (ctx, { body }) => {
     await receiveWebhook(ctx, body);
     return null;
+  },
+});
+
+export const attachMedia = internalMutation({
+  args: { messageId: v.id("whatsappMessages"), storageId: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, { messageId, storageId }) => {
+    if (await ctx.db.get(messageId)) await ctx.db.patch(messageId, { mediaStorageId: storageId });
+    else await ctx.storage.delete(storageId);
+    return null;
+  },
+});
+
+/** What became of a reply's send. A status from Meta may have got there first, and then it stands. */
+export const settleReply = internalMutation({
+  args: {
+    messageId: v.id("whatsappMessages"),
+    waMessageId: v.optional(v.string()),
+    uncertain: v.optional(v.boolean()),
+    error: v.optional(v.string()),
+    errorCode: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { messageId, ...result }) => {
+    if ((await ctx.db.get(messageId))?.status !== "queued") return null;
+    await ctx.db.patch(
+      messageId,
+      result.error === undefined
+        ? { status: "sent", ...result }
+        : { status: "failed", failedAt: Date.now(), ...result },
+    );
+    return null;
+  },
+});
+
+const message = v.object({
+  ...schema.tables.whatsappMessages.validator.fields,
+  _id: v.id("whatsappMessages"),
+  _creationTime: v.number(),
+});
+const partyAt = v.object({ _id: v.id("parties"), displayName: v.string() });
+
+/** Every conversation: unseen first, then the newest message first. */
+export const conversations = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      key: v.id("whatsappMessages"),
+      phone: v.string(),
+      parties: v.array(partyAt),
+      last: message,
+      unseen: v.number(),
+    }),
+  ),
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const byPhone = new Map<string, Doc<"whatsappMessages">[]>();
+    for (const row of await ctx.db.query("whatsappMessages").collect()) {
+      byPhone.set(row.phone, [...(byPhone.get(row.phone) ?? []), row]);
+    }
+    const list = await Promise.all(
+      [...byPhone].map(async ([phone, messages]) => {
+        return {
+          key: messages[0]._id,
+          phone,
+          parties: await partiesAt(ctx, phone),
+          last: messages.reduce((last, next) => (next.at >= last.at ? next : last)),
+          unseen: messages.filter(isUnseen).length,
+        };
+      }),
+    );
+    return list.sort((a, b) => Number(b.unseen > 0) - Number(a.unseen > 0) || b.last.at - a.last.at);
+  },
+});
+
+const isUnseen = (message: Doc<"whatsappMessages">) => message.direction === "in" && message.seenAt === undefined;
+
+/**
+ * One conversation, oldest message first. /admin/messages asks by `key`, the id
+ * of the number's first message, so no number sits in a URL; the party drawer
+ * asks by phone, and gets an empty one for a number that has not written.
+ */
+export const conversation = query({
+  args: { key: v.optional(v.string()), phone: v.optional(v.string()) },
+  returns: v.union(
+    v.null(),
+    v.object({
+      key: v.optional(v.id("whatsappMessages")),
+      phone: v.string(),
+      parties: v.array(partyAt),
+      messages: v.array(v.object({ ...message.fields, mediaUrl: v.union(v.string(), v.null()) })),
+      lastInboundAt: v.optional(v.number()),
+      unseen: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const keyId = args.key ? ctx.db.normalizeId("whatsappMessages", args.key) : null;
+    const phone = args.phone ?? (keyId ? (await ctx.db.get(keyId))?.phone : undefined);
+    if (!phone) return null;
+
+    const messages = await phoneRows(ctx, phone).collect();
+    const inbound = messages.filter((message) => message.direction === "in");
+    return {
+      key: messages[0]?._id,
+      phone,
+      parties: await partiesAt(ctx, phone),
+      messages: await Promise.all(
+        [...messages]
+          .sort((a, b) => a.at - b.at)
+          .map(async (message) => ({
+            ...message,
+            mediaUrl: message.mediaStorageId ? await ctx.storage.getUrl(message.mediaStorageId) : null,
+          })),
+      ),
+      lastInboundAt: inbound.length > 0 ? Math.max(...inbound.map((message) => message.at)) : undefined,
+      unseen: inbound.filter(isUnseen).length,
+    };
+  },
+});
+
+/** How many conversations hold a message nobody has opened, for the nav. */
+export const unseenCount = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const unseen = await ctx.db
+      .query("whatsappMessages")
+      .withIndex("by_unseen", (q) => q.eq("direction", "in").eq("seenAt", undefined))
+      .collect();
+    return new Set(unseen.map((message) => message.phone)).size;
+  },
+});
+
+/** The numbers we reached a party at on WhatsApp, each its own conversation, written from or not. */
+export const partyConversations = query({
+  args: { partyId: v.id("parties") },
+  returns: v.array(v.string()),
+  handler: async (ctx, { partyId }) => {
+    await requireAdmin(ctx);
+    const sends = await ctx.db
+      .query("sends")
+      .withIndex("by_party", (q) => q.eq("partyId", partyId))
+      .collect();
+    const reached = sends.filter((send) => send.channel === "whatsapp" && reachedParty(send));
+    return [...new Set(reached.flatMap((send) => send.to ?? []))];
   },
 });

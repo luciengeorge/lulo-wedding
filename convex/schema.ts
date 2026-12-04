@@ -251,6 +251,50 @@ export default defineSchema({
   }).index("by_to", ["to"]),
 
   /**
+   * WhatsApp messages guests send us, and the couple's replies. A conversation is
+   * keyed by phone; its key in /admin is the `_id` of the phone's first row.
+   */
+  whatsappMessages: defineTable({
+    phone: v.string(),
+    direction: v.union(v.literal("in"), v.literal("out")),
+    kind: v.union(
+      v.literal("text"),
+      v.literal("image"),
+      v.literal("audio"),
+      v.literal("video"),
+      v.literal("document"),
+      v.literal("sticker"),
+      v.literal("reaction"),
+      v.literal("button"),
+      v.literal("other"),
+    ),
+    /** Text, caption, file name, reaction emoji or button text. Guest content: never logged. */
+    body: v.optional(v.string()),
+    mediaStorageId: v.optional(v.id("_storage")),
+    /** Absent only on a reply Meta has not taken yet. */
+    waMessageId: v.optional(v.string()),
+    at: v.number(),
+    status: v.optional(
+      v.union(v.literal("queued"), v.literal("sent"), v.literal("delivered"), v.literal("read"), v.literal("failed")),
+    ),
+    sentBy: v.optional(v.string()),
+    deliveredAt: v.optional(v.number()),
+    readAt: v.optional(v.number()),
+    failedAt: v.optional(v.number()),
+    error: v.optional(v.string()),
+    errorCode: v.optional(v.number()),
+    uncertain: v.optional(v.boolean()),
+    seenAt: v.optional(v.number()),
+    /** Set on the inbound row that sent the hourly email alert. */
+    alertedAt: v.optional(v.number()),
+  })
+    .index("by_phone", ["phone"])
+    .index("by_wa_message_id", ["waMessageId"])
+    .index("by_unseen", ["direction", "seenAt"])
+    .index("by_phone_alerted", ["phone", "alertedAt"])
+    .index("by_status", ["status", "at"]),
+
+  /**
    * Background sync job state. See convex/sync/README.md.
    * One row per (userId, source). Status drives the dispatcher.
    */

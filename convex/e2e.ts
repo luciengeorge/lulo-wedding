@@ -5,7 +5,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 import { components, internal } from "./_generated/api";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { generateToken } from "./parties";
 import { rateLimiter } from "./rateLimiter";
 import { receiveWebhook } from "./whatsapp/inbox";
@@ -121,6 +121,11 @@ export const reset = internalMutation({
     }
     for (const table of ["sends", "visits", "campaigns", "capturedWhatsApp"] as const) {
       for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+    }
+
+    for (const message of await ctx.db.query("whatsappMessages").collect()) {
+      if (message.mediaStorageId) await ctx.storage.delete(message.mediaStorageId);
+      await ctx.db.delete(message._id);
     }
 
     for (const table of ["guests", "parties", "capturedEmails"] as const) {
@@ -571,6 +576,21 @@ export const feedWhatsAppWebhook = internalMutation({
   handler: async (ctx, { body }) => {
     assertTestDeployment();
     await receiveWebhook(ctx, body);
+    return null;
+  },
+});
+
+const PIXEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/** Stands in for Meta's download, which capture mode skips: gives a guest's message a one-pixel picture. */
+export const storeTestMedia = internalAction({
+  args: { messageId: v.id("whatsappMessages") },
+  returns: v.null(),
+  handler: async (ctx, { messageId }): Promise<null> => {
+    assertTestDeployment();
+    const bytes = Uint8Array.from(atob(PIXEL_PNG), (char) => char.charCodeAt(0));
+    const storageId = await ctx.storage.store(new Blob([bytes], { type: "image/png" }));
+    await ctx.runMutation(internal.whatsapp.inbox.attachMedia, { messageId, storageId });
     return null;
   },
 });

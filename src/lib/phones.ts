@@ -32,3 +32,6 @@ export function parsePhones(raw: string | undefined): ParsedPhones {
 export function partyPhones(party: { contactPhone?: string }, guests: readonly { phone?: string }[]): ParsedPhones {
   return parsePhones([party.contactPhone, ...guests.map((guest) => guest.phone)].join("\n"));
 }
+
+/** All of a number that logs may hold, and all /admin shows of one nobody knows. */
+export const maskPhone = (e164: string) => `…${e164.slice(-3)}`;
