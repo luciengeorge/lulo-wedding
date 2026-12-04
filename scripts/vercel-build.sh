@@ -3,7 +3,8 @@
 # against the URL it deployed to.
 #
 # On preview builds only, `--preview-run smoke:seed` seeds the party the preview
-# smoke test replies as (.github/workflows/smoke.yml). The seed refuses to run
+# smoke test replies as (.github/workflows/smoke.yml), and one invited to
+# everything for a person looking at the preview. The seed refuses to run
 # unless the preview deployment captures email (E2E_CAPTURE_EMAILS=1, a Convex
 # preview default), so a misconfigured preview fails its build loudly instead of
 # seeding a deployment that would send real mail.

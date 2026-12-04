@@ -1,5 +1,7 @@
 import type { Faq, TravelNote, WeddingEvent } from "@/lib/wedding-info";
 
+import { type Act, inOrder, type Line } from "@/components/wedding/story/acts";
+
 /**
  * The details that can belong to one event, kept server-only.
  *
@@ -121,3 +123,58 @@ export const FAQS: readonly Faq[] = [
     ],
   },
 ];
+
+/**
+ * The hero's story for a party, by the events it is invited to: which acts it
+ * has, and the lines that come up as it runs. Server-only for the same reason:
+ * the terrace is the pre-wedding's and the tent is the brunch's, and their
+ * lines go to the guests whose story has them and nobody else. A page with no
+ * party behind it gets the mountain alone. When each line is up is in
+ * story/timeline.ts, in the same order, and how many each act has is in
+ * story/acts.ts.
+ */
+export function storyFor(invitedTo: readonly WeddingEvent["key"][]): { acts: Act[]; lines: Line[] } {
+  // The terrace for the pre-wedding, the garden for the ceremony, the mountain for everyone, the tent for the brunch.
+  const acts = inOrder([
+    ...(invitedTo.includes("preWedding") ? (["terrace"] as const) : []),
+    ...(invitedTo.includes("wedding") ? (["garden"] as const) : []),
+    ...(invitedTo.includes("brunch") ? (["brunch"] as const) : []),
+  ]);
+  return { acts, lines: storyLines(acts) };
+}
+
+function storyLines(acts: readonly Act[]): Line[] {
+  const has = (act: Act) => acts.includes(act);
+  const lines: Record<Act, readonly Line[]> = {
+    terrace: [
+      {
+        eyebrow: "Thursday 15 July 2027",
+        text: "It starts two nights early.",
+        turn: "Thursday, in Achkout, on the terrace.",
+      },
+    ],
+    garden: [
+      {
+        eyebrow: "Saturday 17 July 2027",
+        // "Then" only for a guest who has come from the terrace: for everyone else this is the first line.
+        text: has("terrace") ? "Then the main event." : "The main event.",
+        turn: "We get married in the garden.",
+      },
+      { eyebrow: "Just married", text: "Next stop, Faraya.", turn: "The party is at the top." },
+    ],
+    mountain: [
+      {
+        eyebrow: has("garden") ? "That evening" : "Saturday 17 July 2027",
+        text: "In winter, a ski slope.",
+        turn: "In July, a dance floor.",
+      },
+      {
+        eyebrow: "17 · 07 · 27",
+        text: "Bring your dancing shoes.",
+        turn: "We expect you on the dance floor all night long.",
+      },
+    ],
+    brunch: [{ eyebrow: "Sunday 18 July 2027", text: "One more thing.", turn: "Brunch at Khaymeh." }],
+  };
+  return inOrder(acts).flatMap((act) => lines[act]);
+}

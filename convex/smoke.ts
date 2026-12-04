@@ -31,6 +31,15 @@ import { rateLimiter } from "./rateLimiter";
 const SMOKE_PARTY = { displayName: "Smoke & Test", surname: "Preview" } as const;
 const SMOKE_IMPORT_KEY = "smoke & test|preview";
 
+/**
+ * A second party, for a person looking at a preview: invited to everything, so
+ * the page and the hero's film show every event. Mail is captured on a preview,
+ * so the couple cannot sign in there to see it all. The smoke test leaves this
+ * one alone.
+ */
+const WEEKEND_PARTY = { displayName: "Whole & Weekend", surname: "Preview" } as const;
+const WEEKEND_IMPORT_KEY = "whole & weekend|preview";
+
 function smokeEnabled(): boolean {
   return process.env.E2E_CAPTURE_EMAILS === "1" && (process.env.SMOKE_SECRET ?? "").length >= 32;
 }
@@ -83,6 +92,30 @@ async function resetSmokeParty(ctx: MutationCtx) {
   return { token, ...SMOKE_PARTY };
 }
 
+async function ensureWeekendParty(ctx: MutationCtx) {
+  const existing = await ctx.db
+    .query("parties")
+    .withIndex("by_import_key", (q) => q.eq("importKey", WEEKEND_IMPORT_KEY))
+    .first();
+  if (existing) return;
+
+  await ctx.db.insert("parties", {
+    ...WEEKEND_PARTY,
+    importKey: WEEKEND_IMPORT_KEY,
+    token: generateToken(),
+    headCount: 2,
+    plusOneAllowed: false,
+    invitedToPreWedding: true,
+    invitedToWedding: true,
+    invitedToBrunch: true,
+    earlyDecline: false,
+    saveTheDateSent: false,
+    wave: "tier1",
+    who: "mutual",
+    link: "friends",
+  });
+}
+
 const smokeParty = v.object({ token: v.string(), displayName: v.string(), surname: v.string() });
 
 /** Run at deploy time by `convex deploy --preview-run smoke:seed` (see scripts/vercel-build.sh). */
@@ -91,6 +124,7 @@ export const seed = internalMutation({
   returns: smokeParty,
   handler: async (ctx) => {
     assertSmokeDeployment();
+    await ensureWeekendParty(ctx);
     return await resetSmokeParty(ctx);
   },
 });

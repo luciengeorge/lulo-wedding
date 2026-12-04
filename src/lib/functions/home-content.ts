@@ -10,7 +10,7 @@ import { getAdminSession } from "@/lib/functions/admin-session";
 import { useGuestSession } from "@/lib/guest-session.server";
 import { createLogger } from "@/lib/logger";
 import { type EventFlags, invitedNames, RSVP_EVENTS } from "@/lib/rsvp-rules";
-import { FAQS, TRAVEL_NOTES, WEDDING_EVENTS } from "@/lib/wedding-details.server";
+import { FAQS, storyFor, TRAVEL_NOTES, WEDDING_EVENTS } from "@/lib/wedding-details.server";
 import { showTo } from "@/lib/wedding-info";
 
 const logger = createLogger("home-content");
@@ -68,6 +68,8 @@ export const getHomeContent = createServerFn({ method: "GET" })
         events,
         faqs: showTo(FAQS, keys),
         travelNotes: showTo(TRAVEL_NOTES, keys),
+        // The hero's story follows the guest's own days, and its lines go with it.
+        story: storyFor(keys),
       };
     });
   });
