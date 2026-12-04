@@ -191,6 +191,7 @@ describe("sendInvite against Meta", () => {
     fetchMock.mockImplementation(async () => refused(status, code, "Rate limit hit"));
 
     await sendInvite(t, sendId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(await read(t, sendId)).toMatchObject({
@@ -200,7 +201,7 @@ describe("sendInvite against Meta", () => {
     });
   });
 
-  it("tries the pair limit (131056) again over 6 s later, without spending the in-line tries", async () => {
+  it("tries the pair limit (131056) again over 6 s later", async () => {
     const t = setup();
     const sendId = await insertRow(t);
     fetchMock.mockResolvedValueOnce(refused(400, 131056)).mockResolvedValueOnce(accepted("wamid.PAIR"));
@@ -219,12 +220,42 @@ describe("sendInvite against Meta", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.PAIR" });
   });
 
+  it("counts every limited try toward three POSTs in all, however the limits mix", async () => {
+    const t = setup();
+    const sendId = await insertRow(t);
+    fetchMock
+      .mockResolvedValueOnce(refused(429, 130429))
+      .mockResolvedValueOnce(refused(400, 131056))
+      .mockResolvedValue(refused(429, 130429));
+
+    await sendInvite(t, sendId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(await read(t, sendId)).toMatchObject({ status: "failed", errorCode: 130429 });
+  });
+
+  it("does not post again when Stop lands between tries", async () => {
+    const t = setup();
+    const sendId = await insertRow(t);
+    fetchMock.mockImplementation(async () => refused(429, 130429));
+
+    await sendInvite(t, sendId, 100);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await t.run((ctx) => ctx.db.patch(sendId, { status: "cancelled" }));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read(t, sendId)).toMatchObject({ status: "cancelled" });
+  });
+
   it("sends on the retry when a rate limit clears", async () => {
     const t = setup();
     const sendId = await insertRow(t);
     fetchMock.mockResolvedValueOnce(refused(429, 130429)).mockResolvedValueOnce(accepted("wamid.RETRY"));
 
     await sendInvite(t, sendId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.RETRY" });
@@ -236,6 +267,7 @@ describe("sendInvite against Meta", () => {
     fetchMock.mockImplementation(async () => reply(429, {}));
 
     await sendInvite(t, sendId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const row = await read(t, sendId);
