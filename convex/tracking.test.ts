@@ -266,6 +266,62 @@ describe("recordVisit", () => {
     expect((await visitsOf(t, partyId))[0]).toMatchObject({ source: "email", sendId });
   });
 
+  it("calls a visit from a WhatsApp send whatsapp, and one from an email send email", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    const whatsapp = await insertSend(t, partyId, { channel: "whatsapp", to: "+442079460123" });
+    const email = await insertSend(t, partyId);
+
+    await visit(t, { source: "email", sendId: whatsapp });
+    await visit(t, { source: "email", sendId: email });
+
+    const visits = await visitsOf(t, partyId);
+    expect(visits.map((row) => [row.source, row.sendId]).sort()).toEqual(
+      [
+        ["email", email],
+        ["whatsapp", whatsapp],
+      ].sort(),
+    );
+  });
+
+  it("counts a WhatsApp visit and an email visit separately, and a WhatsApp reload once", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    const whatsapp = await insertSend(t, partyId, { channel: "whatsapp", to: "+442079460123" });
+    const email = await insertSend(t, partyId);
+
+    await visit(t, { source: "email", sendId: whatsapp });
+    await visit(t, { source: "email", sendId: whatsapp });
+    await visit(t, { source: "email", sendId: email });
+
+    expect((await visitsOf(t, partyId)).map((row) => row.source).sort()).toEqual(["email", "whatsapp"]);
+  });
+
+  it("leaves a visit alone when the send belongs to another party, even a WhatsApp one", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    const otherSend = await insertSend(t, await insertParty(t, { token: "other", importKey: "other|" }), {
+      channel: "whatsapp",
+      to: "+442079460456",
+    });
+
+    await visit(t, { source: "email", sendId: otherSend });
+
+    const [row] = await visitsOf(t, partyId);
+    expect(row.source).toBe("email");
+    expect(row.sendId).toBeUndefined();
+  });
+
+  it("does not turn a visit with no send id into a WhatsApp one", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await insertSend(t, partyId, { channel: "whatsapp", to: "+442079460123" });
+
+    await visit(t, { source: "link" });
+
+    expect((await visitsOf(t, partyId)).map((row) => row.source)).toEqual(["link"]);
+  });
+
   it("does not count the couple opening a party's link", async () => {
     auth.admin = true;
     const t = setup();

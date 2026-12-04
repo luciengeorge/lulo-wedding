@@ -12,7 +12,10 @@ export const SEND_SPACING_MS = 600;
 /** The whole guest list with room to spare, and well inside a mutation's 1,000 scheduled jobs. */
 export const MAX_CAMPAIGN = 500;
 
-/** Why a party is left out of a run, at the start or at the moment its email would go. */
+/**
+ * Why a party, or one of its WhatsApp numbers, is left out of a run, at the
+ * start or at the moment its message would go.
+ */
 export const SKIP_REASONS = [
   "replied",
   "declinedEarly",
@@ -22,6 +25,10 @@ export const SKIP_REASONS = [
   "bounced",
   "alreadySent",
   "notInvited",
+  "noPhone",
+  "usNumber",
+  "unreadablePhone",
+  "notOnWhatsApp",
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 

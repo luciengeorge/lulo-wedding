@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 
 import { internalMutation } from "./_generated/server";
+import { checkSpamBrake } from "./campaigns";
 import { resend } from "./email/resend";
 
 /**
@@ -14,6 +15,9 @@ import { resend } from "./email/resend";
  * Email rows are written before the message is queued and matched back to it by
  * the Resend component's EmailId once queued. Delivery, open and click events
  * then arrive through the component's webhook into `handleEmailEvent`.
+ *
+ * WhatsApp rows carry their own id to Meta and back, and get Meta's message id
+ * once it takes them. Statuses arrive through convex/whatsapp/inbox.ts.
  */
 
 type SendStatus = Doc<"sends">["status"];
@@ -30,10 +34,11 @@ const PROGRESS: Record<SendStatus, number> = {
   sent: 1,
   delivery_delayed: 2,
   delivered: 3,
-  bounced: 4,
-  complained: 4,
-  failed: 4,
-  cancelled: 4,
+  read: 4,
+  bounced: 5,
+  complained: 5,
+  failed: 5,
+  cancelled: 5,
 };
 
 function advance(current: SendStatus, next: SendStatus): SendStatus {
@@ -83,6 +88,80 @@ export function applyEmailEvent(send: Doc<"sends">, event: EmailEvent): Partial<
   }
 }
 
+/** One entry of a WhatsApp webhook's `statuses`, as far as the app reads it. */
+export type WhatsAppStatus = {
+  id: string;
+  status: string;
+  timestamp?: string;
+  errors?: { code?: number; title?: string }[];
+};
+
+/** Meta's error codes the couple may meet, in plain words. */
+export function whatsAppError(code?: number, title?: string): string {
+  if (code === 131026) return "This number is not on WhatsApp, or cannot get messages.";
+  if (code === 131048) return "Meta limited the number for spam: too many people blocked or reported it.";
+  if (code === 131049) return "Meta held it back so people do not get too many business messages.";
+  if (code === 130472) return "Meta left this number out of marketing messages as part of a test.";
+  if (code !== undefined && code >= 132000 && code < 133000) {
+    return "Meta refused the template: check it is approved and its parameters match.";
+  }
+  const why = title ?? "Meta could not send this message.";
+  return code === undefined ? why : `${why} (${code})`;
+}
+
+/** Stop can land while Meta is taking the message; Meta saying it has it wins. */
+const stoppedInFlight = (send: Doc<"sends">) =>
+  send.channel === "whatsapp" && send.status === "cancelled" && send.cancelKind === "stopped";
+
+/**
+ * The patch one WhatsApp status makes to a send row. Pure, like `applyEmailEvent`.
+ *
+ * Any status means Meta has the message, so it settles an uncertain row. A
+ * repeat or a status behind the row's gives an empty patch.
+ */
+export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus): Partial<Doc<"sends">> {
+  const seconds = Number(event.timestamp);
+  const at = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Date.now();
+  const inFlight = stoppedInFlight(send);
+  const current: SendStatus = inFlight ? "queued" : send.status;
+
+  let change: Partial<Doc<"sends">>;
+  switch (event.status) {
+    case "sent":
+      change = { status: advance(current, "sent") };
+      break;
+    case "delivered":
+      change = { status: advance(current, "delivered"), deliveredAt: send.deliveredAt ?? at };
+      break;
+    case "read":
+      change = { status: advance(current, "read"), deliveredAt: send.deliveredAt ?? at, readAt: send.readAt ?? at };
+      break;
+    case "failed": {
+      if (TERMINAL.has(current)) return {};
+      const error = event.errors?.[0];
+      change = {
+        status: "failed",
+        failedAt: at,
+        error: whatsAppError(error?.code, error?.title),
+        ...(error?.code === undefined ? {} : { errorCode: error.code }),
+      };
+      break;
+    }
+    default:
+      return {};
+  }
+
+  const patch: Partial<Doc<"sends">> = {
+    ...change,
+    waMessageId: send.waMessageId ?? event.id,
+    uncertain: undefined,
+    ...(inFlight ? { cancelKind: undefined, error: change.error } : {}),
+  };
+  return Object.fromEntries(
+    Object.entries(patch).filter(([key, value]) => send[key as keyof Doc<"sends">] !== value),
+  ) as Partial<Doc<"sends">>;
+}
+
 /**
  * The component's callback for every webhook event.
  *
@@ -114,23 +193,41 @@ export const attachEmailId = internalMutation({
   },
 });
 
-/** For a message that never reached the queue, such as a deployment missing its Resend key. */
+/**
+ * For a message that never reached the queue, such as a deployment missing its
+ * Resend key, or one Meta refused. A WhatsApp refusal may trip the spam brake.
+ */
 export const markFailed = internalMutation({
-  args: { sendId: v.id("sends"), error: v.string() },
+  args: { sendId: v.id("sends"), error: v.string(), errorCode: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { sendId, error }) => {
-    if (await ctx.db.get(sendId)) await ctx.db.patch(sendId, { status: "failed", failedAt: Date.now(), error });
+  handler: async (ctx, { sendId, error, errorCode }) => {
+    const send = await ctx.db.get(sendId);
+    if (!send) return null;
+    await ctx.db.patch(sendId, { status: "failed", failedAt: Date.now(), error, errorCode });
+    if (send.channel === "whatsapp" && send.campaignId) await checkSpamBrake(ctx, send.campaignId);
     return null;
   },
 });
 
-/** As far as the app can tell the message went out, as on a deployment that captures email. */
+/**
+ * As far as the app can tell the message went out, as on a deployment that
+ * captures email. `waMessageId` is Meta taking a WhatsApp message; `uncertain`
+ * is the send action not hearing back, so it may or may not have gone.
+ */
 export const markSent = internalMutation({
-  args: { sendId: v.id("sends") },
+  args: { sendId: v.id("sends"), waMessageId: v.optional(v.string()), uncertain: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { sendId }) => {
+  handler: async (ctx, { sendId, waMessageId, uncertain }) => {
     const send = await ctx.db.get(sendId);
-    if (send) await ctx.db.patch(sendId, { status: advance(send.status, "sent") });
+    if (!send) return null;
+    const patch: Partial<Doc<"sends">> = waMessageId
+      ? applyWhatsAppStatus(send, { id: waMessageId, status: "sent" })
+      : uncertain
+        ? send.status === "queued"
+          ? { status: "sent", uncertain: true }
+          : {}
+        : { status: advance(send.status, "sent") };
+    if (Object.keys(patch).length > 0) await ctx.db.patch(sendId, patch);
     return null;
   },
 });
@@ -139,6 +236,8 @@ export const markSent = internalMutation({
 export const RECONCILE_AFTER_MS = 5 * 60 * 1000;
 /** A row with no EmailId this long after it was written: the action meant to queue it died. */
 export const LOST_AFTER_MS = 60 * 60 * 1000;
+/** A WhatsApp row still queued this long after its send action started: the action died, Meta may have it. */
+const UNCERTAIN_AFTER_MS = 10 * 60 * 1000;
 /** One wedding's worth of email, with room to spare. */
 const RECONCILE_BATCH = 100;
 
@@ -201,6 +300,9 @@ export function reconcileWithStatus(
  *
  * Runs every five minutes from convex/crons.ts, on rows queued for longer than
  * that. A row the component still has in its queue is left for the next run.
+ *
+ * A WhatsApp row from a run that the send action never settled is marked sent but uncertain:
+ * it counts as reached, and the couple can resend it or wait for a late status.
  */
 export const reconcileQueued = internalMutation({
   args: {},
@@ -213,6 +315,13 @@ export const reconcileQueued = internalMutation({
       .take(RECONCILE_BATCH);
 
     for (const send of stale) {
+      if (send.channel === "whatsapp") {
+        const apiSend = send.campaignId !== undefined && !send.waMessageId && send.scheduledId === undefined;
+        if (apiSend && send.sentAt < now - UNCERTAIN_AFTER_MS) {
+          await ctx.db.patch(send._id, { status: "sent", uncertain: true });
+        }
+        continue;
+      }
       if (send.channel !== "email") continue;
 
       let patch: Partial<Doc<"sends">>;

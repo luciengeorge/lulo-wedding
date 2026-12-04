@@ -58,6 +58,7 @@ export type SendStatus =
   | "sent"
   | "delivered"
   | "delivery_delayed"
+  | "read"
   | "bounced"
   | "complained"
   | "failed"
@@ -69,6 +70,7 @@ export const SEND_STATUS_LABEL: Record<SendStatus, string> = {
   sent: "Sent",
   delivered: "Delivered",
   delivery_delayed: "Delayed",
+  read: "Read",
   bounced: "Bounced",
   complained: "Marked as spam",
   failed: "Failed",

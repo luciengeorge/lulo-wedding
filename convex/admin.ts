@@ -8,21 +8,29 @@ import { MAX_CAMPAIGN, SEND_SPACING_MS } from "../src/lib/email-campaign";
 import { buildImportKey } from "../src/lib/guest-csv";
 import { MAX_BULK } from "../src/lib/party-bulk";
 import { deriveRsvp, type RsvpState } from "../src/lib/party-filters";
+import { partyPhones } from "../src/lib/phones";
 import { replyOutcome } from "../src/lib/pipeline";
 import { effectiveInvite, type EventFlags, partyFlags, partyInvitedTo } from "../src/lib/rsvp-rules";
 import { internal } from "./_generated/api";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import {
   type CampaignKind,
   campaignKind,
   guestsOf,
+  isHandMarked,
   loadSuppression,
   invitationMessage,
+  numberSkipReason,
+  planSlots,
   sendsOf,
   skipReason,
   type SkipReason,
   skipReasonFor,
-  STOPPED,
+  stopCampaign,
+  WHATSAPP_SPACING_MS,
+  whatsAppInviteParams,
+  whatsAppReached,
+  whatsAppSendsTo,
 } from "./campaigns";
 import { requireAdmin } from "./lib/adminAuth";
 import { generateToken } from "./parties";
@@ -89,6 +97,7 @@ const sendStatus = v.union(
   v.literal("sent"),
   v.literal("delivered"),
   v.literal("delivery_delayed"),
+  v.literal("read"),
   v.literal("bounced"),
   v.literal("complained"),
   v.literal("failed"),
@@ -674,7 +683,7 @@ async function whatsAppInvites(ctx: QueryCtx, partyId: Id<"parties">): Promise<D
     .query("sends")
     .withIndex("by_party", (q) => q.eq("partyId", partyId))
     .collect();
-  return sends.filter((send) => send.channel === "whatsapp" && send.kind === "invite");
+  return sends.filter(isHandMarked);
 }
 
 /**
@@ -852,7 +861,13 @@ export const partyActivity = query({
       v.object({
         type: v.literal("visit"),
         at: v.number(),
-        source: v.union(v.literal("link"), v.literal("email"), v.literal("lookup"), v.literal("remembered")),
+        source: v.union(
+          v.literal("link"),
+          v.literal("email"),
+          v.literal("lookup"),
+          v.literal("remembered"),
+          v.literal("whatsapp"),
+        ),
         sendId: v.optional(v.id("sends")),
       }),
     ),
@@ -1064,6 +1079,7 @@ export const dashboard = query({
           email: v.number(),
           lookup: v.number(),
           remembered: v.number(),
+          whatsapp: v.number(),
         }),
       ),
       total: v.number(),
@@ -1095,17 +1111,24 @@ function validateCampaignIds(partyIds: readonly Id<"parties">[]) {
   if (partyIds.length > MAX_CAMPAIGN) throw new ConvexError(`Choose no more than ${MAX_CAMPAIGN} parties per send`);
 }
 
-/** Splits a selection into who gets the email and who is left out, and why. */
+type Channel = "email" | "whatsapp";
+const channelArg = v.union(v.literal("email"), v.literal("whatsapp"));
+
+/**
+ * Splits a selection into who gets the message and who is left out, and why.
+ * On WhatsApp a party is first checked as a whole, then each of its numbers.
+ */
 async function sortRecipients(
   ctx: QueryCtx,
   kind: CampaignKind,
   partyIds: readonly Id<"parties">[],
   includeAlreadySent: boolean,
+  channel: Channel = "email",
 ) {
-  const recipients: Doc<"parties">[] = [];
-  const skipped: { party: Doc<"parties">; reason: SkipReason }[] = [];
+  const recipients: { party: Doc<"parties">; number?: string }[] = [];
+  const skipped: { party: Doc<"parties">; reason: SkipReason; number?: string }[] = [];
   let missing = 0;
-  const suppression = await loadSuppression(ctx);
+  const suppression = channel === "email" ? await loadSuppression(ctx) : undefined;
   for (const partyId of new Set(partyIds)) {
     const party = await ctx.db.get(partyId);
     if (!party) {
@@ -1114,11 +1137,23 @@ async function sortRecipients(
     }
     const guests = await guestsOf(ctx, partyId);
     const reason = skipReasonFor(kind, party, guests, await sendsOf(ctx, partyId), {
+      channel,
       includeAlreadySent,
       suppression,
     });
     if (reason) skipped.push({ party, reason });
-    else recipients.push(party);
+    else if (channel === "email") recipients.push({ party });
+    else {
+      const { numbers, unreadable } = partyPhones(party, guests);
+      if (numbers.length === 0 && unreadable.length === 0) skipped.push({ party, reason: "noPhone" });
+      for (const raw of unreadable) skipped.push({ party, reason: "unreadablePhone", number: raw });
+      for (const number of numbers) {
+        const sent = await whatsAppSendsTo(ctx, number.e164);
+        const why = numberSkipReason(number, party._id, sent, { includeAlreadySent });
+        if (why) skipped.push({ party, reason: why, number: number.e164 });
+        else recipients.push({ party, number: number.e164 });
+      }
+    }
   }
   return { recipients, skipped, missing };
 }
@@ -1126,112 +1161,209 @@ async function sortRecipients(
 const campaignArgs = {
   kind: campaignKind,
   partyIds: v.array(v.id("parties")),
-  /** Invitations only: email parties that already had one. */
+  /** Invitations only: send to parties that already had one. */
   includeAlreadySent: v.optional(v.boolean()),
 };
 
+/** Why a WhatsApp run cannot start on this deployment, or undefined when it can. */
+function whatsAppRefusal(kind: CampaignKind): string | undefined {
+  if (kind !== "invite") return "Only invitations go out on WhatsApp.";
+  if (!process.env.WHATSAPP_INVITE_IMAGE_URL) {
+    return "The invitation picture is not set up yet (WHATSAPP_INVITE_IMAGE_URL), so WhatsApp invitations cannot go out. Test sends still work.";
+  }
+  return undefined;
+}
+
 /**
  * Who a send would reach, without sending anything. The composer shows this
- * before the couple confirm, and `startCampaign` applies the same rules.
+ * before the couple confirm, and the start of a run applies the same rules.
+ *
+ * On WhatsApp `limit` is the daily limit the composer last read, used only to
+ * show how many go now and how many on later days; the run reads it again.
  */
 export const prepareCampaign = query({
-  args: campaignArgs,
+  args: { ...campaignArgs, channel: v.optional(channelArg), limit: v.optional(v.number()) },
   returns: v.object({
     recipients: v.array(
-      v.object({ partyId: v.id("parties"), displayName: v.string(), surname: v.string(), email: v.string() }),
+      v.object({
+        partyId: v.id("parties"),
+        displayName: v.string(),
+        surname: v.string(),
+        email: v.string(),
+        number: v.optional(v.string()),
+      }),
     ),
     skipped: v.array(
-      v.object({ partyId: v.id("parties"), displayName: v.string(), surname: v.string(), reason: skipReason }),
+      v.object({
+        partyId: v.id("parties"),
+        displayName: v.string(),
+        surname: v.string(),
+        reason: skipReason,
+        number: v.optional(v.string()),
+      }),
     ),
     missing: v.number(),
+    refusal: v.optional(v.string()),
+    split: v.optional(v.object({ now: v.number(), later: v.number(), firstLaterAt: v.optional(v.number()) })),
   }),
-  handler: async (ctx, { kind, partyIds, includeAlreadySent }) => {
+  handler: async (ctx, { kind, partyIds, includeAlreadySent, channel = "email", limit }) => {
     await requireAdmin(ctx);
     validateCampaignIds(partyIds);
 
-    const { recipients, skipped, missing } = await sortRecipients(ctx, kind, partyIds, includeAlreadySent === true);
-    return {
-      recipients: recipients.map((party) => ({
+    const { recipients, skipped, missing } = await sortRecipients(
+      ctx,
+      kind,
+      partyIds,
+      includeAlreadySent === true,
+      channel,
+    );
+    const result = {
+      recipients: recipients.map(({ party, number }) => ({
         partyId: party._id,
         displayName: party.displayName,
         surname: party.surname,
-        email: party.contactEmail?.trim() ?? "",
+        email: number ? "" : (party.contactEmail?.trim() ?? ""),
+        ...(number ? { number } : {}),
       })),
-      skipped: skipped.map(({ party, reason }) => ({
+      skipped: skipped.map(({ party, reason, number }) => ({
         partyId: party._id,
         displayName: party.displayName,
         surname: party.surname,
         reason,
+        ...(number ? { number } : {}),
       })),
       missing,
     };
+    if (channel === "email") return result;
+
+    const now = Date.now();
+    const slots = planSlots({
+      now,
+      limit,
+      recent: [...(await whatsAppReached(ctx, now)).values()],
+      count: recipients.length,
+    });
+    const goNow = slots.findIndex((at, index) => at !== now + index * WHATSAPP_SPACING_MS);
+    const split =
+      goNow === -1
+        ? { now: slots.length, later: 0 }
+        : { now: goNow, later: slots.length - goNow, firstLaterAt: slots[goNow] };
+    const refusal = whatsAppRefusal(kind);
+    return { ...result, split, ...(refusal ? { refusal } : {}) };
   },
 });
 
+export const startArgs = { ...campaignArgs, clientRequestId: v.string() };
+
 /**
- * Emails an invitation or a reminder to every eligible party in the selection.
+ * The start of a run, either channel. Writes one queued `sends` row per message
+ * up front and schedules each one's `dispatch`. The scheduled ids are kept on
+ * the rows, which is what lets Stop call the rest back.
  *
- * Writes one queued `sends` row per party up front and schedules each to go
- * SEND_SPACING_MS after the one before, so a run of 400 takes about four
- * minutes and stays under Resend's rate limit. The scheduled ids are kept on
- * the rows, which is what lets `cancelCampaign` stop the rest.
+ * Email goes SEND_SPACING_MS apart, so a run of 400 takes about four minutes
+ * and stays under Resend's rate limit. WhatsApp writes a row per number, each
+ * at its slot under Meta's daily `limit` (see `planSlots`).
  *
  * Idempotent on `clientRequestId`: a second call with the same id, from a
  * double click or a retried request, returns the first run and sends nothing.
  */
-export const startCampaign = mutation({
-  args: { ...campaignArgs, clientRequestId: v.string() },
-  returns: v.object({ campaignId: v.id("campaigns"), total: v.number(), duplicate: v.boolean() }),
-  handler: async (ctx, { kind, partyIds, includeAlreadySent, clientRequestId }) => {
-    const admin = await requireAdmin(ctx);
-    validateCampaignIds(partyIds);
-    if (clientRequestId.length === 0 || clientRequestId.length > 100) throw new ConvexError("Bad request id");
+async function startRun(
+  ctx: MutationCtx,
+  createdBy: string,
+  { kind, partyIds, includeAlreadySent, clientRequestId }: ObjectType<typeof startArgs>,
+  channel: Channel,
+  limit?: number,
+) {
+  validateCampaignIds(partyIds);
+  if (clientRequestId.length === 0 || clientRequestId.length > 100) throw new ConvexError("Bad request id");
 
-    const existing = await ctx.db
-      .query("campaigns")
-      .withIndex("by_client_request", (q) => q.eq("clientRequestId", clientRequestId))
-      .unique();
-    if (existing) return { campaignId: existing._id, total: existing.total, duplicate: true };
+  const existing = await ctx.db
+    .query("campaigns")
+    .withIndex("by_client_request", (q) => q.eq("clientRequestId", clientRequestId))
+    .unique();
+  if (existing) return { campaignId: existing._id, total: existing.total, duplicate: true };
 
-    const { recipients } = await sortRecipients(ctx, kind, partyIds, includeAlreadySent === true);
-    if (recipients.length === 0) throw new ConvexError("Nobody in this selection can be sent this email.");
+  const refusal = channel === "whatsapp" ? whatsAppRefusal(kind) : undefined;
+  if (refusal) throw new ConvexError(refusal);
 
-    const now = Date.now();
-    const campaignId = await ctx.db.insert("campaigns", {
+  const { recipients } = await sortRecipients(ctx, kind, partyIds, includeAlreadySent === true, channel);
+  if (recipients.length === 0) {
+    throw new ConvexError(
+      channel === "email"
+        ? "Nobody in this selection can be sent this email."
+        : "Nobody in this selection can be sent this invitation on WhatsApp.",
+    );
+  }
+
+  const now = Date.now();
+  const campaignId = await ctx.db.insert("campaigns", {
+    kind,
+    createdAt: now,
+    createdBy,
+    total: recipients.length,
+    status: "sending",
+    clientRequestId,
+    ...(kind === "invite" && includeAlreadySent ? { includeAlreadySent: true } : {}),
+    ...(channel === "whatsapp" ? { channel } : {}),
+  });
+
+  const slots =
+    channel === "whatsapp"
+      ? planSlots({ now, limit, recent: [...(await whatsAppReached(ctx, now)).values()], count: recipients.length })
+      : recipients.map((_, index) => now + index * SEND_SPACING_MS);
+  for (const [index, { party, number }] of recipients.entries()) {
+    const sendId = await ctx.db.insert("sends", {
+      partyId: party._id,
+      channel,
       kind,
-      createdAt: now,
-      createdBy: admin.email,
-      total: recipients.length,
-      status: "sending",
-      clientRequestId,
-      ...(kind === "invite" && includeAlreadySent ? { includeAlreadySent: true } : {}),
+      to: number ?? party.contactEmail?.trim(),
+      status: "queued",
+      sentAt: channel === "whatsapp" ? slots[index] : now,
+      openCount: 0,
+      clickCount: 0,
+      campaignId,
     });
+    const scheduledId = await ctx.scheduler.runAt(slots[index], internal.campaigns.dispatch, {
+      sendId,
+      ...(channel === "whatsapp" ? { limit } : {}),
+    });
+    await ctx.db.patch(sendId, { scheduledId });
+  }
 
-    for (const [index, party] of recipients.entries()) {
-      const sendId = await ctx.db.insert("sends", {
-        partyId: party._id,
-        channel: "email",
-        kind,
-        to: party.contactEmail?.trim(),
-        status: "queued",
-        sentAt: now,
-        openCount: 0,
-        clickCount: 0,
-        campaignId,
-      });
-      const scheduledId = await ctx.scheduler.runAfter(index * SEND_SPACING_MS, internal.campaigns.dispatch, {
-        sendId,
-      });
-      await ctx.db.patch(sendId, { scheduledId });
-    }
+  return { campaignId, total: recipients.length, duplicate: false };
+}
 
-    return { campaignId, total: recipients.length, duplicate: false };
+export const startResult = v.object({ campaignId: v.id("campaigns"), total: v.number(), duplicate: v.boolean() });
+
+/**
+ * Emails an invitation or a reminder to every eligible party in the selection.
+ * WhatsApp runs start from `whatsapp/send.startWhatsAppCampaign` instead, which
+ * reads Meta's daily limit first.
+ */
+export const startCampaign = mutation({
+  args: { ...startArgs, channel: v.optional(channelArg) },
+  returns: startResult,
+  handler: async (ctx, { channel, ...args }) => {
+    const admin = await requireAdmin(ctx);
+    if (channel === "whatsapp") throw new ConvexError("WhatsApp runs start from the WhatsApp send.");
+    return await startRun(ctx, admin.email, args, "email");
+  },
+});
+
+/** A WhatsApp invitation run, with the daily limit its action just read from Meta. */
+export const startWhatsAppRun = internalMutation({
+  args: { ...startArgs, limit: v.number() },
+  returns: startResult,
+  handler: async (ctx, { limit, ...args }) => {
+    const admin = await requireAdmin(ctx);
+    return await startRun(ctx, admin.email, args, "whatsapp", limit);
   },
 });
 
 /**
- * Stops a run: every message not yet handed to Resend is cancelled and marked
- * so. Ones already on their way cannot be called back and are left to finish.
+ * Stops a run: every message not yet handed to Resend or Meta is cancelled and
+ * marked so, today's and later days'. Ones already on their way cannot be
+ * called back and are left to finish.
  */
 export const cancelCampaign = mutation({
   args: { campaignId: v.id("campaigns") },
@@ -1242,39 +1374,50 @@ export const cancelCampaign = mutation({
     const campaign = await ctx.db.get(campaignId);
     if (!campaign) throw new ConvexError("That send no longer exists");
     if (campaign.status === "cancelled") return { stopped: 0 };
+    return { stopped: await stopCampaign(ctx, campaign) };
+  },
+});
 
-    const rows = await ctx.db
-      .query("sends")
-      .withIndex("by_campaign", (q) => q.eq("campaignId", campaignId))
-      .collect();
+/**
+ * Sends one WhatsApp message again, to the number it went to, when the first
+ * try may not have gone. Same row, so a late status for the first try still
+ * lands on it and nothing counts twice.
+ */
+export const resendWhatsApp = mutation({
+  args: { sendId: v.id("sends") },
+  returns: v.null(),
+  handler: async (ctx, { sendId }) => {
+    await requireAdmin(ctx);
 
-    let stopped = 0;
-    for (const row of rows) {
-      if (row.status !== "queued" || row.scheduledId === undefined) continue;
-      await ctx.scheduler.cancel(row.scheduledId);
-      await ctx.db.patch(row._id, {
-        status: "cancelled",
-        cancelKind: "stopped",
-        scheduledId: undefined,
-        error: STOPPED,
-      });
-      stopped++;
+    const send = await ctx.db.get(sendId);
+    if (!send?.to || send.channel !== "whatsapp" || !send.uncertain) {
+      throw new ConvexError("Only a WhatsApp message that may not have gone can be sent again.");
     }
+    const party = await ctx.db.get(send.partyId);
+    if (!party) throw new ConvexError("That party no longer exists");
 
-    // A run that had already gone out in full is finished, not stopped.
-    if (stopped > 0) await ctx.db.patch(campaignId, { status: "cancelled", cancelledAt: Date.now() });
-    return { stopped };
+    await ctx.db.patch(sendId, { status: "queued", uncertain: undefined, sentAt: Date.now() });
+    await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendInvite, {
+      sendId,
+      to: send.to,
+      params: whatsAppInviteParams(party, await guestsOf(ctx, party._id), { sendId }),
+    });
+    return null;
   },
 });
 
 const campaignSummary = v.object({
   campaignId: v.id("campaigns"),
   kind: campaignKind,
+  /** Missing on email runs, including every run from before WhatsApp. */
+  channel: v.optional(channelArg),
+  /** Why the app stopped a WhatsApp run by itself. */
+  stopReason: v.optional(v.union(v.literal("spam"), v.literal("quality"))),
   createdAt: v.number(),
   createdBy: v.string(),
   total: v.number(),
   status: v.union(v.literal("sending"), v.literal("done"), v.literal("cancelled")),
-  /** Handed to Resend (or captured), whatever happened after. */
+  /** Handed to Resend or Meta (or captured), whatever happened after. */
   sent: v.number(),
   failed: v.number(),
   /** Cancelled because the couple pressed Stop. */
@@ -1320,6 +1463,8 @@ export const campaigns = query({
         return {
           campaignId: campaign._id,
           kind: campaign.kind,
+          ...(campaign.channel ? { channel: campaign.channel } : {}),
+          ...(campaign.stopReason ? { stopReason: campaign.stopReason } : {}),
           createdAt: campaign.createdAt,
           createdBy: campaign.createdBy,
           total: campaign.total,

@@ -7,7 +7,15 @@ import type { Doc, Id } from "./_generated/dataModel";
 
 import { api, internal } from "./_generated/api";
 import { SEND_SPACING_MS } from "../src/lib/email-campaign";
-import { invitationMessage, replyByDate, skipReasonFor } from "./campaigns";
+import {
+  invitationMessage,
+  numberSkipReason,
+  planSlots,
+  replyByDate,
+  skipReasonFor,
+  whatsAppCap,
+  whatsAppInviteParams,
+} from "./campaigns";
 import schema from "./schema";
 
 const ADMIN_EMAIL = "laura@example.com";
@@ -519,5 +527,632 @@ describe("sendTestEmail", () => {
     expect(args.subject).toBe("[Test] You are invited: Laura & Lucien, 17 July 2027");
     expect(args.sendId).toBeUndefined();
     expect(args.props.rsvpUrl).toMatch(/\?test=1$/);
+  });
+});
+
+const NOW = Date.parse("2026-10-01T10:00:00.000Z");
+const HOUR = 60 * 60 * 1000;
+const DAY_AND_MARGIN = 24 * HOUR + 5 * 60 * 1000;
+const num = (index: number) => `+44207946${String(index).padStart(4, "0")}`;
+const US_NUMBER = { e164: "+12025550123", country: "US" } as const;
+const CA_NUMBER = { e164: "+14165550123", country: "CA" } as const;
+const GB_NUMBER = { e164: num(123), country: "GB" } as const;
+
+const waRow = (overrides: Partial<Doc<"sends">> = {}): Doc<"sends"> => ({
+  _id: "s1" as Id<"sends">,
+  _creationTime: 1,
+  partyId: "p1" as Id<"parties">,
+  channel: "whatsapp",
+  kind: "invite",
+  to: GB_NUMBER.e164,
+  status: "sent",
+  sentAt: NOW,
+  openCount: 0,
+  clickCount: 0,
+  ...overrides,
+});
+
+describe("numberSkipReason", () => {
+  const party = "p1" as Id<"parties">;
+
+  it("leaves out a US number but not a Canadian one", () => {
+    expect(numberSkipReason(US_NUMBER, party, [])).toBe("usNumber");
+    expect(numberSkipReason(CA_NUMBER, party, [])).toBeNull();
+    expect(numberSkipReason(GB_NUMBER, party, [])).toBeNull();
+  });
+
+  it("leaves out a number Meta said is not on WhatsApp, whoever it was tried for, even when told to send again", () => {
+    const failed = waRow({ partyId: "other" as Id<"parties">, status: "failed", errorCode: 131026 });
+    expect(numberSkipReason(GB_NUMBER, party, [failed])).toBe("notOnWhatsApp");
+    expect(numberSkipReason(GB_NUMBER, party, [failed], { includeAlreadySent: true })).toBe("notOnWhatsApp");
+  });
+
+  it("does not send an invitation twice to a number, unless told to", () => {
+    for (const status of ["sent", "delivered", "read", "delivery_delayed", "queued"] as const) {
+      const rows = [waRow({ status })];
+      expect(numberSkipReason(GB_NUMBER, party, rows)).toBe("alreadySent");
+      expect(numberSkipReason(GB_NUMBER, party, rows, { includeAlreadySent: true })).toBeNull();
+    }
+  });
+
+  it("counts an uncertain row as reached", () => {
+    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "sent", uncertain: true })])).toBe("alreadySent");
+  });
+
+  it("tries again a number that failed for another reason, or was cancelled", () => {
+    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "failed", errorCode: 131000 })])).toBeNull();
+    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "failed" })])).toBeNull();
+    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "cancelled" })])).toBeNull();
+  });
+
+  it("only counts what was sent for this party, so a shared number still reaches each party", () => {
+    const other = waRow({ partyId: "other" as Id<"parties"> });
+    expect(numberSkipReason(GB_NUMBER, party, [other])).toBeNull();
+  });
+});
+
+describe("skipReasonFor on WhatsApp", () => {
+  const party = { ...PARTY, _id: "p1" as Id<"parties">, _creationTime: 1 };
+  const handMarked = waRow({ to: undefined });
+
+  it("treats a party the couple marked as invited by hand as already sent, unless told to", () => {
+    expect(skipReasonFor("invite", party, [], [handMarked], { channel: "whatsapp" })).toBe("alreadySent");
+    expect(
+      skipReasonFor("invite", party, [], [handMarked], { channel: "whatsapp", includeAlreadySent: true }),
+    ).toBeNull();
+  });
+
+  it("does not take a run's own WhatsApp row for a hand-marked one", () => {
+    const fromRun = waRow({ campaignId: "c1" as Id<"campaigns"> });
+    expect(skipReasonFor("invite", party, [], [fromRun], { channel: "whatsapp" })).toBeNull();
+    expect(skipReasonFor("invite", party, [], [waRow()], { channel: "whatsapp" })).toBeNull();
+  });
+
+  it("switches the email checks off, but not the party rules", () => {
+    const noEmail = { ...party, contactEmail: undefined };
+    expect(skipReasonFor("invite", noEmail, [], [], { channel: "whatsapp" })).toBeNull();
+    expect(skipReasonFor("invite", noEmail, [], [])).toBe("noEmail");
+
+    const emailed = waRow({ channel: "email", to: "rae@example.com" });
+    expect(skipReasonFor("invite", party, [], [emailed], { channel: "whatsapp" })).toBeNull();
+    expect(skipReasonFor("invite", party, [], [emailed])).toBe("alreadySent");
+
+    expect(skipReasonFor("invite", { ...party, respondedAt: 1 }, [], [], { channel: "whatsapp" })).toBe("replied");
+    expect(skipReasonFor("invite", { ...party, earlyDecline: true }, [], [], { channel: "whatsapp" })).toBe(
+      "declinedEarly",
+    );
+    expect(skipReasonFor("invite", { ...party, invitedToWedding: false }, [], [], { channel: "whatsapp" })).toBe(
+      "noEvents",
+    );
+  });
+});
+
+describe("whatsAppInviteParams", () => {
+  const party = { ...PARTY, _id: "p1" as Id<"parties">, _creationTime: 1 };
+  const eventsOf = (flags: Partial<typeof PARTY>) => whatsAppInviteParams({ ...party, ...flags }, []).events;
+
+  it("names each event with its date, lower-cased", () => {
+    expect(eventsOf({})).toBe("the wedding on Saturday 17 July 2027");
+    expect(eventsOf({ invitedToWedding: false, invitedToBrunch: true })).toBe("the brunch on Sunday 18 July 2027");
+    expect(eventsOf({ invitedToWedding: false, invitedToPreWedding: true })).toBe(
+      "the pre-wedding on Thursday 15 July 2027",
+    );
+  });
+
+  it("joins two events with and, three with commas and a final and", () => {
+    expect(eventsOf({ invitedToPreWedding: true })).toBe(
+      "the pre-wedding on Thursday 15 July 2027 and the wedding on Saturday 17 July 2027",
+    );
+    expect(eventsOf({ invitedToPreWedding: true, invitedToBrunch: true })).toBe(
+      "the pre-wedding on Thursday 15 July 2027, the wedding on Saturday 17 July 2027 and the brunch on Sunday 18 July 2027",
+    );
+  });
+
+  it("counts events a named guest was invited to further", () => {
+    const params = whatsAppInviteParams(party, [{ invitedTo: { preWedding: false, wedding: true, brunch: true } }]);
+    expect(params.events).toBe("the wedding on Saturday 17 July 2027 and the brunch on Sunday 18 July 2027");
+  });
+
+  it("asks for a reply by the deadline, or whenever once there is none", () => {
+    expect(whatsAppInviteParams(party, []).replyBy).toBe("Please reply when you can.");
+    expect(whatsAppInviteParams(party, [], {}, { deadline: "2027-06-01" }).replyBy).toBe(
+      "Please reply by Tuesday 1 June 2027.",
+    );
+    expect(whatsAppInviteParams(party, [], {}, { deadline: "soon" }).replyBy).toBe("Please reply when you can.");
+    process.env.RSVP_DEADLINE = "2027-06-01";
+    expect(whatsAppInviteParams(party, []).replyBy).toBe("Please reply by Tuesday 1 June 2027.");
+  });
+
+  it("never puts a new line, tab or run of spaces in a parameter", () => {
+    process.env.RSVP_DEADLINE = "2027-06-01";
+    const messy = whatsAppInviteParams({ ...party, displayName: "Rae\n&\r\n  Cherif\t Haddad \n" }, [], {
+      sendId: "s1" as Id<"sends">,
+    });
+    expect(messy.displayName).toBe("Rae & Cherif Haddad");
+    for (const value of Object.values(messy)) {
+      expect(value).not.toMatch(/[\r\n\t]/);
+      expect(value).not.toMatch(/ {4}/);
+      expect(value.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("ends the link with the party's token, and the send id or test mark", () => {
+    expect(whatsAppInviteParams(party, [], { sendId: "s1" as Id<"sends"> }).button).toBe("token-haddad?s=s1");
+    expect(whatsAppInviteParams(party, [], { test: true }).button).toBe("token-haddad?test=1");
+    expect(whatsAppInviteParams(party, []).button).toBe("token-haddad");
+  });
+
+  it("carries nothing the couple keep private about the party", () => {
+    const params = whatsAppInviteParams({ ...party, who: "nayla" } as Doc<"parties">, []);
+    expect(Object.keys(params).sort()).toEqual(["button", "displayName", "events", "replyBy"]);
+    const text = JSON.stringify(params);
+    for (const secret of ["tier2", "Work", "Seat far from the bar", "nayla", "family"]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+});
+
+describe("planSlots", () => {
+  const LIMIT = 12;
+
+  it("starts now and goes two seconds apart when nothing has been sent", () => {
+    expect(planSlots({ now: NOW, recent: [], count: 3 })).toEqual([NOW, NOW + 2000, NOW + 4000]);
+    expect(planSlots({ now: NOW, recent: [], count: 0 })).toEqual([]);
+  });
+
+  it("keeps ten places spare under Meta's limit", () => {
+    expect(whatsAppCap(250)).toBe(240);
+    expect(whatsAppCap()).toBe(240);
+    const slots = planSlots({ now: NOW, limit: 250, recent: [], count: 241 });
+    expect(slots[239]).toBe(NOW + 239 * 2000);
+    expect(slots[240]).toBe(NOW + DAY_AND_MARGIN);
+  });
+
+  it("never lets the cap reach zero", () => {
+    expect(whatsAppCap(10)).toBe(1);
+    expect(whatsAppCap(0)).toBe(1);
+    expect(planSlots({ now: NOW, limit: 5, recent: [], count: 2 })).toEqual([NOW, NOW + DAY_AND_MARGIN]);
+  });
+
+  it("fills what room is left, then waits for the oldest number of the day to drop out", () => {
+    const recent = [NOW - 3 * HOUR];
+    expect(planSlots({ now: NOW, limit: LIMIT, recent, count: 3 })).toEqual([
+      NOW,
+      NOW - 3 * HOUR + DAY_AND_MARGIN,
+      NOW + DAY_AND_MARGIN,
+    ]);
+  });
+
+  it("waits for a full window's oldest number, whatever order recent comes in", () => {
+    const slots = planSlots({ now: NOW, limit: LIMIT, recent: [NOW - HOUR, NOW - 5 * HOUR], count: 1 });
+    expect(slots).toEqual([NOW - 5 * HOUR + DAY_AND_MARGIN]);
+  });
+
+  it("spreads an overflow run across more than two days", () => {
+    const slots = planSlots({ now: NOW, limit: LIMIT, recent: [], count: 6 });
+    expect(slots).toEqual([
+      NOW,
+      NOW + 2000,
+      NOW + DAY_AND_MARGIN,
+      NOW + DAY_AND_MARGIN + 2000,
+      NOW + 2 * DAY_AND_MARGIN,
+      NOW + 2 * DAY_AND_MARGIN + 2000,
+    ]);
+    expect(slots).toEqual([...slots].sort((a, b) => a - b));
+  });
+
+  it("does not change the list it was given", () => {
+    const recent = [NOW - HOUR, NOW - 2 * HOUR];
+    planSlots({ now: NOW, limit: LIMIT, recent, count: 3 });
+    expect(recent).toEqual([NOW - HOUR, NOW - 2 * HOUR]);
+  });
+});
+
+describe("WhatsApp runs", () => {
+  const KEYS = ["WHATSAPP_INVITE_IMAGE_URL", "SUPPORT_EMAIL", "RSVP_DEADLINE"];
+  let saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    process.env.WHATSAPP_INVITE_IMAGE_URL = "https://example.com/invite.jpg";
+    process.env.SUPPORT_EMAIL = "support@example.com";
+  });
+
+  afterEach(() => {
+    for (const key of KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  let runs = 0;
+  const startWa = (t: T, partyIds: Id<"parties">[], limit = 250, clientRequestId = `wa-${++runs}`, extra = {}) =>
+    t.mutation(internal.admin.startWhatsAppRun, { kind: "invite", partyIds, clientRequestId, limit, ...extra });
+
+  async function phoneParties(t: T, howMany: number) {
+    const ids: Id<"parties">[] = [];
+    for (let index = 0; index < howMany; index++) ids.push(await insertParty(t, { contactPhone: num(index + 1) }));
+    return ids;
+  }
+
+  const dispatchJobs = async (t: T) => (await jobs(t)).filter((job) => job.name === "campaigns:dispatch");
+  const inviteJobs = async (t: T) => (await jobs(t)).filter((job) => job.name === "whatsapp/send:sendInvite");
+  const alertJobs = async (t: T) => (await jobs(t)).filter((job) => job.name === "email/send:sendEmail");
+  const byTime = async (t: T) => (await sendsTable(t)).sort((a, b) => a.sentAt - b.sentAt);
+  type Plan = {
+    recipients: { number?: string; email: string }[];
+    split?: { now: number; later: number; firstLaterAt?: number };
+    refusal?: string;
+  };
+  const prepare = async (
+    t: T,
+    args: { kind: "invite"; partyIds: Id<"parties">[]; channel?: "whatsapp"; limit?: number },
+  ) => (await t.query(api.admin.prepareCampaign, args)) as Plan;
+  const failWith = (t: T, sendId: Id<"sends">, errorCode: number) =>
+    t.mutation(internal.sends.markFailed, { sendId, error: "Meta said no", errorCode });
+
+  it("writes a row per number: some go now, the rest wait for later days", async () => {
+    const t = setup();
+    const ids = await phoneParties(t, 5);
+
+    const { campaignId, total, duplicate } = await startWa(t, ids, 12);
+
+    expect({ total, duplicate }).toEqual({ total: 5, duplicate: false });
+    expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({
+      channel: "whatsapp",
+      total: 5,
+      status: "sending",
+    });
+    const rows = await byTime(t);
+    expect(rows.map((row) => row.to)).toEqual([1, 2, 3, 4, 5].map(num));
+    for (const row of rows) {
+      expect(row).toMatchObject({ campaignId, channel: "whatsapp", kind: "invite", status: "queued" });
+      expect(row.scheduledId).toBeDefined();
+    }
+    const slots = [NOW, NOW + 2000, NOW + DAY_AND_MARGIN, NOW + DAY_AND_MARGIN + 2000, NOW + 2 * DAY_AND_MARGIN];
+    expect(rows.map((row) => row.sentAt)).toEqual(slots);
+
+    const scheduled = (await dispatchJobs(t)).sort((x, y) => x.scheduledTime - y.scheduledTime);
+    expect(scheduled.map((job) => job.scheduledTime)).toEqual(slots);
+    expect(scheduled[0].args).toEqual([{ sendId: rows[0]._id, limit: 12 }]);
+  });
+
+  it("shows the split of an overflow run before it starts, and none of it for email", async () => {
+    const t = setup();
+    const ids = await phoneParties(t, 5);
+    const args = { kind: "invite" as const, partyIds: ids, channel: "whatsapp" as const };
+
+    const overflow = await prepare(t, { ...args, limit: 12 });
+    expect(overflow.split).toEqual({ now: 2, later: 3, firstLaterAt: NOW + DAY_AND_MARGIN });
+    expect(overflow.recipients).toHaveLength(5);
+    expect(overflow.recipients[0]).toMatchObject({ number: num(1), email: "" });
+    expect(overflow.refusal).toBeUndefined();
+
+    expect((await prepare(t, { ...args, limit: 250 })).split).toEqual({ now: 5, later: 0 });
+    const email = await prepare(t, { kind: "invite", partyIds: ids });
+    expect(email.split).toBeUndefined();
+  });
+
+  it("starts one run for one request id, however many times it arrives", async () => {
+    const t = setup();
+    const ids = await phoneParties(t, 2);
+
+    const first = await startWa(t, ids, 250, "double-click");
+    const second = await startWa(t, ids, 250, "double-click");
+
+    expect(second).toEqual({ ...first, duplicate: true });
+    expect(await sendsTable(t)).toHaveLength(2);
+    expect(await dispatchJobs(t)).toHaveLength(2);
+    expect(await t.run((ctx) => ctx.db.query("campaigns").collect())).toHaveLength(1);
+  });
+
+  it("refuses to start while the invitation picture is not set up, and says so up front", async () => {
+    const t = setup();
+    const ids = await phoneParties(t, 1);
+    delete process.env.WHATSAPP_INVITE_IMAGE_URL;
+
+    await expect(startWa(t, ids)).rejects.toThrow(/WHATSAPP_INVITE_IMAGE_URL/);
+    expect(await sendsTable(t)).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query("campaigns").collect())).toHaveLength(0);
+
+    const prepared = await prepare(t, { kind: "invite", partyIds: ids, channel: "whatsapp" });
+    expect(prepared.refusal).toMatch(/WHATSAPP_INVITE_IMAGE_URL/);
+  });
+
+  it("only sends invitations on WhatsApp, and email starts never take the WhatsApp channel", async () => {
+    const t = setup();
+    const ids = await phoneParties(t, 1);
+    await insertSend(t, ids[0], { channel: "whatsapp", to: undefined });
+
+    await expect(
+      t.mutation(internal.admin.startWhatsAppRun, {
+        kind: "reminder",
+        partyIds: ids,
+        clientRequestId: "rem",
+        limit: 250,
+      }),
+    ).rejects.toThrow(/Only invitations/);
+    await expect(
+      t.mutation(api.admin.startCampaign, { kind: "invite", partyIds: ids, clientRequestId: "x", channel: "whatsapp" }),
+    ).rejects.toThrow(/WhatsApp/);
+  });
+
+  it("leaves out US numbers, bad numbers and parties without one, each with its own reason", async () => {
+    const t = setup();
+    const withUs = await insertParty(t, { contactPhone: "+12025550123" });
+    const unreadable = await insertParty(t, { contactPhone: "07123 456789" });
+    const none = await insertParty(t, { contactPhone: undefined });
+    const canada = await insertParty(t, { contactPhone: "+14165550123" });
+
+    const prepared = await t.query(api.admin.prepareCampaign, {
+      kind: "invite",
+      partyIds: [withUs, unreadable, none, canada],
+      channel: "whatsapp",
+    });
+
+    expect(prepared.recipients.map((row) => row.number)).toEqual(["+14165550123"]);
+    expect(prepared.skipped.map((row) => [row.reason, row.number])).toEqual([
+      ["usNumber", "+12025550123"],
+      ["unreadablePhone", "07123 456789"],
+      ["noPhone", undefined],
+    ]);
+  });
+
+  it("stops the whole run, today's rows and every later day's, and calls the jobs back", async () => {
+    const t = setup();
+    const ids = await phoneParties(t, 5);
+    const { campaignId } = await startWa(t, ids, 12);
+    const rows = await byTime(t);
+    await t.mutation(internal.campaigns.dispatch, { sendId: rows[0]._id, limit: 12 });
+    expect((await inviteJobs(t)).length).toBe(1);
+
+    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 5 });
+
+    const after = await sendsTable(t);
+    for (const row of after) {
+      expect(row).toMatchObject({ status: "cancelled", cancelKind: "stopped" });
+      expect(row.scheduledId).toBeUndefined();
+    }
+    const states = (await dispatchJobs(t)).map((job) => job.state.kind).sort();
+    expect(states).toEqual(["canceled", "canceled", "canceled", "canceled", "pending"]);
+    expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "cancelled" });
+    expect((await t.query(api.admin.campaigns, {}))[0]).toMatchObject({
+      status: "cancelled",
+      stopped: 5,
+      remaining: 0,
+    });
+    expect(await alertJobs(t)).toHaveLength(0);
+  });
+
+  it("hands a message to Meta's sender with the party's current words and the row's own link", async () => {
+    const t = setup();
+    const [a] = await phoneParties(t, 1);
+    await startWa(t, [a]);
+    const [row] = await sendsTable(t);
+
+    await t.run((ctx) => ctx.db.patch(a, { displayName: "Rae and Cherif" }));
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id, limit: 250 });
+
+    const after = await t.run((ctx) => ctx.db.get(row._id));
+    expect(after).toMatchObject({ status: "queued", sentAt: NOW });
+    expect(after?.scheduledId).toBeUndefined();
+    const [job] = await inviteJobs(t);
+    expect(job.args).toEqual([
+      {
+        sendId: row._id,
+        to: num(1),
+        params: {
+          displayName: "Rae and Cherif",
+          events: "the wedding on Saturday 17 July 2027",
+          replyBy: "Please reply when you can.",
+          button: `${(await t.run((ctx) => ctx.db.get(a)))?.token}?s=${row._id}`,
+        },
+      },
+    ]);
+
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id, limit: 250 });
+    expect(await inviteJobs(t)).toHaveLength(1);
+  });
+
+  it("moves a message to the next free slot when the 24 hour window is full, and sends it once there is room", async () => {
+    const t = setup();
+    const [a] = await phoneParties(t, 1);
+    const earlier = await insertParty(t);
+    await insertSend(t, earlier, { channel: "whatsapp", to: num(901), status: "delivered", sentAt: NOW - 3 * HOUR });
+    await insertSend(t, earlier, { channel: "whatsapp", to: num(902), status: "sent", sentAt: NOW - HOUR });
+    await startWa(t, [a], 250);
+    const [row] = (await sendsTable(t)).filter((send) => send.campaignId !== undefined);
+
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id, limit: 12 });
+
+    const slot = NOW - 3 * HOUR + DAY_AND_MARGIN;
+    const moved = await t.run((ctx) => ctx.db.get(row._id));
+    expect(moved).toMatchObject({ status: "queued", sentAt: slot });
+    expect(moved?.scheduledId).toBeDefined();
+    expect(await inviteJobs(t)).toHaveLength(0);
+    const pending = (await dispatchJobs(t)).filter((job) => job.state.kind === "pending");
+    expect(pending.map((job) => job.scheduledTime)).toContain(slot);
+    expect(pending.find((job) => job.scheduledTime === slot)?.args).toEqual([{ sendId: row._id, limit: 12 }]);
+
+    vi.setSystemTime(slot);
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id, limit: 12 });
+    const sent = await t.run((ctx) => ctx.db.get(row._id));
+    expect(sent).toMatchObject({ status: "queued", sentAt: slot });
+    expect(sent?.scheduledId).toBeUndefined();
+    expect(await inviteJobs(t)).toHaveLength(1);
+  });
+
+  it("does not count a number already reached today a second time", async () => {
+    const t = setup();
+    const [a] = await phoneParties(t, 1);
+    const earlier = await insertParty(t);
+    await insertSend(t, earlier, { channel: "whatsapp", to: num(1), status: "delivered", sentAt: NOW - 3 * HOUR });
+    await insertSend(t, earlier, { channel: "whatsapp", to: num(902), status: "sent", sentAt: NOW - HOUR });
+    await startWa(t, [a], 250);
+    const [row] = (await sendsTable(t)).filter((send) => send.campaignId !== undefined);
+
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id, limit: 12 });
+
+    expect(await inviteJobs(t)).toHaveLength(1);
+  });
+
+  it("does not count rows still waiting for their slot against the window", async () => {
+    const t = setup();
+    const [a, b, c] = await phoneParties(t, 3);
+    await startWa(t, [a, b], 250);
+    await startWa(t, [c], 250);
+    const rows = await byTime(t);
+    const third = rows.find((row) => row.partyId === c)!;
+
+    await t.mutation(internal.campaigns.dispatch, { sendId: third._id, limit: 12 });
+
+    expect(await inviteJobs(t)).toHaveLength(1);
+  });
+
+  it("skips at send time a number Meta has since said is not on WhatsApp", async () => {
+    const t = setup();
+    const [a] = await phoneParties(t, 1);
+    await startWa(t, [a]);
+    const [row] = await sendsTable(t);
+    const other = await insertParty(t);
+    await insertSend(t, other, { channel: "whatsapp", to: num(1), status: "failed", errorCode: 131026 });
+
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id });
+
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      status: "cancelled",
+      cancelKind: "skipped",
+      skipReason: "notOnWhatsApp",
+      error: "Skipped at send time: the number is not on WhatsApp.",
+    });
+    expect(await inviteJobs(t)).toHaveLength(0);
+  });
+
+  it("skips at send time a party the couple marked as invited by hand", async () => {
+    const t = setup();
+    const [a] = await phoneParties(t, 1);
+    await startWa(t, [a]);
+    const [row] = await sendsTable(t);
+    await insertSend(t, a, { channel: "whatsapp", to: undefined, status: "sent" });
+
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id });
+
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      status: "cancelled",
+      skipReason: "alreadySent",
+      error: "Skipped at send time: they already had this invitation on WhatsApp.",
+    });
+  });
+
+  it("retries only the number that failed when a two-number party is run again", async () => {
+    const t = setup();
+    const a = await insertParty(t, { contactPhone: `${num(1)}, ${num(2)}` });
+    await startWa(t, [a]);
+    const [first, second] = await byTime(t);
+    expect([first.to, second.to]).toEqual([num(1), num(2)]);
+
+    await failWith(t, first._id, 131000);
+    await t.run((ctx) => ctx.db.patch(second._id, { status: "delivered", scheduledId: undefined }));
+
+    const prepared = await t.query(api.admin.prepareCampaign, { kind: "invite", partyIds: [a], channel: "whatsapp" });
+    expect(prepared.recipients.map((row) => row.number)).toEqual([num(1)]);
+    expect(prepared.skipped.map((row) => [row.reason, row.number])).toEqual([["alreadySent", num(2)]]);
+
+    const rerun = await startWa(t, [a]);
+    expect(rerun.total).toBe(1);
+    const fresh = (await sendsTable(t)).filter((row) => row.campaignId === rerun.campaignId);
+    expect(fresh.map((row) => row.to)).toEqual([num(1)]);
+  });
+
+  describe("the spam brake", () => {
+    it("stops every open run after three spam refusals in a row, and emails the couple once", async () => {
+      const t = setup();
+      const ids = await phoneParties(t, 5);
+      const { campaignId } = await startWa(t, ids);
+      const rows = await byTime(t);
+
+      await failWith(t, rows[0]._id, 131049);
+      await failWith(t, rows[1]._id, 131048);
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "sending" });
+      expect(await alertJobs(t)).toHaveLength(0);
+      await failWith(t, rows[2]._id, 131049);
+
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "cancelled", stopReason: "spam" });
+      const after = await byTime(t);
+      expect(after.slice(3).map((row) => [row.status, row.cancelKind])).toEqual([
+        ["cancelled", "stopped"],
+        ["cancelled", "stopped"],
+      ]);
+      const alerts = await alertJobs(t);
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0].args).toMatchObject([{ to: "support@example.com", template: "whatsappAlert" }]);
+
+      await failWith(t, rows[3]._id, 131049);
+      await failWith(t, rows[4]._id, 131049);
+      expect(await alertJobs(t)).toHaveLength(1);
+    });
+
+    it("starts counting again after a delivered or read message in between", async () => {
+      const t = setup();
+      const ids = await phoneParties(t, 7);
+      const { campaignId } = await startWa(t, ids);
+      const rows = await byTime(t);
+      const settle = (index: number, status: "delivered" | "read") =>
+        t.run((ctx) => ctx.db.patch(rows[index]._id, { status, scheduledId: undefined }));
+
+      await failWith(t, rows[0]._id, 131049);
+      await failWith(t, rows[1]._id, 131049);
+      await settle(2, "delivered");
+      await failWith(t, rows[3]._id, 131049);
+      await failWith(t, rows[4]._id, 131049);
+      await settle(5, "read");
+      await failWith(t, rows[6]._id, 131049);
+
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "sending" });
+      expect(await alertJobs(t)).toHaveLength(0);
+    });
+
+    it("does not count a message Meta only accepted as an outcome", async () => {
+      const t = setup();
+      const ids = await phoneParties(t, 4);
+      const { campaignId } = await startWa(t, ids);
+      const rows = await byTime(t);
+
+      await failWith(t, rows[0]._id, 131049);
+      await failWith(t, rows[1]._id, 131049);
+      await t.run((ctx) => ctx.db.patch(rows[2]._id, { status: "sent", scheduledId: undefined }));
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "sending" });
+      await failWith(t, rows[3]._id, 131049);
+
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ stopReason: "spam" });
+    });
+
+    it("ignores refusals for other reasons", async () => {
+      const t = setup();
+      const ids = await phoneParties(t, 4);
+      const { campaignId } = await startWa(t, ids);
+      const rows = await byTime(t);
+
+      for (const row of rows.slice(0, 3)) await failWith(t, row._id, 131026);
+      await failWith(t, rows[3]._id, 131049);
+
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "sending" });
+      expect(await alertJobs(t)).toHaveLength(0);
+    });
+
+    it("never stops an email run", async () => {
+      const t = setup();
+      const ids = [await insertParty(t), await insertParty(t), await insertParty(t)];
+      const { campaignId } = await t.mutation(api.admin.startCampaign, {
+        kind: "invite",
+        partyIds: ids,
+        clientRequestId: "email-run",
+      });
+      for (const row of await sendsTable(t)) await failWith(t, row._id, 131049);
+
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "sending" });
+    });
   });
 });

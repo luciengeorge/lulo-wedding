@@ -50,7 +50,7 @@ export default defineSchema({
     editedInAdminAt: v.optional(v.number()),
     note: v.optional(v.string()),
     contactEmail: v.optional(v.string()),
-    /** Free text: the couple send WhatsApp invites by hand, so this is never dialled by the app. */
+    /** Free text as typed; WhatsApp sends read numbers out of it with src/lib/phones.ts. */
     contactPhone: v.optional(v.string()),
     /**
      * When the party last submitted the RSVP form. `earlyDecline` is the sheet
@@ -87,7 +87,7 @@ export default defineSchema({
     firstName: v.string(),
     lastName: v.string(),
     email: v.optional(v.string()),
-    /** Free text, like the party's `contactPhone`: the agency sends WhatsApp invites by hand. */
+    /** Free text, like the party's `contactPhone`. */
     phone: v.optional(v.string()),
     isPlusOne: v.boolean(),
     dietaryNotes: v.optional(v.string()),
@@ -111,31 +111,40 @@ export default defineSchema({
 
   /**
    * One row per message sent to a party, on any channel. Email rows are queued
-   * through the Resend component and updated by its webhook; WhatsApp is sent by
-   * hand, so those rows are the couple stamping it in /admin and stay "sent".
+   * through the Resend component and updated by its webhook. WhatsApp rows are
+   * either one message to one number, sent through Meta and updated by its
+   * webhook, or the couple stamping a hand-sent invite in /admin (no `to`).
    */
   sends: defineTable({
     partyId: v.id("parties"),
     channel: v.union(v.literal("email"), v.literal("whatsapp")),
     kind: v.union(v.literal("invite"), v.literal("update"), v.literal("receipt"), v.literal("reminder")),
-    /** The address mailed. Absent for WhatsApp. */
+    /** The address mailed, or the WhatsApp number in E.164. Absent on a hand-marked WhatsApp row. */
     to: v.optional(v.string()),
     /** The Resend component's EmailId, which is how webhook events find this row. */
     emailId: v.optional(v.string()),
+    /** Meta's id for a WhatsApp message, the fallback way its status events find this row. */
+    waMessageId: v.optional(v.string()),
     status: v.union(
       v.literal("queued"),
       v.literal("sent"),
       v.literal("delivered"),
       v.literal("delivery_delayed"),
+      v.literal("read"),
       v.literal("bounced"),
       v.literal("complained"),
       v.literal("failed"),
-      /** Part of a send run the couple stopped before this one went out. Never reached Resend. */
+      /** Part of a send run the couple stopped before this one went out. Never reached Resend or Meta. */
       v.literal("cancelled"),
     ),
-    /** When it was handed to Resend. A campaign row is written early and restamped when it goes. */
+    /**
+     * When it was handed to Resend or Meta. A campaign row is written early and
+     * restamped when it goes; a WhatsApp row waiting for room under the daily
+     * cap holds its planned time until then.
+     */
     sentAt: v.number(),
     deliveredAt: v.optional(v.number()),
+    readAt: v.optional(v.number()),
     firstOpenedAt: v.optional(v.number()),
     lastOpenedAt: v.optional(v.number()),
     openCount: v.number(),
@@ -147,6 +156,13 @@ export default defineSchema({
     complainedAt: v.optional(v.number()),
     failedAt: v.optional(v.number()),
     error: v.optional(v.string()),
+    /** Meta's error code on a failed WhatsApp message: 131026 marks a number not on WhatsApp. */
+    errorCode: v.optional(v.number()),
+    /**
+     * A WhatsApp message Meta may or may not have taken: the call timed out, or
+     * no status ever came. Counted as reached, so nothing sends it twice unasked.
+     */
+    uncertain: v.optional(v.boolean()),
     /** The send run this message belongs to, for one sent from the /admin composer. */
     campaignId: v.optional(v.id("campaigns")),
     /**
@@ -163,7 +179,9 @@ export default defineSchema({
   })
     .index("by_party", ["partyId", "sentAt"])
     .index("by_email_id", ["emailId"])
+    .index("by_wa_message_id", ["waMessageId"])
     .index("by_channel", ["channel", "sentAt"])
+    .index("by_channel_to", ["channel", "to"])
     .index("by_status", ["status", "sentAt"])
     .index("by_campaign", ["campaignId"]),
 
@@ -173,14 +191,18 @@ export default defineSchema({
    */
   campaigns: defineTable({
     kind: v.union(v.literal("invite"), v.literal("reminder")),
+    /** Absent on runs from before WhatsApp, which were all email. */
+    channel: v.optional(v.union(v.literal("email"), v.literal("whatsapp"))),
     createdAt: v.number(),
     /** The admin who started it, by email address. */
     createdBy: v.string(),
-    /** Parties it is going to, after the skipped ones were left out. */
+    /** Messages in the run after the skipped ones were left out: one per party by email, one per number on WhatsApp. */
     total: v.number(),
     /** "Done" is not stored: it is a run with nothing left to send. */
     status: v.union(v.literal("sending"), v.literal("cancelled")),
     cancelledAt: v.optional(v.number()),
+    /** Set when the app stopped a WhatsApp run itself: Meta blocking for spam, or the number's quality dropping. */
+    stopReason: v.optional(v.union(v.literal("spam"), v.literal("quality"))),
     /** Invitations only: the couple chose to send again to parties already emailed one. */
     includeAlreadySent: v.optional(v.boolean()),
     /** Minted by the composer per confirm, so a double click starts one run, not two. */
@@ -193,8 +215,14 @@ export default defineSchema({
   visits: defineTable({
     partyId: v.id("parties"),
     at: v.number(),
-    source: v.union(v.literal("link"), v.literal("email"), v.literal("lookup"), v.literal("remembered")),
-    /** The email the visit came from, when the link carried one. */
+    source: v.union(
+      v.literal("link"),
+      v.literal("email"),
+      v.literal("whatsapp"),
+      v.literal("lookup"),
+      v.literal("remembered"),
+    ),
+    /** The message the visit came from, when the link carried one. */
     sendId: v.optional(v.id("sends")),
   }).index("by_party", ["partyId", "at"]),
 
@@ -214,6 +242,12 @@ export default defineSchema({
     template: v.string(),
     /** The rendered HTML, so a test can pull a link or assert on the copy. */
     html: v.string(),
+  }).index("by_to", ["to"]),
+
+  /** WhatsApp invites captured instead of sent, under the same E2E_CAPTURE_EMAILS switch. */
+  capturedWhatsApp: defineTable({
+    to: v.string(),
+    params: v.object({ displayName: v.string(), events: v.string(), replyBy: v.string(), button: v.string() }),
   }).index("by_to", ["to"]),
 
   /**

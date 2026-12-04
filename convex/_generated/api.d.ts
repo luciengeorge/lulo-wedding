@@ -37,6 +37,7 @@ import type * as email_templates_resetPassword from "../email/templates/resetPas
 import type * as email_templates_rsvpConfirmation from "../email/templates/rsvpConfirmation.js";
 import type * as email_templates_verify from "../email/templates/verify.js";
 import type * as email_templates_welcome from "../email/templates/welcome.js";
+import type * as email_templates_whatsappAlert from "../email/templates/whatsappAlert.js";
 import type * as guests from "../guests.js";
 import type * as http from "../http.js";
 import type * as lib_adminAuth from "../lib/adminAuth.js";
@@ -56,6 +57,8 @@ import type * as sync_run from "../sync/run.js";
 import type * as sync_state from "../sync/state.js";
 import type * as sync_types from "../sync/types.js";
 import type * as users from "../users.js";
+import type * as whatsapp_inbox from "../whatsapp/inbox.js";
+import type * as whatsapp_send from "../whatsapp/send.js";
 
 import type {
   ApiFromModules,
@@ -93,6 +96,7 @@ declare const fullApi: ApiFromModules<{
   "email/templates/rsvpConfirmation": typeof email_templates_rsvpConfirmation;
   "email/templates/verify": typeof email_templates_verify;
   "email/templates/welcome": typeof email_templates_welcome;
+  "email/templates/whatsappAlert": typeof email_templates_whatsappAlert;
   guests: typeof guests;
   http: typeof http;
   "lib/adminAuth": typeof lib_adminAuth;
@@ -112,6 +116,8 @@ declare const fullApi: ApiFromModules<{
   "sync/state": typeof sync_state;
   "sync/types": typeof sync_types;
   users: typeof users;
+  "whatsapp/inbox": typeof whatsapp_inbox;
+  "whatsapp/send": typeof whatsapp_send;
 }>;
 
 /**

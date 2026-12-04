@@ -23,8 +23,8 @@ export const VISIT_DAYS = 60;
 /** whereFrom is free text, so the long tail is folded into "Other". */
 export const WHERE_FROM_LIMIT = 7;
 
-export type VisitSource = "link" | "email" | "lookup" | "remembered";
-export const VISIT_SOURCES: readonly VisitSource[] = ["link", "email", "lookup", "remembered"];
+export type VisitSource = "link" | "email" | "whatsapp" | "lookup" | "remembered";
+export const VISIT_SOURCES: readonly VisitSource[] = ["link", "email", "whatsapp", "lookup", "remembered"];
 
 export type DashboardParty = RsvpParty & {
   headCount: number;
@@ -330,7 +330,7 @@ export function buildDashboard(entries: readonly DashboardEntry[], campaigns: re
 
     for (const visit of visits) {
       const day = dayKey(visit.at);
-      const counts = visitDays.get(day) ?? { link: 0, email: 0, lookup: 0, remembered: 0 };
+      const counts = visitDays.get(day) ?? { link: 0, email: 0, whatsapp: 0, lookup: 0, remembered: 0 };
       counts[visit.source]++;
       visitDays.set(day, counts);
       visitTotal++;
@@ -365,7 +365,7 @@ export function buildDashboard(entries: readonly DashboardEntry[], campaigns: re
     earlierDays = Math.max(0, all.length - VISIT_DAYS);
     visitSeries = all.slice(earlierDays).map((day) => ({
       day,
-      ...(visitDays.get(day) ?? { link: 0, email: 0, lookup: 0, remembered: 0 }),
+      ...(visitDays.get(day) ?? { link: 0, email: 0, whatsapp: 0, lookup: 0, remembered: 0 }),
     }));
   }
 
