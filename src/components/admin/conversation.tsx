@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { api } from "@/../convex/_generated/api";
@@ -135,6 +135,13 @@ function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: numb
   );
 }
 
+function watchVisibility(onChange: () => void) {
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+const isVisible = () => document.visibilityState === "visible";
+
 /** One number's WhatsApp messages and the reply box. Showing it marks what they wrote as seen. */
 export function Conversation({ phone, className }: { phone: string; className?: string }) {
   const messages = useQuery(api.whatsapp.inbox.conversation, { phone });
@@ -142,10 +149,11 @@ export function Conversation({ phone, className }: { phone: string; className?: 
   const inbound = messages?.filter((message) => message.direction === "in") ?? [];
   // Keyed on the newest unseen message, so one that lands as an earlier mark settles is marked too.
   const unseen = inbound.filter((message) => message.seenAt === undefined).pop()?._id;
+  const visible = useSyncExternalStore(watchVisibility, isVisible, () => false);
 
   useEffect(() => {
-    if (unseen) void markSeen({ phone });
-  }, [unseen, phone, markSeen]);
+    if (unseen && visible) void markSeen({ phone });
+  }, [unseen, visible, phone, markSeen]);
 
   if (messages === undefined) return <Skeleton className="h-24 w-full" aria-busy />;
 

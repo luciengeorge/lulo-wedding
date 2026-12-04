@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useQuery } from "convex/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -128,6 +128,23 @@ describe("Conversation: marking seen", () => {
     await waitFor(() => expect(mocks.markSeen).toHaveBeenCalledWith({ phone: PHONE }));
     rerender(<Conversation phone={PHONE} />);
     expect(mocks.markSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits while the tab is hidden, and marks when it becomes visible", async () => {
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      show([row({ seenAt: undefined })]);
+      expect(mocks.markSeen).not.toHaveBeenCalled();
+
+      state.mockReturnValue("visible");
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(mocks.markSeen).toHaveBeenCalledWith({ phone: PHONE }));
+      expect(mocks.markSeen).toHaveBeenCalledTimes(1);
+    } finally {
+      state.mockRestore();
+    }
   });
 
   it("does not mark anything when every message is seen", () => {
