@@ -1,6 +1,6 @@
 # WhatsApp invitations from /admin
 
-Status: draft for approval, 4 December 2026. Not committed.
+Status: approved by Lucien, 4 December 2026. Build plan: `docs/superpowers/plans/2026-12-04-whatsapp-invites.md`.
 
 ## Why
 
