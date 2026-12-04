@@ -8,12 +8,8 @@ const INVISIBLE_MARKS = /[‎‏‪-‮⁦-⁩]/g;
 const QUOTES = /["'“”‘’]/g;
 const SPACES_AND_DASHES = /[\s‐-―−-]/g;
 
-/**
- * Reads a sheet's phone cell into WhatsApp-ready E.164 numbers. Only numbers
- * written with their country code are accepted: guessing one for a bare local
- * number would message a stranger. Everything else comes back as written, so the
- * couple can fix the sheet.
- */
+// Only numbers written with their country code are accepted: guessing one for a
+// bare local number would message a stranger.
 export function parsePhones(raw: string | undefined): ParsedPhones {
   const result: ParsedPhones = { numbers: [], unreadable: [] };
   if (!raw) return result;
@@ -33,7 +29,6 @@ export function parsePhones(raw: string | undefined): ParsedPhones {
   return result;
 }
 
-/** Every number a party can be reached on: its contact phone, then each guest's. */
 export function partyPhones(party: { contactPhone?: string }, guests: readonly { phone?: string }[]): ParsedPhones {
   const result: ParsedPhones = { numbers: [], unreadable: [] };
   for (const raw of [party.contactPhone, ...guests.map((guest) => guest.phone)]) {
