@@ -461,9 +461,11 @@ export async function brakeWhatsApp(
 }
 
 /**
- * The spam brake: the run's last three messages with a known outcome were all
- * held back by Meta. A delivered or read one in between resets it. Accepted-only rows
- * are no outcome yet, since Meta reports 131049 later on a message it took.
+ * The spam brake: three messages in a row in the run, by when they were sent and
+ * with a known outcome, were all held back by Meta. A delivered or read one in
+ * between resets it. Accepted-only rows are no outcome yet, since Meta reports
+ * 131049 later on a message it took. Outcomes arrive out of order, so the whole
+ * run is walked, not just its last three.
  */
 export async function checkSpamBrake(ctx: MutationCtx, campaignId: Id<"campaigns">): Promise<void> {
   if ((await ctx.db.get(campaignId))?.stopReason) return;
@@ -473,11 +475,14 @@ export async function checkSpamBrake(ctx: MutationCtx, campaignId: Id<"campaigns
     .collect();
   const outcomes = rows
     .filter((row) => row.status === "failed" || row.status === "delivered" || row.status === "read")
-    .sort((a, b) => a.sentAt - b.sentAt)
-    .slice(-BRAKE_RUN);
+    .sort((a, b) => a.sentAt - b.sentAt);
   const spam = (row: Doc<"sends">) =>
     row.status === "failed" && row.errorCode !== undefined && BRAKE_CODES.has(row.errorCode);
-  if (outcomes.length === BRAKE_RUN && outcomes.every(spam)) await brakeWhatsApp(ctx, "spam", campaignId);
+  let streak = 0;
+  for (const row of outcomes) {
+    streak = spam(row) ? streak + 1 : 0;
+    if (streak === BRAKE_RUN) return await brakeWhatsApp(ctx, "spam", campaignId);
+  }
 }
 
 async function skipAtSend(ctx: MutationCtx, send: Doc<"sends">, reason: SkipReason): Promise<void> {
