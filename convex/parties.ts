@@ -265,7 +265,7 @@ export const importParties = mutation({
           if (!fillPhone || Object.keys(otherDiffs).length > 0) {
             skippedAdminEdited.push({ importKey: existing.importKey, displayName: existing.displayName });
           }
-          seated = fillPhone ? { ...existing, contactPhone: sheetPhone } : existing;
+          seated = existing;
         } else {
           if (!dryRun) await ctx.db.patch(existing._id, patch);
           updated++;
