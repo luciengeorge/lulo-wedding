@@ -288,7 +288,8 @@ export const importParties = mutation({
     if (skippedAdminEdited.length > 0) {
       warnings.push(
         `${skippedAdminEdited.length} party/parties differ from the sheet but were edited in /admin, so the ` +
-          `sheet was ignored for them: ${skippedAdminEdited.map((p) => p.displayName).join(", ")}. ` +
+          `sheet was ignored for them (apart from filling a missing phone): ` +
+          `${skippedAdminEdited.map((p) => p.displayName).join(", ")}. ` +
           `Update the sheet to match, or the two will keep drifting apart.`,
       );
     }
