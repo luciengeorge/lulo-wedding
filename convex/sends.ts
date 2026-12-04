@@ -118,7 +118,9 @@ const stoppedInFlight = (send: Doc<"sends">) =>
  * a status that carries no time of its own.
  *
  * Any status means Meta has the message, so it settles an uncertain row. A
- * repeat or a status behind the row's gives an empty patch.
+ * repeat or a status behind the row's gives an empty patch, and a failure never
+ * moves a delivered or read row back: a second try's refusal can land after the
+ * first try's delivery.
  */
 export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus, now: number): Partial<Doc<"sends">> {
   const seconds = Number(event.timestamp);
@@ -138,7 +140,7 @@ export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus, n
       change = { status: advance(current, "read"), deliveredAt: send.deliveredAt ?? at, readAt: send.readAt ?? at };
       break;
     case "failed": {
-      if (TERMINAL.has(current)) return {};
+      if (TERMINAL.has(current) || current === "delivered" || current === "read") return {};
       const error = event.errors?.[0];
       change = {
         status: "failed",
