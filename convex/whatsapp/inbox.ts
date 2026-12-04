@@ -99,7 +99,6 @@ async function receiveMessage(ctx: MutationCtx, message: Message): Promise<void>
   await alert(ctx, phone, messageId, now);
 }
 
-/** A status for one of our replies, found the way a send row is. */
 async function receiveReplyStatus(ctx: MutationCtx, status: Status): Promise<void> {
   const id = status.biz_opaque_callback_data && ctx.db.normalizeId("whatsappMessages", status.biz_opaque_callback_data);
   const row = id ? await ctx.db.get(id) : await byWaMessageId(ctx, status.id).first();
@@ -207,7 +206,6 @@ const message = v.object({
 });
 const partyAt = v.object({ _id: v.id("parties"), displayName: v.string() });
 
-/** Every conversation: unseen first, then the newest message first. */
 export const conversations = query({
   args: {},
   returns: v.array(
@@ -240,7 +238,6 @@ export const conversations = query({
   },
 });
 
-/** One number's messages, oldest first. Empty for a number that has not written and we have not replied to. */
 export const conversation = query({
   args: { phone: v.string() },
   returns: v.array(v.object({ ...message.fields, mediaUrl: v.union(v.string(), v.null()) })),
@@ -256,7 +253,6 @@ export const conversation = query({
   },
 });
 
-/** How many conversations hold a message nobody has opened, for the nav. */
 export const unseenCount = query({
   args: {},
   returns: v.number(),

@@ -1462,7 +1462,6 @@ export const replyWhatsApp = mutation({
   },
 });
 
-/** Opening a conversation marks what the guest wrote as seen. */
 export const markConversationSeen = mutation({
   args: { phone: v.string() },
   returns: v.null(),

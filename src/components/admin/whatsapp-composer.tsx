@@ -65,7 +65,6 @@ function fillBody({ displayName, events, replyBy }: WhatsAppMessage) {
     .replace("{{reply_by}}", () => replyBy);
 }
 
-/** One message as WhatsApp draws it: theirs from the left, ours from the right. */
 export function WhatsAppBubble({ mine, className, ...props }: ComponentProps<"figure"> & { mine?: boolean }) {
   return (
     <figure

@@ -281,7 +281,6 @@ export const sendInvite = internalAction({
   },
 });
 
-/** A reply typed in /admin. Settles its row the way `sendInvite` settles a send. */
 export const sendReply = internalAction({
   args: { messageId: v.id("whatsappMessages"), to: v.string(), text: v.string() },
   returns: v.null(),

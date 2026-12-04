@@ -24,7 +24,6 @@ const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SAVING_MS = 2 * 60 * 1000;
 const FILE_LABEL = { image: "Photo", sticker: "Sticker", audio: "Voice message", video: "Video", document: "Document" };
 
-/** A message in one line, for the bubble's fallback and the list's preview. */
 export function messageText({ kind, body }: Pick<Message, "kind" | "body">) {
   if (kind === "text" || kind === "button") return body ?? "";
   if (kind === "reaction") return `Reacted ${body ?? ""}`.trim();
