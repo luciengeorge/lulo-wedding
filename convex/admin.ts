@@ -1216,7 +1216,14 @@ export const prepareCampaign = query({
     ),
     missing: v.number(),
     refusal: v.optional(v.string()),
-    split: v.optional(v.object({ now: v.number(), later: v.number(), firstLaterAt: v.optional(v.number()) })),
+    split: v.optional(
+      v.object({
+        now: v.number(),
+        later: v.number(),
+        firstLaterAt: v.optional(v.number()),
+        lastAt: v.optional(v.number()),
+      }),
+    ),
   }),
   handler: async (ctx, { kind, partyIds, includeAlreadySent, channel = "email", limit }) => {
     await requireAdmin(ctx);
@@ -1259,7 +1266,12 @@ export const prepareCampaign = query({
     const split =
       goNow === -1
         ? { now: slots.length, later: 0 }
-        : { now: goNow, later: slots.length - goNow, firstLaterAt: slots[goNow] };
+        : {
+            now: goNow,
+            later: slots.length - goNow,
+            firstLaterAt: slots[goNow],
+            lastAt: slots[slots.length - 1],
+          };
     const refusal = whatsAppRefusal(kind, recipients.length);
     return { ...result, split, ...(refusal ? { refusal } : {}) };
   },

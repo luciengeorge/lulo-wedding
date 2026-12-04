@@ -783,7 +783,7 @@ describe("WhatsApp runs", () => {
   const byTime = async (t: T) => (await sendsTable(t)).sort((a, b) => a.sentAt - b.sentAt);
   type Plan = {
     recipients: { number?: string; email: string }[];
-    split?: { now: number; later: number; firstLaterAt?: number };
+    split?: { now: number; later: number; firstLaterAt?: number; lastAt?: number };
     refusal?: string;
   };
   const prepare = async (
@@ -825,7 +825,12 @@ describe("WhatsApp runs", () => {
     const args = { kind: "invite" as const, partyIds: ids, channel: "whatsapp" as const };
 
     const overflow = await prepare(t, { ...args, limit: 12 });
-    expect(overflow.split).toEqual({ now: 2, later: 3, firstLaterAt: NOW + DAY_AND_MARGIN });
+    expect(overflow.split).toEqual({
+      now: 2,
+      later: 3,
+      firstLaterAt: NOW + DAY_AND_MARGIN,
+      lastAt: NOW + 2 * DAY_AND_MARGIN,
+    });
     expect(overflow.recipients).toHaveLength(5);
     expect(overflow.recipients[0]).toMatchObject({ number: num(1), email: "" });
     expect(overflow.refusal).toBeUndefined();
