@@ -114,14 +114,15 @@ const stoppedInFlight = (send: Doc<"sends">) =>
   send.channel === "whatsapp" && send.status === "cancelled" && send.cancelKind === "stopped";
 
 /**
- * The patch one WhatsApp status makes to a send row. Pure, like `applyEmailEvent`.
+ * The patch one WhatsApp status makes to a send row. Pure: `now` stands in for
+ * a status that carries no time of its own.
  *
  * Any status means Meta has the message, so it settles an uncertain row. A
  * repeat or a status behind the row's gives an empty patch.
  */
-export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus): Partial<Doc<"sends">> {
+export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus, now: number): Partial<Doc<"sends">> {
   const seconds = Number(event.timestamp);
-  const at = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Date.now();
+  const at = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : now;
   const inFlight = stoppedInFlight(send);
   const current: SendStatus = inFlight ? "queued" : send.status;
 
@@ -221,7 +222,7 @@ export const markSent = internalMutation({
     const send = await ctx.db.get(sendId);
     if (!send) return null;
     const patch: Partial<Doc<"sends">> = waMessageId
-      ? applyWhatsAppStatus(send, { id: waMessageId, status: "sent" })
+      ? applyWhatsAppStatus(send, { id: waMessageId, status: "sent" }, Date.now())
       : uncertain
         ? send.status === "queued"
           ? { status: "sent", uncertain: true }

@@ -81,7 +81,7 @@ export const isHandMarked = (send: Doc<"sends">) =>
   send.channel === "whatsapp" && send.kind === "invite" && send.to === undefined && send.campaignId === undefined;
 
 /**
- * Why a party is left out of a run, or null when it should get the email. The
+ * Why a party is left out of a run, or null when it should get the message. The
  * one rule set for the composer's breakdown, the start of a run and the moment
  * each message goes, so the three cannot disagree.
  *

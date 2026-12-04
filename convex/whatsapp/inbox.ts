@@ -24,7 +24,7 @@ async function receiveStatus(ctx: MutationCtx, status: Status): Promise<void> {
         .first();
   if (!send || send.channel !== "whatsapp") return;
 
-  const patch = applyWhatsAppStatus(send, status);
+  const patch = applyWhatsAppStatus(send, status, Date.now());
   if (Object.keys(patch).length === 0) return;
   await ctx.db.patch(send._id, patch);
   if (patch.status === "failed" && send.campaignId) await checkSpamBrake(ctx, send.campaignId);
