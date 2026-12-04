@@ -50,12 +50,18 @@ export function slotText(at: number, now = Date.now()) {
   return `${dayWord(at, now)} at ${clock(at)}`;
 }
 
-export function splitText(split: { now: number; later: number; firstLaterAt?: number }, now = Date.now()) {
+export function splitText(
+  split: { now: number; later: number; firstLaterAt?: number; lastAt?: number },
+  now = Date.now(),
+) {
   const go = (count: number) => `${count} ${count === 1 ? "goes" : "go"}`;
   if (split.later === 0 || split.firstLaterAt === undefined) {
     return split.now === 1 ? "It goes now." : `All ${split.now} go now.`;
   }
-  const later = `${go(split.later)} ${dayWord(split.firstLaterAt, now)} from ${clock(split.firstLaterAt)}.`;
+  const firstDay = dayWord(split.firstLaterAt, now);
+  const lastDay = split.lastAt === undefined ? firstDay : dayWord(split.lastAt, now);
+  const lastNote = lastDay === firstDay ? "" : `, the last ${lastDay}`;
+  const later = `${go(split.later)} ${firstDay} from ${clock(split.firstLaterAt)}${lastNote}.`;
   return split.now === 0 ? later : `${go(split.now)} now. ${later}`;
 }
 
