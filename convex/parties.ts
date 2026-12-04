@@ -186,6 +186,7 @@ export const importParties = mutation({
     updated: v.number(),
     unchanged: v.number(),
     guestsNamed: v.number(),
+    phonesFilled: v.number(),
     missingFromCsv: v.array(v.object({ importKey: v.string(), displayName: v.string() })),
     warnings: v.array(v.string()),
   }),
@@ -217,6 +218,7 @@ export const importParties = mutation({
     let updated = 0;
     let unchanged = 0;
     let guestsNamed = 0;
+    let phonesFilled = 0;
     const seatMismatches: string[] = [];
     const skippedAdminEdited: { importKey: string; displayName: string }[] = [];
 
@@ -252,8 +254,18 @@ export const importParties = mutation({
           // the sheet is the stale copy. Skipping loudly rather than silently, so a
           // real divergence between the two is visible instead of being discovered
           // months later when a name is wrong on a place card.
-          skippedAdminEdited.push({ importKey: existing.importKey, displayName: existing.displayName });
-          seated = existing;
+          // One exception: a phone the admin never set is filled from the sheet,
+          // since there is no admin edit for it to overrule.
+          const fillPhone = !existing.contactPhone?.trim() && fields.contactPhone !== undefined;
+          if (fillPhone) {
+            if (!dryRun) await ctx.db.patch(existing._id, { contactPhone: fields.contactPhone });
+            phonesFilled++;
+          }
+          const stillDiffers = Object.keys(patch).some((key) => key !== "contactPhone" || !fillPhone);
+          if (stillDiffers) {
+            skippedAdminEdited.push({ importKey: existing.importKey, displayName: existing.displayName });
+          }
+          seated = fillPhone ? { ...existing, contactPhone: fields.contactPhone } : existing;
         } else {
           if (!dryRun) await ctx.db.patch(existing._id, patch);
           updated++;
@@ -292,7 +304,7 @@ export const importParties = mutation({
       );
     }
 
-    return { created, updated, unchanged, guestsNamed, missingFromCsv, warnings };
+    return { created, updated, unchanged, guestsNamed, phonesFilled, missingFromCsv, warnings };
   },
 });
 
