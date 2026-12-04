@@ -1,10 +1,11 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 
 import { createLogger } from "../../src/lib/logger";
+import { WHATSAPP_MAX_REPLY, WHATSAPP_REPLY_WINDOW_MS } from "../../src/lib/phones";
 import { internal } from "../_generated/api";
-import { internalMutation, type MutationCtx, query, type QueryCtx } from "../_generated/server";
+import { internalMutation, mutation, type MutationCtx, query, type QueryCtx } from "../_generated/server";
 import { reachedParty } from "../admin";
 import { brakeWhatsApp, checkSpamBrake, siteUrl, whatsAppSendsTo } from "../campaigns";
 import { requireAdmin } from "../lib/adminAuth";
@@ -33,7 +34,7 @@ const phoneRows = (ctx: QueryCtx, phone: string) =>
 const byWaMessageId = (ctx: QueryCtx, id: string) =>
   ctx.db.query("whatsappMessages").withIndex("by_wa_message_id", (q) => q.eq("waMessageId", id));
 
-/** The parties we reached at a number. None means nobody we know: we never messaged it. */
+/** The parties we reached at a number. None means nobody we know: no message of ours got there. */
 async function partiesAt(ctx: QueryCtx, phone: string) {
   const sends = (await whatsAppSendsTo(ctx, phone)).filter(reachedParty);
   const parties = await Promise.all([...new Set(sends.map((send) => send.partyId))].map((id) => ctx.db.get(id)));
@@ -41,7 +42,8 @@ async function partiesAt(ctx: QueryCtx, phone: string) {
 }
 
 /** At most one email an hour per number, counted from the last one sent. Carries no message text and no number. */
-async function alert(ctx: MutationCtx, phone: string, messageId: Id<"whatsappMessages">, now: number) {
+async function alert(ctx: MutationCtx, phone: string, messageId: Id<"whatsappMessages">) {
+  const now = Date.now();
   const to = process.env.SUPPORT_EMAIL;
   if (!to) return;
   const recent = await ctx.db
@@ -96,7 +98,7 @@ async function receiveMessage(ctx: MutationCtx, message: Message): Promise<void>
     ...content,
   });
   if (mediaId) await ctx.scheduler.runAfter(0, internal.whatsapp.send.fetchMedia, { messageId, mediaId });
-  await alert(ctx, phone, messageId, now);
+  await alert(ctx, phone, messageId);
 }
 
 async function receiveReplyStatus(ctx: MutationCtx, status: Status): Promise<void> {
@@ -199,6 +201,55 @@ export const settleReply = internalMutation({
   },
 });
 
+/**
+ * A reply to a guest, typed in /admin. WhatsApp takes free text only within 24
+ * hours of the guest's last message, so a later one is refused here first.
+ */
+export const replyWhatsApp = mutation({
+  args: { phone: v.string(), text: v.string() },
+  returns: v.id("whatsappMessages"),
+  handler: async (ctx, { phone, text }) => {
+    const admin = await requireAdmin(ctx);
+    const body = text.trim();
+    if (!body) throw new ConvexError("Write a message first.");
+    if (body.length > WHATSAPP_MAX_REPLY) {
+      throw new ConvexError("That is too long for WhatsApp. Keep it under 4,096 characters.");
+    }
+
+    const now = Date.now();
+    const messages = await phoneRows(ctx, phone).collect();
+    if (!messages.some((message) => message.direction === "in" && now - message.at < WHATSAPP_REPLY_WINDOW_MS)) {
+      throw new ConvexError("WhatsApp only lets us reply within 24 hours of their last message.");
+    }
+
+    const messageId = await ctx.db.insert("whatsappMessages", {
+      phone,
+      direction: "out",
+      kind: "text",
+      body,
+      at: now,
+      status: "queued",
+      sentBy: admin.email,
+    });
+    await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendReply, { messageId, to: phone, text: body });
+    return messageId;
+  },
+});
+
+export const markConversationSeen = mutation({
+  args: { phone: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { phone }) => {
+    await requireAdmin(ctx);
+    const now = Date.now();
+    const messages = await phoneRows(ctx, phone).collect();
+    for (const message of messages) {
+      if (message.direction === "in" && message.seenAt === undefined) await ctx.db.patch(message._id, { seenAt: now });
+    }
+    return null;
+  },
+});
+
 const message = v.object({
   ...schema.tables.whatsappMessages.validator.fields,
   _id: v.id("whatsappMessages"),
@@ -221,7 +272,9 @@ export const conversations = query({
     await requireAdmin(ctx);
     const byPhone = new Map<string, Doc<"whatsappMessages">[]>();
     for (const row of await ctx.db.query("whatsappMessages").collect()) {
-      byPhone.set(row.phone, [...(byPhone.get(row.phone) ?? []), row]);
+      const rows = byPhone.get(row.phone);
+      if (rows) rows.push(row);
+      else byPhone.set(row.phone, [row]);
     }
     const list = await Promise.all(
       [...byPhone].map(async ([phone, messages]) => {
@@ -267,7 +320,7 @@ export const unseenCount = query({
 });
 
 /** The numbers we reached a party at on WhatsApp, each its own conversation, written from or not. */
-export const partyConversations = query({
+export const partyWhatsAppNumbers = query({
   args: { partyId: v.id("parties") },
   returns: v.array(v.string()),
   handler: async (ctx, { partyId }) => {

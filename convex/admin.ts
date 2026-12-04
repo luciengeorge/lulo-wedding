@@ -1421,64 +1421,6 @@ export const resendWhatsApp = mutation({
   },
 });
 
-const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
-const MAX_REPLY = 4096;
-
-/**
- * A reply to a guest, typed in /admin. WhatsApp takes free text only within 24
- * hours of the guest's last message, so a later one is refused here first.
- */
-export const replyWhatsApp = mutation({
-  args: { phone: v.string(), text: v.string() },
-  returns: v.id("whatsappMessages"),
-  handler: async (ctx, { phone, text }) => {
-    const admin = await requireAdmin(ctx);
-    const body = text.trim();
-    if (!body) throw new ConvexError("Write a message first.");
-    if (body.length > MAX_REPLY) {
-      throw new ConvexError("That is too long for WhatsApp. Keep it under 4,096 characters.");
-    }
-
-    const now = Date.now();
-    const messages = await ctx.db
-      .query("whatsappMessages")
-      .withIndex("by_phone", (q) => q.eq("phone", phone))
-      .collect();
-    if (!messages.some((message) => message.direction === "in" && now - message.at < REPLY_WINDOW_MS)) {
-      throw new ConvexError("WhatsApp only lets us reply within 24 hours of their last message.");
-    }
-
-    const messageId = await ctx.db.insert("whatsappMessages", {
-      phone,
-      direction: "out",
-      kind: "text",
-      body,
-      at: now,
-      status: "queued",
-      sentBy: admin.email,
-    });
-    await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendReply, { messageId, to: phone, text: body });
-    return messageId;
-  },
-});
-
-export const markConversationSeen = mutation({
-  args: { phone: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { phone }) => {
-    await requireAdmin(ctx);
-    const now = Date.now();
-    const messages = await ctx.db
-      .query("whatsappMessages")
-      .withIndex("by_phone", (q) => q.eq("phone", phone))
-      .collect();
-    for (const message of messages) {
-      if (message.direction === "in" && message.seenAt === undefined) await ctx.db.patch(message._id, { seenAt: now });
-    }
-    return null;
-  },
-});
-
 const campaignSummary = v.object({
   campaignId: v.id("campaigns"),
   kind: campaignKind,

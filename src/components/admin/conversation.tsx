@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { SEND_STATUS_LABEL } from "@/lib/party-labels";
+import { WHATSAPP_MAX_REPLY, WHATSAPP_REPLY_WINDOW_MS } from "@/lib/phones";
 import { formatRelative } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,6 @@ import { WhatsAppBubble, WhatsAppTick } from "./whatsapp-composer";
 
 type Message = FunctionReturnType<typeof api.whatsapp.inbox.conversation>[number];
 
-const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Meta's download takes a moment after the message lands; past this, a file with no copy was not saved. */
 const SAVING_MS = 2 * 60 * 1000;
 const FILE_LABEL = { image: "Photo", sticker: "Sticker", audio: "Voice message", video: "Video", document: "Document" };
@@ -48,9 +48,9 @@ function Content({ message }: { message: Message }) {
   return (
     <>
       {kind === "image" || kind === "sticker" ? (
-        <img src={mediaUrl} alt={FILE_LABEL[kind]} className="max-h-72 rounded-md object-contain" />
+        <img src={mediaUrl} alt={FILE_LABEL[kind]} className="h-56 rounded-md object-contain" />
       ) : kind === "video" ? (
-        <video src={mediaUrl} controls className="max-h-72 rounded-md" />
+        <video src={mediaUrl} controls className="h-56 rounded-md" />
       ) : kind === "audio" ? (
         <audio src={mediaUrl} controls className="max-w-full" />
       ) : (
@@ -82,12 +82,12 @@ function scrollToEnd(end: HTMLLIElement | null) {
 }
 
 function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: number | undefined }) {
-  const reply = useMutation(api.admin.replyWhatsApp);
+  const reply = useMutation(api.whatsapp.inbox.replyWhatsApp);
   const now = useNow();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
 
-  if (lastInboundAt === undefined || now - lastInboundAt >= REPLY_WINDOW_MS) {
+  if (lastInboundAt === undefined || now - lastInboundAt >= WHATSAPP_REPLY_WINDOW_MS) {
     return (
       <p className="text-[12.5px] text-muted-foreground">
         {lastInboundAt === undefined
@@ -121,7 +121,8 @@ function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: numb
       <Textarea
         aria-label="Your reply"
         placeholder="Write a reply"
-        maxLength={4096}
+        maxLength={WHATSAPP_MAX_REPLY}
+        readOnly={sending}
         value={text}
         onChange={(event) => setText(event.target.value)}
         className="max-h-40 min-h-9 resize-none bg-background py-1.5 md:text-[13px]"
@@ -137,9 +138,10 @@ function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: numb
 /** One number's WhatsApp messages and the reply box. Showing it marks what they wrote as seen. */
 export function Conversation({ phone, className }: { phone: string; className?: string }) {
   const messages = useQuery(api.whatsapp.inbox.conversation, { phone });
-  const markSeen = useMutation(api.admin.markConversationSeen);
+  const markSeen = useMutation(api.whatsapp.inbox.markConversationSeen);
   const inbound = messages?.filter((message) => message.direction === "in") ?? [];
-  const unseen = inbound.some((message) => message.seenAt === undefined);
+  // Keyed on the newest unseen message, so one that lands as an earlier mark settles is marked too.
+  const unseen = inbound.filter((message) => message.seenAt === undefined).pop()?._id;
 
   useEffect(() => {
     if (unseen) void markSeen({ phone });
@@ -165,6 +167,7 @@ export function Conversation({ phone, className }: { phone: string; className?: 
               </WhatsAppBubble>
             </li>
           ))}
+          {/* Mounts anew with each message, which is what scrolls the list to its end. */}
           <li key={messages.length} ref={scrollToEnd} aria-hidden />
         </ol>
       ) : (

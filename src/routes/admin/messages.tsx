@@ -29,7 +29,7 @@ export const Route = createFileRoute("/admin/messages")({
 
 type Item = FunctionReturnType<typeof api.whatsapp.inbox.conversations>[number];
 
-/** A number we never messaged belongs to nobody we know, and shows only its last digits. */
+/** A number no message of ours reached belongs to nobody we know, and shows only its last digits. */
 const who = (item: Item) =>
   item.parties.map((party) => party.displayName).join(" and ") || `Unknown number ${maskPhone(item.phone)}`;
 
@@ -39,7 +39,7 @@ function MessagesPage() {
   const open = list?.find((item) => item.key === c);
 
   return (
-    <main className="flex h-[calc(100svh-60px)] min-h-0">
+    <main className="flex h-[calc(100dvh-60px)] min-h-0">
       <nav
         aria-label="Conversations"
         className={cn(

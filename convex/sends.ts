@@ -110,7 +110,7 @@ export function whatsAppError(code?: number, title?: string): string {
 }
 
 /** What a WhatsApp status reads and writes: a `sends` row, or a reply in `whatsappMessages`. */
-export type WhatsAppStatusRow = Pick<Doc<"sends">, "status" | "deliveredAt" | "readAt" | "waMessageId" | "uncertain"> &
+type WhatsAppStatusRow = Pick<Doc<"sends">, "status" | "deliveredAt" | "readAt" | "waMessageId" | "uncertain"> &
   Partial<Pick<Doc<"sends">, "channel" | "cancelKind">>;
 
 /** Stop can land while Meta is taking the message; Meta saying it has it wins. */
@@ -118,7 +118,7 @@ const stoppedInFlight = (send: WhatsAppStatusRow) =>
   send.channel === "whatsapp" && send.status === "cancelled" && send.cancelKind === "stopped";
 
 /**
- * The patch one WhatsApp status makes to a send row. Pure: `now` stands in for
+ * The patch one WhatsApp status makes to a send row or a reply. Pure: `now` stands in for
  * a status that carries no time of its own.
  *
  * Any status means Meta has the message, so it settles an uncertain row. A

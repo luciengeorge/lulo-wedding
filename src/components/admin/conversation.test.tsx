@@ -14,7 +14,7 @@ vi.mock("convex/react", async () => {
   return {
     useQuery: vi.fn(),
     useMutation: (ref: Parameters<typeof getFunctionName>[0]) =>
-      getFunctionName(ref) === "admin:markConversationSeen" ? mocks.markSeen : mocks.reply,
+      getFunctionName(ref) === "whatsapp/inbox:markConversationSeen" ? mocks.markSeen : mocks.reply,
   };
 });
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

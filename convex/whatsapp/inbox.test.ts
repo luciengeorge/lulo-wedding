@@ -867,7 +867,7 @@ describe("the alert for a message", () => {
 });
 
 describe("replying", () => {
-  const reply = (t: T, text: string, phone = PHONE) => t.mutation(api.admin.replyWhatsApp, { phone, text });
+  const reply = (t: T, text: string, phone = PHONE) => t.mutation(api.whatsapp.inbox.replyWhatsApp, { phone, text });
 
   it("queues a reply and schedules the send, inside the window", async () => {
     const t = setup();
@@ -1121,6 +1121,8 @@ describe("the conversation list", () => {
     await insertMessage(t, { phone: A, at: NOW - 2 * HOUR, seenAt: NOW - HOUR });
     await insertReply(t, { phone: A, at: NOW, body: "Reply" });
     await insertMessage(t, { phone: B, at: NOW - HOUR, body: "Older" });
+    await insertMessage(t, { phone: B, at: NOW - 90 * MINUTE, body: "Older still" });
+    await insertMessage(t, { phone: B, at: NOW - 2 * HOUR, body: "Oldest" });
     await insertMessage(t, { phone: C, at: NOW - 30 * MINUTE, body: "Newer" });
     await insertMessage(t, { phone: C, at: NOW - 40 * MINUTE, body: "First" });
     await insertMessage(t, { phone: D, at: NOW - 3 * HOUR, seenAt: NOW - 2 * HOUR });
@@ -1128,7 +1130,7 @@ describe("the conversation list", () => {
     const rows = await t.query(api.whatsapp.inbox.conversations, {});
 
     expect(rows.map((row) => row.phone)).toEqual([C, B, A, D]);
-    expect(rows.map((row) => row.unseen)).toEqual([2, 1, 0, 0]);
+    expect(rows.map((row) => row.unseen)).toEqual([2, 3, 0, 0]);
     expect(rows[0]).toMatchObject({ last: { direction: "in", kind: "text", body: "Newer", at: NOW - 30 * MINUTE } });
     expect(rows[2]).toMatchObject({ last: { direction: "out", kind: "text", body: "Reply", at: NOW } });
     expect(rows[0].key).toBe((await messagesOf(t)).find((row) => row.phone === C)?._id);
@@ -1210,7 +1212,7 @@ describe("unseen messages", () => {
 
     expect(await t.query(api.whatsapp.inbox.unseenCount, {})).toBe(2);
 
-    expect(await t.mutation(api.admin.markConversationSeen, { phone: PHONE })).toBeNull();
+    expect(await t.mutation(api.whatsapp.inbox.markConversationSeen, { phone: PHONE })).toBeNull();
 
     expect(await t.query(api.whatsapp.inbox.unseenCount, {})).toBe(1);
     const rows = await messagesOf(t);
@@ -1223,7 +1225,9 @@ describe("unseen messages", () => {
     const id = await insertMessage(t);
     vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("Not authorised"));
 
-    await expect(t.mutation(api.admin.markConversationSeen, { phone: PHONE })).rejects.toThrow("Not authorised");
+    await expect(t.mutation(api.whatsapp.inbox.markConversationSeen, { phone: PHONE })).rejects.toThrow(
+      "Not authorised",
+    );
 
     expect((await readMessage(t, id))?.seenAt).toBeUndefined();
   });
@@ -1245,7 +1249,7 @@ describe("a party's conversations", () => {
     await reached(t, await insertParty(t), "+14165550105");
     await insertMessage(t, { phone: withMessages });
 
-    const phones = await t.query(api.whatsapp.inbox.partyConversations, { partyId: rae });
+    const phones = await t.query(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId: rae });
 
     expect([...phones].sort()).toEqual([silent, withMessages].sort());
   });
@@ -1255,6 +1259,6 @@ describe("a party's conversations", () => {
     const rae = await namedParty(t, "Rae Haddad");
     await reached(t, rae, "+19055550103", { status: "failed", error: "No" });
 
-    expect(await t.query(api.whatsapp.inbox.partyConversations, { partyId: rae })).toEqual([]);
+    expect(await t.query(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId: rae })).toEqual([]);
   });
 });

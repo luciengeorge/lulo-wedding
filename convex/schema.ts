@@ -271,7 +271,7 @@ export default defineSchema({
     /** Text, caption, file name, reaction emoji or button text. Guest content: never logged. */
     body: v.optional(v.string()),
     mediaStorageId: v.optional(v.id("_storage")),
-    /** Absent only on a reply Meta has not taken yet. */
+    /** Meta's id. A reply has none until Meta's answer or a status brings it. */
     waMessageId: v.optional(v.string()),
     at: v.number(),
     status: v.optional(

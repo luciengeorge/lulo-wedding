@@ -597,6 +597,17 @@ describe("fetchMedia", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("skips a file whose size Meta does not give, without downloading", async () => {
+    const t = setup();
+    const id = await insertMessage(t);
+    fetchMock.mockResolvedValueOnce(reply(200, { url: "https://lookaside.example/media-1", mime_type: "image/jpeg" }));
+
+    await fetchMedia(t, id);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await readMessage(t, id))?.mediaStorageId).toBeUndefined();
+  });
+
   it("takes a file of exactly 20 MB, and skips one over it without downloading", async () => {
     const t = setup();
     const ok = await insertMessage(t);
@@ -700,6 +711,25 @@ describe("sendReply", () => {
     const row = await readMessage(t, id);
     expect(row).toMatchObject({ status: "sent", waMessageId: "wamid.R1" });
     expect(row?.uncertain).toBeUndefined();
+  });
+
+  it("tries the pair limit (131056) again over 6 s later, and the row waits as queued", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+    fetchMock.mockResolvedValueOnce(refused(400, 131056)).mockResolvedValueOnce(accepted("wamid.PAIR"));
+
+    await sendReply(t, id, 1_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await readMessage(t, id)).toMatchObject({ status: "queued" });
+    const [job] = (await jobs(t)).filter((row) => row.name === "whatsapp/send:sendReply");
+    expect(job?.scheduledTime).toBeGreaterThan(NOW + 6_000);
+    expect(job?.args).toMatchObject([{ messageId: id, tries: 2 }]);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await readMessage(t, id)).toMatchObject({ status: "sent", waMessageId: "wamid.PAIR" });
   });
 
   it("settles as sent without a call in capture mode, even without credentials", async () => {

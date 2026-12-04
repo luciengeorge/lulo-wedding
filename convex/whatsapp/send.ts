@@ -282,9 +282,9 @@ export const sendInvite = internalAction({
 });
 
 export const sendReply = internalAction({
-  args: { messageId: v.id("whatsappMessages"), to: v.string(), text: v.string() },
+  args: { messageId: v.id("whatsappMessages"), to: v.string(), text: v.string(), tries: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { messageId, to, text }): Promise<null> => {
+  handler: async (ctx, { messageId, to, text, tries = 1 }): Promise<null> => {
     const settle = (result: { waMessageId?: string; uncertain?: boolean; error?: string; errorCode?: number }) =>
       ctx.runMutation(internal.whatsapp.inbox.settleReply, { messageId, ...result });
     if (capturing()) return await settle({});
@@ -300,6 +300,15 @@ export const sendReply = internalAction({
       biz_opaque_callback_data: messageId,
     });
     if (outcome.kind === "sent") return await settle({ waMessageId: outcome.waMessageId });
+    if (outcome.kind === "failed" && outcome.errorCode === PAIR_LIMIT && tries < TRIES) {
+      await ctx.scheduler.runAfter(PAIR_WAIT_MS, internal.whatsapp.send.sendReply, {
+        messageId,
+        to,
+        text,
+        tries: tries + 1,
+      });
+      return null;
+    }
     if (outcome.kind === "failed") {
       logger.warn("meta refused a reply", { to: maskPhone(to), errorCode: outcome.errorCode });
       return await settle({ error: outcome.reason, errorCode: outcome.errorCode });
@@ -310,8 +319,8 @@ export const sendReply = internalAction({
 });
 
 /**
- * Copies a file a guest sent from Meta into storage. One try, since Meta's link
- * lasts five minutes; a file that is not saved says so in its bubble.
+ * Copies a file a guest sent from Meta into storage. One try: a file that is not
+ * saved says so in its bubble.
  */
 export const fetchMedia = internalAction({
   args: { messageId: v.id("whatsappMessages"), mediaId: v.string() },
@@ -323,7 +332,7 @@ export const fetchMedia = internalAction({
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const { body } = await graph(config, mediaId);
-      if (!body?.url || (body.file_size ?? 0) > MAX_MEDIA_BYTES) throw new Error("no file to fetch");
+      if (!body?.url || (body.file_size ?? Infinity) > MAX_MEDIA_BYTES) throw new Error("no file to fetch");
       const file = await fetch(body.url, {
         headers: { Authorization: `Bearer ${config.token}` },
         signal: controller.signal,

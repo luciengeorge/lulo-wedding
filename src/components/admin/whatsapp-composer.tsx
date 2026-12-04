@@ -78,7 +78,6 @@ export function WhatsAppBubble({ mine, className, ...props }: ComponentProps<"fi
   );
 }
 
-/** WhatsApp's own ticks: one for sent, two for delivered, two blue ones for read. */
 export function WhatsAppTick({ status }: { status: "sent" | "delivered" | "read" }) {
   return (
     <HugeiconsIcon

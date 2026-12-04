@@ -197,7 +197,7 @@ export function PartyTimelineSheet({
 
 function TimelineBody({ partyId, displayName }: { partyId: Id<"parties">; displayName: string }) {
   const items = useQuery(api.admin.partyActivity, { partyId });
-  const phones = useQuery(api.whatsapp.inbox.partyConversations, { partyId });
+  const phones = useQuery(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId });
 
   return (
     <>
