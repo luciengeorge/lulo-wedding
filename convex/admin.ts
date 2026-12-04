@@ -1406,12 +1406,16 @@ export const resendWhatsApp = mutation({
     }
     const party = await ctx.db.get(send.partyId);
     if (!party) throw new ConvexError("That party no longer exists");
+    const guests = await guestsOf(ctx, party._id);
+    if (!partyPhones(party, guests).numbers.some((number) => number.e164 === send.to)) {
+      throw new ConvexError("That number is no longer on this party.");
+    }
 
     await ctx.db.patch(sendId, { status: "queued", uncertain: undefined, sentAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendInvite, {
       sendId,
       to: send.to,
-      params: whatsAppInviteParams(party, await guestsOf(ctx, party._id), { sendId }),
+      params: whatsAppInviteParams(party, guests, { sendId }),
     });
     return null;
   },
