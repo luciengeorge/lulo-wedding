@@ -244,7 +244,7 @@ function Composer({
                     />
                   )}
                 </div>
-                {whatsApp && !account.isError ? <AccountLine account={account.data} /> : null}
+                {whatsApp && (account.data || !account.isError) ? <AccountLine account={account.data} /> : null}
               </div>
               {prepared === undefined ? (
                 <div className="flex flex-col gap-2">
