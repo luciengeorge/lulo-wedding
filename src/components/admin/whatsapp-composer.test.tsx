@@ -59,6 +59,18 @@ describe("splitText", () => {
     expect(splitText({ now: 0, later: 2, firstLaterAt: at(4, 23, 15) }, NOW)).toBe("2 go today from 23:15.");
   });
 
+  it("names the last day when the later sends spread over more than one", () => {
+    expect(splitText({ now: 40, later: 50, firstLaterAt: at(5, 21, 30), lastAt: at(7, 10) }, NOW)).toBe(
+      "40 go now. 50 go tomorrow from 21:30, the last on Monday.",
+    );
+    expect(splitText({ now: 0, later: 3, firstLaterAt: at(4, 22, 5), lastAt: at(5, 9) }, NOW)).toBe(
+      "3 go today from 22:05, the last tomorrow.",
+    );
+    expect(splitText({ now: 0, later: 3, firstLaterAt: at(5, 9), lastAt: at(5, 21) }, NOW)).toBe(
+      "3 go tomorrow from 09:00.",
+    );
+  });
+
   it("counts days by the calendar, not by 24 hours", () => {
     const lateNow = at(4, 23, 50);
     expect(splitText({ now: 0, later: 1, firstLaterAt: at(5, 0, 10) }, lateNow)).toBe("1 goes tomorrow from 00:10.");
