@@ -119,7 +119,7 @@ export function AccountLine({
 }) {
   if (!account) return <Skeleton className="h-4 w-56" />;
   return (
-    <p className="text-[12px] text-[#71717A]">
+    <p className="text-[12px] text-pretty text-[#71717A]">
       {account.quality === "unknown" ? (
         "Number quality not known yet"
       ) : (

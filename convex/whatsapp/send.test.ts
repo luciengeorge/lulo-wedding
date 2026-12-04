@@ -8,8 +8,12 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
 
+const auth = vi.hoisted(() => ({ admin: true }));
 vi.mock("../lib/adminAuth", () => ({
-  requireAdmin: vi.fn(async () => ({ email: "laura@example.com", emailVerified: true })),
+  requireAdmin: vi.fn(async () => {
+    if (!auth.admin) throw new Error("Not authorised");
+    return { email: "laura@example.com", emailVerified: true };
+  }),
   isAdmin: vi.fn(async () => false),
 }));
 
@@ -41,6 +45,7 @@ let saved: Record<string, string | undefined> = {};
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  auth.admin = true;
   saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
   Object.assign(process.env, ENV);
   delete process.env.E2E_CAPTURE_EMAILS;
@@ -414,6 +419,49 @@ describe("sendTestWhatsApp", () => {
 
     expect(await test(t, partyId, TO)).toEqual({ ok: false, reason: "WhatsApp is not set up on this deployment." });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("preview", () => {
+  it("gives the admin one party's words and the picture, never the link's token", async () => {
+    const t = setup();
+    const partyId = await insertParty(t, { token: "token-secret" });
+
+    const message = await t.query(api.whatsapp.send.preview, { partyId });
+
+    expect(message).toEqual({
+      displayName: "Rae & Cherif",
+      events: "the wedding on Saturday 17 July 2027",
+      replyBy: expect.stringMatching(/^Please reply/),
+      imageUrl: ENV.WHATSAPP_INVITE_IMAGE_URL,
+    });
+    expect(JSON.stringify(message)).not.toContain("token-secret");
+  });
+
+  it("uses the site's cover picture while the invitation picture is not set", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    delete process.env.WHATSAPP_INVITE_IMAGE_URL;
+
+    expect(await t.query(api.whatsapp.send.preview, { partyId })).toMatchObject({
+      imageUrl: "https://lauralucien.com/og-cover.jpg",
+    });
+  });
+
+  it("refuses anyone who is not an admin", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    auth.admin = false;
+
+    await expect(t.query(api.whatsapp.send.preview, { partyId })).rejects.toThrow(/Not authorised/);
+  });
+
+  it("says so when the party is gone", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await t.run((ctx) => ctx.db.delete(partyId));
+
+    await expect(t.query(api.whatsapp.send.preview, { partyId })).rejects.toThrow(/no longer exists/);
   });
 });
 
