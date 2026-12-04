@@ -30,6 +30,8 @@ const ADMIN_SPECS = /e2e\/admin\/.*\.spec\.ts/;
 /** The full form-shape matrix runs on desktop; the phones run a pairwise spread of it. */
 const FULL_MATRIX = /\.full\.spec\.ts$/;
 const PAIRWISE_MATRIX = /\.pairwise\.spec\.ts$/;
+/** The same file as GUEST_STATE in e2e/fixtures.ts, written by e2e/guest.setup.ts. */
+const GUEST_STATE = ".e2e/guest-state.json";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -53,9 +55,10 @@ export default defineConfig({
   },
 
   projects: [
-    // Signs the admin in once and parks the cookie. See e2e/admin.setup.ts: the
-    // magic link is rate limited, and every test runs from the same IP. Guests
-    // need no setup: each spec gets in the way a guest does, by its link or name.
+    // Signs the admin in and gets a device past the guest password, once each, and
+    // parks both cookies. See e2e/admin.setup.ts and e2e/guest.setup.ts: the magic
+    // link and the password are rate limited, and every test runs from the same IP.
+    // From there each guest spec gets in the way a guest does, by its link or name.
     { name: "setup", testMatch: /.*\.setup\.ts/, use: { ...devices["Desktop Chrome"] } },
 
     {
@@ -63,21 +66,21 @@ export default defineConfig({
       dependencies: ["setup"],
       testMatch: GUEST_SPECS,
       testIgnore: PAIRWISE_MATRIX,
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Desktop Chrome"], storageState: GUEST_STATE },
     },
     {
       name: "guest-iphone",
       dependencies: ["setup"],
       testMatch: GUEST_SPECS,
       testIgnore: FULL_MATRIX,
-      use: { ...devices["iPhone 15"] },
+      use: { ...devices["iPhone 15"], storageState: GUEST_STATE },
     },
     {
       name: "guest-android",
       dependencies: ["setup"],
       testMatch: GUEST_SPECS,
       testIgnore: FULL_MATRIX,
-      use: { ...devices["Pixel 7"] },
+      use: { ...devices["Pixel 7"], storageState: GUEST_STATE },
     },
 
     { name: "admin-desktop", dependencies: ["setup"], testMatch: ADMIN_SPECS, use: { ...devices["Desktop Chrome"] } },

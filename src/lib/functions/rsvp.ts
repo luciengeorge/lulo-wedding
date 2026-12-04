@@ -89,6 +89,9 @@ export const getRsvp = createServerFn({ method: "GET" })
         await session.update({
           token: data.token,
           at: session.data.token === data.token ? session.data.at : Date.now(),
+          // This write is the one that reaches the browser on a first visit, after
+          // the route's own, so it has to say the same: a link holder is let in.
+          unlocked: true,
         });
 
         // Stats, not the page. A guest must never see an error because a visit
@@ -137,6 +140,10 @@ export const lookupParty = createServerFn({ method: "POST" })
   .validator(z.object({ query: z.string().trim().min(1).max(200) }))
   .handler(async ({ data }) => {
     return Sentry.startSpan({ name: "lookupParty" }, async () => {
+      // The search hands out a way in, so it is only for a device past the password.
+      const session = await useGuestSession();
+      if (session.data.unlocked !== true) return { kind: "locked" as const };
+
       const result = await fetchAuthMutation(api.rsvp.lookupByName, {
         query: data.query,
         clientKey: getClientKey(),
@@ -144,7 +151,6 @@ export const lookupParty = createServerFn({ method: "POST" })
       });
       if (result.kind !== "matches") return result;
 
-      const session = await useGuestSession();
       const search = crypto.randomUUID();
       await session.update({ matches: { search, tokens: result.matches.map((match) => match.token) } });
       return {

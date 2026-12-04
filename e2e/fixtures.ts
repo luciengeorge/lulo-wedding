@@ -92,8 +92,14 @@ async function setDeploymentEnv(name: string, value: string | null): Promise<voi
   if (!response.ok) throw new Error(`Setting ${name} failed: ${response.status} ${await response.text()}`);
 }
 
+/** GUEST_PASSWORD on the throwaway backend; see scripts/e2e/backend.mjs. */
+export const GUEST_PASSWORD = "e2e-guest-password";
+/** A device past the password, parked between the setup project and the guest specs. */
+export const GUEST_STATE = ".e2e/guest-state.json";
+/** A device that has never been here: the password is the first thing it meets. */
+export const STRANGER = { storageState: { cookies: [], origins: [] } };
 export const ADMIN_EMAIL = "admin@e2e.test";
-/** The signed-in admin's cookies, parked between the setup project and the specs. */
+/** The signed-in admin's cookies, parked the same way. */
 export const ADMIN_STATE = ".e2e/admin-state.json";
 /** The local deployment's HTTP actions, where Resend's webhook is routed. */
 export const CONVEX_SITE_URL = "http://127.0.0.1:3211";
@@ -211,6 +217,7 @@ export const backend = {
   partyFields: (token: string) =>
     convexRun<{ contactPhone?: string; contactEmail?: string }>("e2e:partyFieldsFor", { token }),
   exhaustNameLookup: () => convexRun<null>("e2e:exhaustNameLookup"),
+  exhaustGuestGate: () => convexRun<null>("e2e:exhaustGuestGate"),
   exhaustSubmit: (token: string) => convexRun<null>("e2e:exhaustSubmit", { token }),
   emailCount: (to: string) => convexRun<number>("e2e:emailCount", { to }),
   markReplied: (token: string) => convexRun<null>("e2e:markReplied", { token }),
@@ -307,16 +314,19 @@ export async function visit(page: Page, path: string): Promise<void> {
 }
 
 /**
- * Types a name into the name search on /enter and submits. The form can hydrate
- * a beat after <main>; a value typed before then sits in the DOM while React's
- * state stays empty and the button stays disabled. So: type until the button
- * agrees, then press.
+ * Types a name into the form on /enter and submits. A device that has never been
+ * here is asked for the shared password in the same form, so it passes
+ * `password` too. The form can hydrate a beat after <main>; a value typed before
+ * then sits in the DOM while React's state stays empty and the button stays
+ * disabled. So: type until the button agrees, then press.
  */
-export async function searchName(page: Page, name: string) {
-  const field = page.getByLabel("Please enter your first and last name");
+export async function searchName(page: Page, name: string, password?: string) {
+  // Matches the field either way: named in full after the password, in short beside it.
+  const field = page.getByLabel("first and last name");
   const find = page.getByRole("button", { name: "FIND MY INVITATION" });
   await expect(async () => {
     await field.fill(name);
+    if (password !== undefined) await page.getByLabel("Password from your invitation").fill(password);
     await expect(find).toBeEnabled({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
   await find.click();

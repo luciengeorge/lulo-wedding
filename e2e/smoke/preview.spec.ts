@@ -12,18 +12,22 @@ const GUEST_EMAIL = "smoke-guest@example.com";
 
 test("a guest finds their name, replies, and the couple see it", async ({ browser, page, request, baseURL }) => {
   const secret = required("SMOKE_SECRET");
+  const password = required("PREVIEW_GUEST_PASSWORD");
   const adminEmail = required("SMOKE_ADMIN_EMAIL");
 
   await passProtection(page.context(), baseURL!);
   const smoke = smokeClient(request, await convexSiteUrl(page), secret);
   const party = await smoke.reset();
 
-  // The name search: the smoke party is "Smoke & Test", surname "Preview".
+  // A new device: its name and the shared password, in one form. The smoke party
+  // is "Smoke & Test", surname "Preview".
   await expect(page).toHaveURL(/\/enter/);
-  const nameField = page.getByLabel("Please enter your first and last name");
+  const nameField = page.getByLabel("First and last name");
+  const passwordField = page.getByLabel("Password from your invitation");
   const find = page.getByRole("button", { name: "FIND MY INVITATION" });
   await expect(async () => {
     await nameField.fill(`Smoke ${party.surname}`);
+    await passwordField.fill(password);
     await expect(find).toBeEnabled({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
   await find.click();
@@ -31,7 +35,7 @@ test("a guest finds their name, replies, and the couple see it", async ({ browse
   await expect(page).toHaveURL(new URL("/", baseURL).toString());
   await expect(page.getByText(`Welcome, ${party.displayName}`)).toBeVisible();
 
-  // A party's own link, cold: no name asked.
+  // A party's own link, cold: no password and no name asked.
   const cold = await browser.newContext();
   await passProtection(cold, baseURL!);
   const coldPage = await cold.newPage();
