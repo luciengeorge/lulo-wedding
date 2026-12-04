@@ -568,7 +568,7 @@ function Progress({
   }
 
   const whatsApp = campaign.channel === "whatsapp";
-  const settled = campaign.sent + campaign.failed + campaign.stopped + campaign.skipped.length;
+  const settled = campaign.sent + campaign.uncertain + campaign.failed + campaign.stopped + campaign.skipped.length;
 
   return (
     <section aria-label="Progress" className="flex flex-col gap-3">
