@@ -26,6 +26,8 @@ const TRIES = 3;
 /** Meta's pair limit: about one message every 6 s to the same number, which two parties may share. */
 const PAIR_LIMIT = 131056;
 const PAIR_WAIT_MS = 7_000;
+const retryDelay = (errorCode: number | undefined, attempt: number) =>
+  errorCode === PAIR_LIMIT ? PAIR_WAIT_MS : 1000 * 2 ** (attempt - 1);
 
 const logger = createLogger("whatsapp.send");
 
@@ -34,7 +36,7 @@ const params = v.object({ displayName: v.string(), events: v.string(), replyBy: 
 type Setup = { token: string; phoneNumberId: string; template: string; language: string };
 type Outcome =
   | { kind: "sent"; waMessageId: string }
-  | { kind: "failed"; errorCode?: number; reason: string }
+  | { kind: "failed"; errorCode?: number; reason: string; limited?: true }
   | { kind: "uncertain" };
 type GraphReply = {
   messages?: { id?: string }[];
@@ -74,10 +76,10 @@ async function graph(config: Setup, path: string, init: RequestInit = {}) {
 }
 
 /**
- * Sends the invitation template. Rate limits are tried again, three tries in
- * all; the pair limit is left to `sendInvite`. Any other refusal is final. No
+ * One POST of the invitation template. A refusal for a rate limit says
+ * `limited`, so the caller may try again; any other refusal is final. No
  * answer, or an answer without Meta's message id, is uncertain: Meta may have
- * it, so it is never tried again here.
+ * it, so it is never tried again.
  */
 async function sendTemplate(
   config: Setup,
@@ -107,31 +109,26 @@ async function sendTemplate(
     },
   });
 
-  for (let attempt = 1; ; attempt++) {
-    let reply: Awaited<ReturnType<typeof graph>>;
-    try {
-      reply = await graph(config, `${config.phoneNumberId}/messages`, { method: "POST", body });
-    } catch {
-      return { kind: "uncertain" };
-    }
-    const { status, body: answer } = reply;
-    if (status >= 200 && status < 300) {
-      const waMessageId = answer?.messages?.[0]?.id;
-      return waMessageId ? { kind: "sent", waMessageId } : { kind: "uncertain" };
-    }
-    const code = answer?.error?.code;
-    const limited = status === 429 || (code !== undefined && RETRY_CODES.has(code));
-    if (limited && code !== PAIR_LIMIT && attempt < TRIES) {
-      await wait(1000 * 2 ** (attempt - 1));
-      continue;
-    }
-    if (code === undefined && status >= 500) return { kind: "uncertain" };
-    return {
-      kind: "failed",
-      ...(code === undefined ? {} : { errorCode: code }),
-      reason: whatsAppError(code, answer?.error?.message),
-    };
+  let reply: Awaited<ReturnType<typeof graph>>;
+  try {
+    reply = await graph(config, `${config.phoneNumberId}/messages`, { method: "POST", body });
+  } catch {
+    return { kind: "uncertain" };
   }
+  const { status, body: answer } = reply;
+  if (status >= 200 && status < 300) {
+    const waMessageId = answer?.messages?.[0]?.id;
+    return waMessageId ? { kind: "sent", waMessageId } : { kind: "uncertain" };
+  }
+  const code = answer?.error?.code;
+  const limited = status === 429 || (code !== undefined && (RETRY_CODES.has(code) || code === PAIR_LIMIT));
+  if (!limited && code === undefined && status >= 500) return { kind: "uncertain" };
+  return {
+    kind: "failed",
+    ...(code === undefined ? {} : { errorCode: code }),
+    reason: whatsAppError(code, answer?.error?.message),
+    ...(limited ? { limited: true as const } : {}),
+  };
 }
 
 const TIER_LIMITS: Record<string, number> = {
@@ -226,8 +223,8 @@ export const preview = query({
 
 /**
  * One message of a run, handed over by `campaigns.dispatch`. Looks at the row
- * once more first: Stop may have landed since. A pair limit is tried again
- * PAIR_WAIT_MS later, three tries in all.
+ * once more first: Stop may have landed since. A rate limit is tried again as
+ * a new job, so that look comes before every try; three tries in all.
  */
 export const sendInvite = internalAction({
   args: { sendId: v.id("sends"), to: v.string(), params, tries: v.optional(v.number()) },
@@ -249,8 +246,8 @@ export const sendInvite = internalAction({
     }
 
     const outcome = await sendTemplate(config, { to, params: values, image, callbackData: sendId });
-    if (outcome.kind === "failed" && outcome.errorCode === PAIR_LIMIT && tries < TRIES) {
-      await ctx.scheduler.runAfter(PAIR_WAIT_MS, internal.whatsapp.send.sendInvite, {
+    if (outcome.kind === "failed" && outcome.limited && tries < TRIES) {
+      await ctx.scheduler.runAfter(retryDelay(outcome.errorCode, tries), internal.whatsapp.send.sendInvite, {
         sendId,
         to,
         params: values,
@@ -291,7 +288,16 @@ export const sendTestWhatsApp = action({
     const config = setup();
     if (!config) return { ok: false as const, reason: "WhatsApp is not set up on this deployment." };
 
-    const outcome = await sendTemplate(config, { to: number, params: values, image: testImage() });
+    const image = testImage();
+    let outcome = await sendTemplate(config, { to: number, params: values, image });
+    for (
+      let attempt = 1;
+      outcome.kind === "failed" && outcome.limited && outcome.errorCode !== PAIR_LIMIT && attempt < TRIES;
+      attempt++
+    ) {
+      await wait(retryDelay(outcome.errorCode, attempt));
+      outcome = await sendTemplate(config, { to: number, params: values, image });
+    }
     if (outcome.kind === "sent") return { ok: true as const };
     if (outcome.kind === "failed") return { ok: false as const, reason: outcome.reason };
     return {
