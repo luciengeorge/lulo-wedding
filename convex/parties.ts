@@ -256,16 +256,16 @@ export const importParties = mutation({
           // months later when a name is wrong on a place card.
           // One exception: a phone the admin never set is filled from the sheet,
           // since there is no admin edit for it to overrule.
-          const fillPhone = !existing.contactPhone?.trim() && fields.contactPhone !== undefined;
+          const { contactPhone: sheetPhone, ...otherDiffs } = patch;
+          const fillPhone = !existing.contactPhone && sheetPhone !== undefined;
           if (fillPhone) {
-            if (!dryRun) await ctx.db.patch(existing._id, { contactPhone: fields.contactPhone });
+            if (!dryRun) await ctx.db.patch(existing._id, { contactPhone: sheetPhone });
             phonesFilled++;
           }
-          const stillDiffers = Object.keys(patch).some((key) => key !== "contactPhone" || !fillPhone);
-          if (stillDiffers) {
+          if (!fillPhone || Object.keys(otherDiffs).length > 0) {
             skippedAdminEdited.push({ importKey: existing.importKey, displayName: existing.displayName });
           }
-          seated = fillPhone ? { ...existing, contactPhone: fields.contactPhone } : existing;
+          seated = fillPhone ? { ...existing, contactPhone: sheetPhone } : existing;
         } else {
           if (!dryRun) await ctx.db.patch(existing._id, patch);
           updated++;

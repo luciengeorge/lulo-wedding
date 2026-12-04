@@ -217,6 +217,16 @@ describe("importParties: filling phones", () => {
     expect((await storedParty(t))?.contactPhone).toBe("+33 1 99 00 12 34");
   });
 
+  it("counts no fill when the sheet has no phone either", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.parties.importParties, { rows: [PARTY] });
+    await editInAdmin(t);
+
+    const report = await t.mutation(api.parties.importParties, { rows: [{ ...PARTY, note: "From the sheet" }] });
+    expect(report.phonesFilled).toBe(0);
+    expect(report.warnings.join()).toMatch(/edited in \/admin.*Nayla & Paul/);
+  });
+
   it("reports the fill on a dry run without writing it", async () => {
     const t = convexTest(schema, modules);
     await t.mutation(api.parties.importParties, { rows: [PARTY] });

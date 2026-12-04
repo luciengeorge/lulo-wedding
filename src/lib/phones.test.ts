@@ -26,6 +26,16 @@ describe("parsePhones", () => {
     expect(e164s("‪+44 20 7946 0123‬")).toEqual([GB]);
     expect(e164s("‎+33 1 99 00 12 34‏")).toEqual([FR]);
     expect(e164s("⁦+1 202 555 0123⁩, ⁧+61 491 570 156⁨")).toEqual([US, AU]);
+    expect(e164s("‫+44 20 7946 0123‬, ‭+33 1 99 00 12 34‮")).toEqual([GB, FR]);
+  });
+
+  it("keeps unreadable text without its direction marks", () => {
+    expect(parsePhones("‪020 7946 0123‬").unreadable).toEqual(["020 7946 0123"]);
+  });
+
+  it("refuses text around a number rather than dropping it", () => {
+    expect(parsePhones("+44 20 7946 0123 (mum)").unreadable).toEqual(["+44 20 7946 0123 (mum)"]);
+    expect(parsePhones("+44 20 7946 0123 +33 1 99 00 12 34").numbers).toEqual([]);
   });
 
   it("ignores spaces, dashes and a missing space after a comma", () => {

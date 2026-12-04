@@ -118,7 +118,7 @@ test.describe("the guest sheet", () => {
     });
     await expect(dialog.getByText("Guests named")).toBeVisible();
     await dialog.getByRole("button", { name: "Apply import" }).click();
-    await expect(page.getByText(/3 guests named/)).toBeVisible();
+    await expect(page.getByText(/3 guests named, 0 phones filled/)).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
 
     const download = page.waitForEvent("download");

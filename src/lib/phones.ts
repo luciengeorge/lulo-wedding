@@ -4,9 +4,9 @@ export type ParsedPhone = { e164: string; country: CountryCode | undefined };
 export type ParsedPhones = { numbers: ParsedPhone[]; unreadable: string[] };
 
 // Direction marks a spreadsheet copy of a contact card leaves around numbers.
-const INVISIBLE_MARKS = /[‎‏‪-‮⁦-⁩]/g;
-const QUOTES = /["'“”‘’]/g;
-const SPACES_AND_DASHES = /[\s‐-―−-]/g;
+const INVISIBLE_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const QUOTES = /["'\u201C\u201D\u2018\u2019]/g;
+const SPACES_AND_DASHES = /[\s\u2010-\u2015\u2212-]/g;
 
 // Only numbers written with their country code are accepted: guessing one for a
 // bare local number would message a stranger.
@@ -19,7 +19,7 @@ export function parsePhones(raw: string | undefined): ParsedPhones {
     const cleaned = visible.replace(QUOTES, "").replace(SPACES_AND_DASHES, "").replace(/^\./, "");
     if (!cleaned) continue;
 
-    const phone = cleaned.startsWith("+") ? parsePhoneNumberFromString(cleaned) : undefined;
+    const phone = cleaned.startsWith("+") ? parsePhoneNumberFromString(cleaned, { extract: false }) : undefined;
     if (!phone?.isValid()) {
       result.unreadable.push(visible.trim());
     } else if (!result.numbers.some((n) => n.e164 === phone.number)) {
@@ -30,13 +30,5 @@ export function parsePhones(raw: string | undefined): ParsedPhones {
 }
 
 export function partyPhones(party: { contactPhone?: string }, guests: readonly { phone?: string }[]): ParsedPhones {
-  const result: ParsedPhones = { numbers: [], unreadable: [] };
-  for (const raw of [party.contactPhone, ...guests.map((guest) => guest.phone)]) {
-    const { numbers, unreadable } = parsePhones(raw);
-    for (const number of numbers) {
-      if (!result.numbers.some((n) => n.e164 === number.e164)) result.numbers.push(number);
-    }
-    result.unreadable.push(...unreadable);
-  }
-  return result;
+  return parsePhones([party.contactPhone, ...guests.map((guest) => guest.phone)].join("\n"));
 }
