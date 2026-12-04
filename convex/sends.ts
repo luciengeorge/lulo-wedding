@@ -118,15 +118,17 @@ const stoppedInFlight = (send: Doc<"sends">) =>
  * a status that carries no time of its own.
  *
  * Any status means Meta has the message, so it settles an uncertain row. A
- * repeat or a status behind the row's gives an empty patch, and a failure never
- * moves a delivered or read row back: a second try's refusal can land after the
- * first try's delivery.
+ * repeat or a status behind the row's gives an empty patch. Delivered and read
+ * beat failed in either order, since Send again puts two tries on one row: a
+ * failure never moves a delivered or read row back, and a delivery clears an
+ * earlier failure.
  */
 export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus, now: number): Partial<Doc<"sends">> {
   const seconds = Number(event.timestamp);
   const at = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : now;
   const inFlight = stoppedInFlight(send);
-  const current: SendStatus = inFlight ? "queued" : send.status;
+  const recovered = send.status === "failed" && (event.status === "delivered" || event.status === "read");
+  const current: SendStatus = inFlight || recovered ? "queued" : send.status;
 
   let change: Partial<Doc<"sends">>;
   switch (event.status) {
@@ -159,6 +161,7 @@ export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus, n
     waMessageId: send.waMessageId ?? event.id,
     uncertain: undefined,
     ...(inFlight ? { cancelKind: undefined, error: change.error } : {}),
+    ...(recovered ? { failedAt: undefined, error: undefined, errorCode: undefined } : {}),
   };
   return Object.fromEntries(
     Object.entries(patch).filter(([key, value]) => send[key as keyof Doc<"sends">] !== value),
@@ -205,7 +208,7 @@ export const markFailed = internalMutation({
   returns: v.null(),
   handler: async (ctx, { sendId, error, errorCode }) => {
     const send = await ctx.db.get(sendId);
-    if (!send) return null;
+    if (!send || send.status === "delivered" || send.status === "read") return null;
     await ctx.db.patch(sendId, { status: "failed", failedAt: Date.now(), error, errorCode });
     if (send.channel === "whatsapp" && send.campaignId) await checkSpamBrake(ctx, send.campaignId);
     return null;

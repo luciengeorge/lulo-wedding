@@ -292,7 +292,9 @@ describe("receiving statuses", () => {
 describe("uncertain rows", () => {
   const lostRow = async (t: T) => {
     const campaignId = await insertCampaign(t);
-    return await insertSend(t, { status: "queued", sentAt: NOW - 11 * MINUTE, campaignId });
+    const partyId = await insertParty(t);
+    await t.run((ctx) => ctx.db.patch(partyId, { contactPhone: "+44 20 7946 0123" }));
+    return await insertSend(t, { status: "queued", sentAt: NOW - 11 * MINUTE, campaignId }, partyId);
   };
 
   it("is marked by the sweep after ten minutes, and settled by a late status", async () => {
@@ -357,6 +359,18 @@ describe("uncertain rows", () => {
 
     expect(await read(t, sendId)).toMatchObject({ status: "delivered", waMessageId: "wamid.first" });
     expect(await t.run((ctx) => ctx.db.query("sends").collect())).toHaveLength(1);
+  });
+
+  it("refuses a number that is no longer on the party", async () => {
+    const t = setup();
+    const sendId = await lostRow(t);
+    await t.mutation(internal.sends.reconcileQueued, {});
+    const row = await read(t, sendId);
+    await t.run((ctx) => ctx.db.patch(row!.partyId, { contactPhone: "+44 20 7946 0456" }));
+
+    await expect(t.mutation(api.admin.resendWhatsApp, { sendId })).rejects.toThrow(/no longer on this party/);
+
+    expect(await read(t, sendId)).toMatchObject({ status: "sent", uncertain: true });
   });
 
   it("is the only kind of row that can be sent again", async () => {

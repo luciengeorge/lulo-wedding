@@ -340,6 +340,18 @@ describe("applyWhatsAppStatus", () => {
     expect(applyWhatsAppStatus(wa({ status: "read", deliveredAt: NOW, readAt: NOW }), event, NOW)).toEqual({});
   });
 
+  it("lets a delivery or a read clear an earlier failure, which a second try can leave behind", () => {
+    const failed = wa({ status: "failed", failedAt: NOW, error: "Meta held it back", errorCode: 131049 });
+    for (const status of ["delivered", "read"] as const) {
+      const patch = applyWhatsAppStatus(failed, { id: "wamid.1", status, timestamp: at(30) }, NOW);
+      expect(patch).toMatchObject({ status });
+      const row = apply(failed, patch);
+      expect(row.failedAt).toBeUndefined();
+      expect(row.error).toBeUndefined();
+      expect(row.errorCode).toBeUndefined();
+    }
+  });
+
   it("settles an uncertain row with any status, and clears the doubt", () => {
     const uncertain = wa({ uncertain: true });
     expect(applyWhatsAppStatus(uncertain, { id: "wamid.1", status: "delivered", timestamp: at() }, NOW)).toEqual({
@@ -490,6 +502,17 @@ describe("WhatsApp rows", () => {
       error: "Not on WhatsApp",
       errorCode: 131026,
     });
+  });
+
+  it("leaves a delivered or read row alone when a failure is recorded late", async () => {
+    const t = convexTest(schema, modules);
+    const delivered = await insert(t, { sentAt: NOW, status: "delivered", waMessageId: "wamid.4" });
+
+    await t.mutation(internal.sends.markFailed, { sendId: delivered, error: "Try 2 refused", errorCode: 131049 });
+
+    const row = await read(t, delivered);
+    expect(row).toMatchObject({ status: "delivered" });
+    expect(row?.error).toBeUndefined();
   });
 
   it("marks a row uncertain when its action never settled it within ten minutes", async () => {
