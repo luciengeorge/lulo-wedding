@@ -254,8 +254,8 @@ export const importParties = mutation({
           // the sheet is the stale copy. Skipping loudly rather than silently, so a
           // real divergence between the two is visible instead of being discovered
           // months later when a name is wrong on a place card.
-          // One exception: a phone the admin never set is filled from the sheet,
-          // since there is no admin edit for it to overrule.
+          // One exception: a party with no phone, including one cleared in /admin,
+          // gets the sheet's number. To drop a number for good, remove it from the sheet too.
           const { contactPhone: sheetPhone, ...otherDiffs } = patch;
           const fillPhone = !existing.contactPhone && sheetPhone !== undefined;
           if (fillPhone) {

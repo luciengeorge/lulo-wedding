@@ -107,7 +107,7 @@ Development runs first against Meta's free test number, which can message up to 
 ### Phone numbers
 
 - **Source.** Numbers come from `parties.contactPhone` plus each guest's `guests.phone`, deduplicated within the party. *(My call: including guest phones honours "each guest with a number".)*
-- **Import.** A re-import fills `contactPhone` on a party edited in /admin when that party has no phone yet. Every other field keeps the "admin edits win" rule. The import summary says how many were filled. *(My call.)*
+- **Import.** A re-import fills `contactPhone` on a party edited in /admin when that party has no phone yet, including one cleared in /admin (to drop a number for good, remove it from the sheet too). Every other field keeps the "admin edits win" rule. The import summary says how many were filled. *(My call.)*
 - **Parsing**, in one pure, unit-tested function in `src/lib/`: split on commas, semicolons, slashes and new lines; strip invisible marks (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), quotes, a leading `'` or `.`, spaces and dashes; drop empty slots; require a leading `+` and parse with `libphonenumber-js` (new dependency, "max" metadata so +1 splits into US and Canada). No guessing of a missing country code. *(My call: a wrong guess sends someone's invitation to a stranger.)*
 - **Unreadable numbers** are not sent and are listed in the composer with the raw text, so the couple fix them in the sheet or /admin.
 - **The same number in two parties** gets both messages, each with its own party's name and link. *(My call: they are different invitations.)*
