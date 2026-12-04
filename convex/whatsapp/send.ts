@@ -5,7 +5,9 @@ import type { WhatsAppInviteParams } from "../campaigns";
 import { createLogger } from "../../src/lib/logger";
 import { parsePhones } from "../../src/lib/phones";
 import { internal } from "../_generated/api";
-import { action, internalAction, internalMutation, internalQuery } from "../_generated/server";
+import type { Id } from "../_generated/dataModel";
+
+import { action, internalAction, internalMutation, internalQuery, query, type QueryCtx } from "../_generated/server";
 import { startArgs, startResult } from "../admin";
 import { guestsOf, siteUrl, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
 import { requireAdmin } from "../lib/adminAuth";
@@ -192,14 +194,36 @@ export const checkAdmin = internalQuery({
   },
 });
 
+const testImage = () => process.env.WHATSAPP_INVITE_IMAGE_URL ?? `${siteUrl()}/og-cover.jpg`;
+
+async function testParamsFor(ctx: QueryCtx, partyId: Id<"parties">) {
+  await requireAdmin(ctx);
+  const party = await ctx.db.get(partyId);
+  if (!party) throw new ConvexError("That party no longer exists");
+  return whatsAppInviteParams(party, await guestsOf(ctx, partyId), { test: true });
+}
+
 export const testParams = internalQuery({
   args: { partyId: v.id("parties") },
   returns: params,
+  handler: (ctx, { partyId }) => testParamsFor(ctx, partyId),
+});
+
+/**
+ * What the composer's bubble shows for one party: the template's words and
+ * the picture a test send uses. Not the button's link, which holds the token.
+ */
+export const preview = query({
+  args: { partyId: v.id("parties") },
+  returns: v.object({
+    displayName: v.string(),
+    events: v.string(),
+    replyBy: v.string(),
+    imageUrl: v.string(),
+  }),
   handler: async (ctx, { partyId }) => {
-    await requireAdmin(ctx);
-    const party = await ctx.db.get(partyId);
-    if (!party) throw new ConvexError("That party no longer exists");
-    return whatsAppInviteParams(party, await guestsOf(ctx, partyId), { test: true });
+    const { displayName, events, replyBy } = await testParamsFor(ctx, partyId);
+    return { displayName, events, replyBy, imageUrl: testImage() };
   },
 });
 
@@ -270,8 +294,7 @@ export const sendTestWhatsApp = action({
     const config = setup();
     if (!config) return { ok: false as const, reason: "WhatsApp is not set up on this deployment." };
 
-    const image = process.env.WHATSAPP_INVITE_IMAGE_URL ?? `${siteUrl()}/og-cover.jpg`;
-    const outcome = await sendTemplate(config, { to: number, params: values, image });
+    const outcome = await sendTemplate(config, { to: number, params: values, image: testImage() });
     if (outcome.kind === "sent") return { ok: true as const };
     if (outcome.kind === "failed") return { ok: false as const, reason: outcome.reason };
     return {

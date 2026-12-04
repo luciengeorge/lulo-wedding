@@ -136,7 +136,7 @@ test.describe("emailing invitations", () => {
     expect((await backend.activity("e2e-chadi")).sends).toHaveLength(0);
 
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("region", { name: "Recent sends" })).toContainText("Invitation to 2 parties");
+    await expect(page.getByRole("region", { name: "Recent sends" })).toContainText("Invitation by email to 2 parties");
 
     await openAdmin(page, "/admin?view=board");
     await expect(

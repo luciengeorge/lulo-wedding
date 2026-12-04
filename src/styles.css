@@ -111,6 +111,10 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --color-whatsapp-chat: var(--whatsapp-chat);
+  --color-whatsapp-bubble: var(--whatsapp-bubble);
+  --color-whatsapp-read: var(--whatsapp-read);
+  --color-whatsapp-link: var(--whatsapp-link);
 }
 
 :root {
@@ -165,6 +169,11 @@
   --viz-seq-3: #1c5cab;
   --viz-bad: #e34948;
   --viz-warn: #b45309;
+  /* WhatsApp's own chat colours, for the invitation preview and read ticks. */
+  --whatsapp-chat: #efeae2;
+  --whatsapp-bubble: #ffffff;
+  --whatsapp-read: #53bdeb;
+  --whatsapp-link: #027eb5;
 }
 
 .dark {
@@ -213,6 +222,10 @@
   --viz-seq-3: #6da7ec;
   --viz-bad: #e66767;
   --viz-warn: #d97706;
+  --whatsapp-chat: #0b141a;
+  --whatsapp-bubble: #1f2c34;
+  --whatsapp-read: #53bdeb;
+  --whatsapp-link: #53bdeb;
 }
 
 /* TanStack Charts reads its palette and tooltip chrome from these. */

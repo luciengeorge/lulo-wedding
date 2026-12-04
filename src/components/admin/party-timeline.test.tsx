@@ -32,6 +32,8 @@ const email: SendItem = {
   complainedAt: undefined,
   failedAt: undefined,
   error: undefined,
+  readAt: undefined,
+  uncertain: undefined,
 };
 
 describe("PartyTimeline", () => {

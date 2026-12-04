@@ -843,6 +843,7 @@ const sendFields = {
   to: v.optional(v.string()),
   status: sendStatus,
   deliveredAt: v.optional(v.number()),
+  readAt: v.optional(v.number()),
   firstOpenedAt: v.optional(v.number()),
   lastOpenedAt: v.optional(v.number()),
   openCount: v.number(),
@@ -854,6 +855,8 @@ const sendFields = {
   complainedAt: v.optional(v.number()),
   failedAt: v.optional(v.number()),
   error: v.optional(v.string()),
+  /** A WhatsApp message Meta may or may not have taken. */
+  uncertain: v.optional(v.boolean()),
 };
 
 /**
@@ -903,6 +906,7 @@ export const partyActivity = query({
         to: send.to,
         status: send.status,
         deliveredAt: send.deliveredAt,
+        readAt: send.readAt,
         firstOpenedAt: send.firstOpenedAt,
         lastOpenedAt: send.lastOpenedAt,
         openCount: send.openCount,
@@ -914,6 +918,7 @@ export const partyActivity = query({
         complainedAt: send.complainedAt,
         failedAt: send.failedAt,
         error: send.error,
+        uncertain: send.uncertain,
       })),
       ...visits.map((visit) => ({ type: "visit" as const, at: visit.at, source: visit.source, sendId: visit.sendId })),
     ].sort((a, b) => b.at - a.at);
@@ -1430,6 +1435,9 @@ const campaignSummary = v.object({
   status: v.union(v.literal("sending"), v.literal("done"), v.literal("cancelled")),
   /** Handed to Resend or Meta (or captured), whatever happened after. */
   sent: v.number(),
+  /** WhatsApp only, both counted in `sent` too: Meta says it reached the phone, or was read. */
+  delivered: v.optional(v.number()),
+  read: v.optional(v.number()),
   failed: v.number(),
   /** Cancelled because the couple pressed Stop. */
   stopped: v.number(),
@@ -1457,6 +1465,7 @@ export const campaigns = query({
           .withIndex("by_campaign", (q) => q.eq("campaignId", campaign._id))
           .collect();
         const counts = { sent: 0, failed: 0, stopped: 0, remaining: 0 };
+        const seen = { delivered: 0, read: 0 };
         const skipped: { displayName: string; surname: string; reason?: SkipReason }[] = [];
         for (const row of rows) {
           if (row.status === "cancelled" && row.cancelKind === "skipped") {
@@ -1469,7 +1478,11 @@ export const campaigns = query({
           } else if (row.status === "cancelled") counts.stopped++;
           else if (row.status === "failed" || row.status === "bounced" || row.status === "complained") counts.failed++;
           else if (row.status === "queued" && row.emailId === undefined) counts.remaining++;
-          else counts.sent++;
+          else {
+            counts.sent++;
+            if (row.status === "read") seen.read++;
+            if (row.status === "read" || row.status === "delivered") seen.delivered++;
+          }
         }
         return {
           campaignId: campaign._id,
@@ -1486,6 +1499,7 @@ export const campaigns = query({
                 ? ("sending" as const)
                 : ("done" as const),
           ...counts,
+          ...(campaign.channel === "whatsapp" ? seen : {}),
           skipped,
         };
       }),
