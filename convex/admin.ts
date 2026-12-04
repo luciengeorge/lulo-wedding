@@ -1135,8 +1135,8 @@ async function sortRecipients(
       missing++;
       continue;
     }
-    const guests = await guestsOf(ctx, partyId);
-    const reason = skipReasonFor(kind, party, guests, await sendsOf(ctx, partyId), {
+    const [guests, sends] = await Promise.all([guestsOf(ctx, partyId), sendsOf(ctx, partyId)]);
+    const reason = skipReasonFor(kind, party, guests, sends, {
       channel,
       includeAlreadySent,
       suppression,

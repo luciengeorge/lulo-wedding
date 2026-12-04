@@ -49,7 +49,6 @@ export async function receiveWebhook(ctx: MutationCtx, body: string): Promise<vo
       const value = change.value ?? {};
       switch (change.field) {
         case "messages":
-          // Guests' own messages (`value.messages`) are not read yet.
           for (const status of value.statuses ?? []) await receiveStatus(ctx, status);
           break;
         case "phone_number_quality_update":

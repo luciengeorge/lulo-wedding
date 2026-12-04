@@ -50,7 +50,7 @@ function setup(): Setup | null {
   return token && phoneNumberId && template && language ? { token, phoneNumberId, template, language } : null;
 }
 
-/** One Graph call, body included, given up after 15 s. Throws on a timeout or dropped connection. */
+/** Throws on a timeout or dropped connection. */
 async function graph(config: Setup, path: string, init: RequestInit = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);

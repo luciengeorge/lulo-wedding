@@ -278,7 +278,6 @@ export function whatsAppInviteParams(
   };
 }
 
-/** Two seconds between WhatsApp messages of a run. */
 export const WHATSAPP_SPACING_MS = 2000;
 /** Room kept under Meta's limit for test sends and anything sent by hand. */
 const WHATSAPP_SPARE = 10;
@@ -572,8 +571,8 @@ export const dispatch = internalMutation({
     // and a party may have replied or an address bounced in the meantime. This
     // row is left out, or it would count as the invitation already sent.
     const kind = send.kind === "reminder" ? "reminder" : "invite";
-    const guests = await guestsOf(ctx, party._id);
-    const sends = (await sendsOf(ctx, party._id)).filter((row) => row._id !== sendId);
+    const [guests, partySends] = await Promise.all([guestsOf(ctx, party._id), sendsOf(ctx, party._id)]);
+    const sends = partySends.filter((row) => row._id !== sendId);
     const includeAlreadySent = campaign?.includeAlreadySent === true;
     if (send.channel === "whatsapp") {
       await dispatchWhatsApp(ctx, send, party, guests, sends, { includeAlreadySent, limit });

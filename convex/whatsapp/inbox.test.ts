@@ -187,7 +187,7 @@ describe("receiving statuses", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "delivered", deliveredAt: NOW + 5000 });
 
     await receive(t, statusBody(event("read", 20)));
-    await receive(t, statusBody(event("delivered", 5)));
+    await receive(t, statusBody(event("delivered", 30)));
     expect(await read(t, sendId)).toMatchObject({ status: "read", readAt: NOW + 20_000, deliveredAt: NOW + 5000 });
   });
 
@@ -206,6 +206,29 @@ describe("receiving statuses", () => {
 
     expect((await read(t, a))?.status).toBe("delivered");
     expect((await read(t, b))?.status).toBe("read");
+
+    const c = await insertSend(t, { waMessageId: "wamid.c" });
+    const messages = (...statuses: Status[]) => ({ field: "messages", value: { statuses } });
+    await receive(
+      t,
+      JSON.stringify({
+        object: "whatsapp_business_account",
+        entry: [
+          { id: "waba-1", changes: [messages({ id: "wamid.a", status: "read", timestamp: seconds(1) })] },
+          {
+            id: "waba-1",
+            changes: [
+              messages({ id: "wamid.b", status: "failed", timestamp: seconds(1), errors: [{ code: 131026 }] }),
+              messages({ id: "wamid.c", status: "delivered", timestamp: seconds(1) }),
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect((await read(t, a))?.status).toBe("read");
+    expect((await read(t, b))?.status).toBe("failed");
+    expect((await read(t, c))?.status).toBe("delivered");
   });
 
   it("records a failure with its code and a plain reason", async () => {
@@ -398,6 +421,21 @@ describe("the brakes", () => {
 
     expect(await campaignOf(t, campaignId)).toMatchObject({ status: "sending" });
     expect(await alerts(t)).toHaveLength(0);
+  });
+
+  it("goes by the order the messages were sent, not the order Meta reports them", async () => {
+    const t = setup();
+    const late = await openRun(t, 4);
+    await receive(t, statusBody({ id: "wamid.3", status: "delivered", timestamp: seconds() }));
+    for (let index = 0; index < 3; index++) await receive(t, statusBody(fail(`wamid.${index}`, 131049)));
+    expect(await campaignOf(t, late.campaignId)).toMatchObject({ status: "sending" });
+
+    const early = await openRun(t, 4);
+    for (const [index, id] of early.ids.entries())
+      await t.run((ctx) => ctx.db.patch(id, { waMessageId: `wamid.e${index}` }));
+    await receive(t, statusBody({ id: "wamid.e0", status: "delivered", timestamp: seconds() }));
+    for (let index = 1; index < 4; index++) await receive(t, statusBody(fail(`wamid.e${index}`, 131049)));
+    expect(await campaignOf(t, early.campaignId)).toMatchObject({ status: "cancelled", stopReason: "spam" });
   });
 
   it("does not brake on other failures", async () => {

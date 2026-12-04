@@ -10,7 +10,7 @@ interface WhatsAppAlertEmailProps {
   actionUrl?: string;
 }
 
-/** A note to the couple about WhatsApp: a run the app stopped, or a guest's message. */
+/** A note to the couple about WhatsApp, such as a run the app stopped. */
 export default function WhatsAppAlertEmail({ title, body, actionLabel, actionUrl }: WhatsAppAlertEmailProps) {
   return (
     <EmailLayout preview={title}>
