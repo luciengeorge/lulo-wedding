@@ -426,8 +426,8 @@ describe("the brakes", () => {
   it("goes by the order the messages were sent, not the order Meta reports them", async () => {
     const t = setup();
     const late = await openRun(t, 4);
-    await receive(t, statusBody({ id: "wamid.3", status: "delivered", timestamp: seconds() }));
-    for (let index = 0; index < 3; index++) await receive(t, statusBody(fail(`wamid.${index}`, 131049)));
+    await receive(t, statusBody({ id: "wamid.1", status: "delivered", timestamp: seconds() }));
+    for (const index of [0, 2, 3]) await receive(t, statusBody(fail(`wamid.${index}`, 131049)));
     expect(await campaignOf(t, late.campaignId)).toMatchObject({ status: "sending" });
 
     const early = await openRun(t, 4);

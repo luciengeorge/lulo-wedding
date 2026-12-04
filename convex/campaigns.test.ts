@@ -1181,6 +1181,22 @@ describe("WhatsApp runs", () => {
       expect(await alertJobs(t)).toHaveLength(0);
     });
 
+    it("finds a streak even when a later message's outcome arrived first", async () => {
+      const t = setup();
+      const ids = await phoneParties(t, 4);
+      const { campaignId } = await startWa(t, ids);
+      const rows = await byTime(t);
+
+      await t.run((ctx) => ctx.db.patch(rows[3]._id, { status: "delivered", scheduledId: undefined }));
+      await failWith(t, rows[0]._id, 131049);
+      await failWith(t, rows[1]._id, 131049);
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "sending" });
+      await failWith(t, rows[2]._id, 131049);
+
+      expect(await t.run((ctx) => ctx.db.get(campaignId))).toMatchObject({ status: "cancelled", stopReason: "spam" });
+      expect(await alertJobs(t)).toHaveLength(1);
+    });
+
     it("does not count a message Meta only accepted as an outcome", async () => {
       const t = setup();
       const ids = await phoneParties(t, 4);
