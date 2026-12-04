@@ -8,6 +8,7 @@ import { components, internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { generateToken } from "./parties";
 import { rateLimiter } from "./rateLimiter";
+import { receiveWebhook } from "./whatsapp/inbox";
 
 /**
  * Fixtures for the browser tests.
@@ -65,6 +66,7 @@ const sendStatus = v.union(
   v.literal("sent"),
   v.literal("delivered"),
   v.literal("delivery_delayed"),
+  v.literal("read"),
   v.literal("bounced"),
   v.literal("complained"),
   v.literal("failed"),
@@ -117,7 +119,7 @@ export const reset = internalMutation({
     for (const send of await ctx.db.query("sends").collect()) {
       if (send.scheduledId) await ctx.scheduler.cancel(send.scheduledId);
     }
-    for (const table of ["sends", "visits", "campaigns"] as const) {
+    for (const table of ["sends", "visits", "campaigns", "capturedWhatsApp"] as const) {
       for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
     }
 
@@ -382,7 +384,13 @@ export const seedCampaign = internalMutation({
 export const seedVisit = internalMutation({
   args: {
     token: v.string(),
-    source: v.union(v.literal("link"), v.literal("email"), v.literal("lookup"), v.literal("remembered")),
+    source: v.union(
+      v.literal("link"),
+      v.literal("email"),
+      v.literal("lookup"),
+      v.literal("remembered"),
+      v.literal("whatsapp"),
+    ),
     at: v.number(),
   },
   returns: v.null(),
@@ -448,7 +456,13 @@ export const activityFor = internalQuery({
   returns: v.object({
     visits: v.array(
       v.object({
-        source: v.union(v.literal("link"), v.literal("email"), v.literal("lookup"), v.literal("remembered")),
+        source: v.union(
+          v.literal("link"),
+          v.literal("email"),
+          v.literal("lookup"),
+          v.literal("remembered"),
+          v.literal("whatsapp"),
+        ),
         sendId: v.optional(v.id("sends")),
       }),
     ),
@@ -516,6 +530,49 @@ export const emailCount = internalQuery({
         .withIndex("by_to", (q) => q.eq("to", to))
         .collect()
     ).length,
+});
+
+/** The parameters of the last WhatsApp invite captured for a number. */
+export const latestWhatsApp = internalQuery({
+  args: { to: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ displayName: v.string(), events: v.string(), replyBy: v.string(), button: v.string() }),
+  ),
+  handler: async (ctx, { to }) => {
+    assertTestDeployment();
+    const rows = await ctx.db
+      .query("capturedWhatsApp")
+      .withIndex("by_to", (q) => q.eq("to", to))
+      .collect();
+    return rows[rows.length - 1]?.params ?? null;
+  },
+});
+
+/** How many WhatsApp invites were captured for a number. */
+export const whatsAppCount = internalQuery({
+  args: { to: v.string() },
+  returns: v.number(),
+  handler: async (ctx, { to }) => {
+    assertTestDeployment();
+    return (
+      await ctx.db
+        .query("capturedWhatsApp")
+        .withIndex("by_to", (q) => q.eq("to", to))
+        .collect()
+    ).length;
+  },
+});
+
+/** Plays a Meta webhook body into the app, past the signature check the route makes. */
+export const feedWhatsAppWebhook = internalMutation({
+  args: { body: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { body }) => {
+    assertTestDeployment();
+    await receiveWebhook(ctx, body);
+    return null;
+  },
 });
 
 /** Spends one party's whole submit allowance, so the next reply is refused. */

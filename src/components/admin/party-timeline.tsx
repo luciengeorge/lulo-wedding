@@ -26,6 +26,7 @@ const KIND_LABEL: Record<SendItem["kind"], string> = {
 const VISIT_SOURCE: Record<VisitItem["source"], string> = {
   link: "from their link",
   email: "from an email",
+  whatsapp: "from a WhatsApp message",
   lookup: "after finding their name",
   remembered: "on a device that remembered them",
 };

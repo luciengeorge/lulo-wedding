@@ -15,6 +15,7 @@ import { dayTicks, formatCount, formatDay, plural } from "./format";
 export const SOURCE_LABEL: Record<VisitSource, string> = {
   link: "Direct link",
   email: "Email button",
+  whatsapp: "WhatsApp button",
   lookup: "Name search",
   remembered: "Came back",
 };

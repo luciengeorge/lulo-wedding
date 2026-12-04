@@ -34,6 +34,10 @@ const REASON_LABEL: Record<SkipReason, string> = {
   notInvited: "Not invited yet",
   bounced: "Email bounced before",
   complained: "Marked our email as spam",
+  noPhone: "No phone number",
+  usNumber: "US number (WhatsApp invitations cannot reach these)",
+  unreadablePhone: "Phone number could not be read",
+  notOnWhatsApp: "Not on WhatsApp",
 };
 
 const CONTROL_CLASS =
