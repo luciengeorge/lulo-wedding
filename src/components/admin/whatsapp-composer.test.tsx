@@ -71,6 +71,12 @@ describe("splitText", () => {
     );
   });
 
+  it("gives the date once a day is a week or more out, so the last day is never mistaken for the first", () => {
+    expect(splitText({ now: 0, later: 90, firstLaterAt: at(6, 9), lastAt: at(13, 9) }, NOW)).toBe(
+      "90 go on Sunday from 09:00, the last on Sunday 13 December.",
+    );
+  });
+
   it("counts days by the calendar, not by 24 hours", () => {
     const lateNow = at(4, 23, 50);
     expect(splitText({ now: 0, later: 1, firstLaterAt: at(5, 0, 10) }, lateNow)).toBe("1 goes tomorrow from 00:10.");
