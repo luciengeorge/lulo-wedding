@@ -34,6 +34,7 @@ function campaign(overrides: Partial<CampaignSummary> = {}): CampaignSummary {
     total: 20,
     status: "done",
     sent: 20,
+    uncertain: 0,
     failed: 0,
     stopped: 0,
     skipped: [],
@@ -59,6 +60,12 @@ describe("a run's progress", () => {
 
   it("says Finished when something failed", () => {
     expect(progressTitle(campaign({ sent: 19, failed: 1 }), "reminder")).toBe("Finished");
+  });
+
+  it("says Finished and names the parties that may not have gone", () => {
+    const run = campaign({ sent: 19, uncertain: 1, channel: "whatsapp" });
+    expect(progressTitle(run, "invite")).toBe("Finished");
+    expect(progressText(run)).toBe("19 sent · 1 may not have gone");
   });
 
   it("counts only Stop as not sent, and only pending ones as left", () => {
