@@ -80,7 +80,7 @@ function sendDetails(send: SendItem): Detail[] {
   return details;
 }
 
-/** A WhatsApp message as its ticks, or why it has none. Uncertain comes first: those rows also say "sent". */
+/** Uncertain comes first: those rows also say "sent". */
 function whatsAppDetails(send: SendItem): Detail[] {
   if (send.uncertain) return [{ text: "May not have gone", problem: true }];
   if (send.status === "queued") {

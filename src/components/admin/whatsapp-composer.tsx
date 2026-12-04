@@ -32,14 +32,12 @@ export function numberCount(count: number) {
   return `${count} ${count === 1 ? "number" : "numbers"}`;
 }
 
-/** "+1 416 555 0123" for "+14165550123"; anything that does not parse comes back as typed. */
 export function displayPhone(number: string) {
   return parsePhoneNumberFromString(number)?.formatInternational() ?? number;
 }
 
 const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-/** "today", "tomorrow" or "on Saturday": when `at` falls, in the browser's time zone. */
 function dayWord(at: number, now: number) {
   const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);
   const days = Math.round((midnight(at) - midnight(now)) / 86_400_000);
@@ -48,12 +46,10 @@ function dayWord(at: number, now: number) {
   return `on ${new Date(at).toLocaleDateString("en-GB", { weekday: "long" })}`;
 }
 
-/** "tomorrow at 21:30", for one message waiting for its slot. */
 export function slotText(at: number, now = Date.now()) {
   return `${dayWord(at, now)} at ${clock(at)}`;
 }
 
-/** The now / later split in plain words: "240 go now. 115 go tomorrow from 21:30." */
 export function splitText(split: { now: number; later: number; firstLaterAt?: number }, now = Date.now()) {
   const go = (count: number) => `${count} ${count === 1 ? "goes" : "go"}`;
   if (split.later === 0 || split.firstLaterAt === undefined) {
@@ -69,7 +65,6 @@ function fillBody({ displayName, events, replyBy }: WhatsAppMessage) {
     .replace("{{reply_by}}", replyBy);
 }
 
-/** One invitation as WhatsApp draws it: the picture, the words and the reply button. */
 export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
   return (
     <div className="flex justify-center rounded-md bg-whatsapp-chat px-3 py-5 sm:px-6 sm:py-8">
@@ -94,14 +89,12 @@ export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
   );
 }
 
-/** The bubble for one party, as the composer shows it. */
 export function WhatsAppPartyPreview({ partyId }: { partyId: PartyId | undefined }) {
   const message = useQuery(api.whatsapp.send.preview, partyId ? { partyId } : "skip");
   if (!message) return <Skeleton className="h-[460px] w-full" />;
   return <WhatsAppPreview message={message} />;
 }
 
-/** Meta's daily limit and the number's quality, read fresh at most once a minute. */
 export function useWhatsAppAccount(enabled: boolean) {
   const read = useAction(api.whatsapp.send.whatsAppAccount);
   return useTanStackQuery({
@@ -151,7 +144,6 @@ function saveTestNumber(number: string) {
   }
 }
 
-/** Sends the picked party's message to a number the couple type. No guest gets it and no send is recorded. */
 export function WhatsAppTest({ partyId }: { partyId: PartyId | undefined }) {
   const sendTest = useAction(api.whatsapp.send.sendTestWhatsApp);
   const [to, setTo] = useState(readTestNumber);
