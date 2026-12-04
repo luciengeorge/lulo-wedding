@@ -91,6 +91,7 @@ export function progressText(campaign: CampaignSummary): string {
       : [campaign.status === "done" ? `${campaign.sent} sent` : `${campaign.sent} of ${campaign.total} sent`];
   if (campaign.skipped.length > 0) parts.push(`${campaign.skipped.length} skipped at send time`);
   if (campaign.failed > 0) parts.push(`${campaign.failed} failed`);
+  if (campaign.uncertain > 0) parts.push(`${campaign.uncertain} may not have gone`);
   return parts.join(" · ");
 }
 
@@ -108,7 +109,7 @@ export function progressTitle(campaign: CampaignSummary, kind: EmailKind): strin
     return `Sending ${KIND_NOUN[kind]}${campaign.channel === "whatsapp" ? " on WhatsApp" : ""}`;
   }
   if (campaign.status === "cancelled") return "Stopped";
-  return campaign.failed > 0 || campaign.skipped.length > 0 ? "Finished" : "All sent";
+  return campaign.failed > 0 || campaign.skipped.length > 0 || campaign.uncertain > 0 ? "Finished" : "All sent";
 }
 
 export function EmailComposerDialog({

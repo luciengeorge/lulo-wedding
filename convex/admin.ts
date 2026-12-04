@@ -1437,6 +1437,8 @@ const campaignSummary = v.object({
   /** WhatsApp only, both counted in `sent` too: Meta says it reached the phone, or was read. */
   delivered: v.optional(v.number()),
   read: v.optional(v.number()),
+  /** WhatsApp rows Meta did not answer for: not in `sent`. */
+  uncertain: v.number(),
   failed: v.number(),
   /** Cancelled because the couple pressed Stop. */
   stopped: v.number(),
@@ -1463,7 +1465,7 @@ export const campaigns = query({
           .query("sends")
           .withIndex("by_campaign", (q) => q.eq("campaignId", campaign._id))
           .collect();
-        const counts = { sent: 0, failed: 0, stopped: 0, remaining: 0 };
+        const counts = { sent: 0, uncertain: 0, failed: 0, stopped: 0, remaining: 0 };
         const seen = { delivered: 0, read: 0 };
         const skipped: { displayName: string; surname: string; reason?: SkipReason }[] = [];
         for (const row of rows) {
@@ -1477,6 +1479,7 @@ export const campaigns = query({
           } else if (row.status === "cancelled") counts.stopped++;
           else if (row.status === "failed" || row.status === "bounced" || row.status === "complained") counts.failed++;
           else if (row.status === "queued" && row.emailId === undefined) counts.remaining++;
+          else if (row.uncertain) counts.uncertain++;
           else {
             counts.sent++;
             if (row.status === "read") seen.read++;
