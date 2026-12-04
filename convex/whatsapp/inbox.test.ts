@@ -1143,26 +1143,20 @@ describe("the conversation list", () => {
 });
 
 describe("reading one conversation", () => {
-  const open = (t: T, args: { key?: string; phone?: string }) => t.query(api.whatsapp.inbox.conversation, args);
+  const open = (t: T, phone: string) => t.query(api.whatsapp.inbox.conversation, { phone });
 
-  it("returns the thread of the key row's phone, oldest first, even when the key row is not the newest", async () => {
+  it("returns that phone's thread only, oldest first by time", async () => {
     const t = setup();
-    const keyRow = await insertMessage(t, { at: NOW, body: "Second" });
+    await insertMessage(t, { at: NOW, body: "Second" });
     await insertMessage(t, { at: NOW - HOUR, body: "First" });
+    await insertReply(t, { at: NOW + HOUR, body: "Third" });
     await insertMessage(t, { phone: "+16475550102", body: "Other" });
-    const party = await namedParty(t, "Rae Haddad");
-    await reached(t, party);
 
-    const result = await open(t, { key: keyRow });
+    const result = await open(t, PHONE);
 
-    expect(result).toMatchObject({
-      key: keyRow,
-      phone: PHONE,
-      parties: [{ _id: party, displayName: "Rae Haddad" }],
-      lastInboundAt: NOW,
-      unseen: 2,
-    });
-    expect(result?.messages.map((row) => row.body)).toEqual(["First", "Second"]);
+    expect(result.map((row) => row.body)).toEqual(["First", "Second", "Third"]);
+    expect(result.every((row) => row.phone === PHONE)).toBe(true);
+    expect(result[2]).toMatchObject({ direction: "out", status: "queued" });
   });
 
   it("keeps the same key when a later webhook carries an earlier time", async () => {
@@ -1174,28 +1168,14 @@ describe("reading one conversation", () => {
     const [row] = await t.query(api.whatsapp.inbox.conversations, {});
 
     expect(row.key).toBe(first._id);
-    const result = await open(t, { key: first._id });
-    expect(result?.messages.map((message) => message.waMessageId)).toEqual(["wamid.K2", "wamid.K1"]);
+    const result = await open(t, row.phone);
+    expect(result.map((message) => message.waMessageId)).toEqual(["wamid.K2", "wamid.K1"]);
   });
 
-  it("returns null for a bad key, an id of another table, and a row that is gone", async () => {
-    const t = setup();
-    const party = await insertParty(t);
-    const gone = await insertMessage(t);
-    await t.run((ctx) => ctx.db.delete(gone));
-
-    expect(await open(t, { key: "nonsense" })).toBeNull();
-    expect(await open(t, { key: party })).toBeNull();
-    expect(await open(t, { key: gone })).toBeNull();
-  });
-
-  it("returns an empty thread for a phone with no messages", async () => {
+  it("returns an empty list for a phone with no messages", async () => {
     const t = setup();
 
-    const result = await open(t, { phone: PHONE });
-
-    expect(result).toMatchObject({ phone: PHONE, parties: [], messages: [], unseen: 0 });
-    expect(result?.lastInboundAt).toBeUndefined();
+    expect(await open(t, PHONE)).toEqual([]);
   });
 
   it("gives a url for stored media and null for the rest", async () => {
@@ -1205,18 +1185,16 @@ describe("reading one conversation", () => {
     await insertMessage(t, { kind: "image", at: NOW - 30 * MINUTE });
     await insertMessage(t, { at: NOW });
 
-    const result = await open(t, { phone: PHONE });
+    const result = await open(t, PHONE);
 
-    expect(result?.messages.map((row) => row.mediaUrl)).toEqual([expect.any(String), null, null]);
+    expect(result.map((row) => row.mediaUrl)).toEqual([expect.any(String), null, null]);
   });
 
-  it("gives lastInboundAt from the latest message from them, not ours", async () => {
+  it("is for admins only", async () => {
     const t = setup();
-    await insertMessage(t, { at: NOW - 3 * HOUR });
-    await insertMessage(t, { at: NOW - 2 * HOUR });
-    await insertReply(t, { at: NOW - HOUR });
+    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("Not authorised"));
 
-    expect((await open(t, { phone: PHONE }))?.lastInboundAt).toBe(NOW - 2 * HOUR);
+    await expect(open(t, PHONE)).rejects.toThrow("Not authorised");
   });
 });
 
@@ -1238,7 +1216,6 @@ describe("unseen messages", () => {
     const rows = await messagesOf(t);
     expect(rows.filter((row) => row.phone === PHONE).map((row) => row.seenAt)).toEqual([NOW, NOW]);
     expect(rows.find((row) => row.phone === other)?.seenAt).toBeUndefined();
-    expect(await t.query(api.whatsapp.inbox.conversation, { phone: PHONE })).toMatchObject({ unseen: 0 });
   });
 
   it("is for admins only", async () => {

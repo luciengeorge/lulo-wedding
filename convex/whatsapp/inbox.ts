@@ -232,7 +232,7 @@ export const conversations = query({
           phone,
           parties: await partiesAt(ctx, phone),
           last: messages.reduce((last, next) => (next.at >= last.at ? next : last)),
-          unseen: messages.filter(isUnseen).length,
+          unseen: messages.filter((row) => row.direction === "in" && row.seenAt === undefined).length,
         };
       }),
     );
@@ -240,49 +240,19 @@ export const conversations = query({
   },
 });
 
-const isUnseen = (message: Doc<"whatsappMessages">) => message.direction === "in" && message.seenAt === undefined;
-
-/**
- * One conversation, oldest message first. /admin/messages asks by `key`, the id
- * of the number's first message, so no number sits in a URL; the party drawer
- * asks by phone, and gets an empty one for a number that has not written.
- */
+/** One number's messages, oldest first. Empty for a number that has not written and we have not replied to. */
 export const conversation = query({
-  args: { key: v.optional(v.string()), phone: v.optional(v.string()) },
-  returns: v.union(
-    v.null(),
-    v.object({
-      key: v.optional(v.id("whatsappMessages")),
-      phone: v.string(),
-      parties: v.array(partyAt),
-      messages: v.array(v.object({ ...message.fields, mediaUrl: v.union(v.string(), v.null()) })),
-      lastInboundAt: v.optional(v.number()),
-      unseen: v.number(),
-    }),
-  ),
-  handler: async (ctx, args) => {
+  args: { phone: v.string() },
+  returns: v.array(v.object({ ...message.fields, mediaUrl: v.union(v.string(), v.null()) })),
+  handler: async (ctx, { phone }) => {
     await requireAdmin(ctx);
-    const keyId = args.key ? ctx.db.normalizeId("whatsappMessages", args.key) : null;
-    const phone = args.phone ?? (keyId ? (await ctx.db.get(keyId))?.phone : undefined);
-    if (!phone) return null;
-
-    const messages = await phoneRows(ctx, phone).collect();
-    const inbound = messages.filter((message) => message.direction === "in");
-    return {
-      key: messages[0]?._id,
-      phone,
-      parties: await partiesAt(ctx, phone),
-      messages: await Promise.all(
-        [...messages]
-          .sort((a, b) => a.at - b.at)
-          .map(async (message) => ({
-            ...message,
-            mediaUrl: message.mediaStorageId ? await ctx.storage.getUrl(message.mediaStorageId) : null,
-          })),
-      ),
-      lastInboundAt: inbound.length > 0 ? Math.max(...inbound.map((message) => message.at)) : undefined,
-      unseen: inbound.filter(isUnseen).length,
-    };
+    const messages = (await phoneRows(ctx, phone).collect()).sort((a, b) => a.at - b.at);
+    return await Promise.all(
+      messages.map(async (row) => ({
+        ...row,
+        mediaUrl: row.mediaStorageId ? await ctx.storage.getUrl(row.mediaStorageId) : null,
+      })),
+    );
   },
 });
 

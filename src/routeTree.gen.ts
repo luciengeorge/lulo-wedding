@@ -22,6 +22,7 @@ import { Route as AuthVerifyEmailRouteImport } from './routes/_auth/verify-email
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminDashboardRouteImport } from './routes/admin/dashboard'
 import { Route as AdminInsightsRouteImport } from './routes/admin/insights'
+import { Route as AdminMessagesRouteImport } from './routes/admin/messages'
 import { Route as AppIndexRouteImport } from './routes/app/index'
 import { Route as AppAdminRouteImport } from './routes/app/admin'
 import { Route as AppSettingsRouteImport } from './routes/app/settings'
@@ -100,6 +101,11 @@ const AdminDashboardRoute = AdminDashboardRouteImport.update({
 const AdminInsightsRoute = AdminInsightsRouteImport.update({
   id: '/insights',
   path: '/insights',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminMessagesRoute = AdminMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
   getParentRoute: () => AdminRoute,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -194,6 +200,7 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof AuthVerifyEmailRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/insights': typeof AdminInsightsRoute
+  '/admin/messages': typeof AdminMessagesRoute
   '/app/admin': typeof AppAdminRoute
   '/app/settings': typeof AppSettingsRouteWithChildren
   '/rsvp/$token': typeof RsvpTokenRoute
@@ -221,6 +228,7 @@ export interface FileRoutesByTo {
   '/verify-email': typeof AuthVerifyEmailRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/insights': typeof AdminInsightsRoute
+  '/admin/messages': typeof AdminMessagesRoute
   '/app/admin': typeof AppAdminRoute
   '/rsvp/$token': typeof RsvpTokenRoute
   '/admin': typeof AdminIndexRoute
@@ -252,6 +260,7 @@ export interface FileRoutesById {
   '/_auth/verify-email': typeof AuthVerifyEmailRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/insights': typeof AdminInsightsRoute
+  '/admin/messages': typeof AdminMessagesRoute
   '/app/admin': typeof AppAdminRoute
   '/app/settings': typeof AppSettingsRouteWithChildren
   '/rsvp/$token': typeof RsvpTokenRoute
@@ -283,6 +292,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin/dashboard'
     | '/admin/insights'
+    | '/admin/messages'
     | '/app/admin'
     | '/app/settings'
     | '/rsvp/$token'
@@ -310,6 +320,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin/dashboard'
     | '/admin/insights'
+    | '/admin/messages'
     | '/app/admin'
     | '/rsvp/$token'
     | '/admin'
@@ -340,6 +351,7 @@ export interface FileRouteTypes {
     | '/_auth/verify-email'
     | '/admin/dashboard'
     | '/admin/insights'
+    | '/admin/messages'
     | '/app/admin'
     | '/app/settings'
     | '/rsvp/$token'
@@ -464,6 +476,13 @@ declare module '@tanstack/react-router' {
       path: '/insights'
       fullPath: '/admin/insights'
       preLoaderRoute: typeof AdminInsightsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/messages': {
+      id: '/admin/messages'
+      path: '/messages'
+      fullPath: '/admin/messages'
+      preLoaderRoute: typeof AdminMessagesRouteImport
       parentRoute: typeof AdminRoute
     }
     '/app/': {
@@ -600,12 +619,14 @@ const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 interface AdminRouteChildren {
   AdminDashboardRoute: typeof AdminDashboardRoute
   AdminInsightsRoute: typeof AdminInsightsRoute
+  AdminMessagesRoute: typeof AdminMessagesRoute
   AdminIndexRoute: typeof AdminIndexRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminDashboardRoute: AdminDashboardRoute,
   AdminInsightsRoute: AdminInsightsRoute,
+  AdminMessagesRoute: AdminMessagesRoute,
   AdminIndexRoute: AdminIndexRoute,
 }
 

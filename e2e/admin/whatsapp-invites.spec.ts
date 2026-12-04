@@ -315,3 +315,121 @@ test.describe("on a 390 px phone", () => {
     expect(await fitsWidth(page.locator("html"))).toBe(true);
   });
 });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function inbound(from: string, id: string, at: number, message: object) {
+  return {
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        changes: [
+          {
+            field: "messages",
+            value: {
+              messages: [{ from, id, timestamp: String(Math.floor(at / 1000)), type: "text", ...message }],
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const text = (body: string) => ({ type: "text", text: { body } });
+
+/** A party we invited on WhatsApp, so its number is a known one. */
+async function seedReached(token: string, displayName: string, number: string) {
+  await backend.seed([party({ token, displayName, surname: "Haddad", contactPhone: number })]);
+  await backend.seedSend({ token, channel: "whatsapp", kind: "invite", to: number, status: "delivered" });
+}
+
+async function openMessages(page: Page) {
+  await openAdmin(page);
+  await page.getByRole("link", { name: /^Messages/ }).click();
+  await expect(page.getByRole("navigation", { name: "Conversations" })).toBeVisible();
+}
+
+test.describe("the WhatsApp inbox", () => {
+  test("a guest's message shows in the nav, the list and the conversation, and a reply goes back", async ({ page }) => {
+    await seedReached("e2e-rae", "Rae & Cherif", "+14165550123");
+    await backend.feedWhatsAppWebhook(inbound("14165550123", "wamid.E2E1", Date.now(), text("See you there!")));
+
+    await openAdmin(page);
+    const badge = page.getByLabel("1 not seen yet", { exact: true });
+    await expect(badge).toBeVisible();
+
+    await page.getByRole("link", { name: /^Messages/ }).click();
+    const list = page.getByRole("navigation", { name: "Conversations" });
+    const row = list.getByRole("link").filter({ hasText: "Rae & Cherif" }).filter({ hasText: "See you there!" });
+    await expect(row).toBeVisible();
+    await row.click();
+
+    await expect(page).toHaveURL(/\?c=/);
+    const conversation = page.getByRole("region", { name: "Conversation" });
+    await expect(conversation.getByRole("heading", { name: "Rae & Cherif", exact: true })).toBeVisible();
+    await expect(conversation.getByText("See you there!", { exact: true })).toBeVisible();
+    await expect(badge).toHaveCount(0);
+
+    await conversation.getByRole("textbox", { name: "Your reply" }).fill("Lovely, thank you");
+    await conversation.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(conversation.getByText("Lovely, thank you", { exact: true })).toBeVisible();
+    await expect(conversation.getByText("Sent", { exact: true })).toBeVisible();
+
+    await openAdmin(page, "/admin?view=board");
+    const sheet = await openTimeline(page, "Invited", "Rae & Cherif Haddad");
+    await expect(sheet.getByRole("heading", { name: "WhatsApp with +1 416 555 0123" })).toBeVisible();
+    await expect(sheet.getByText("See you there!", { exact: true })).toBeVisible();
+    await expect(sheet.getByText("Lovely, thank you", { exact: true })).toBeVisible();
+  });
+
+  test("two days after their last message, there is no reply box", async ({ page }) => {
+    await seedReached("e2e-dee", "Dee & Omar", "+16475550145");
+    await backend.feedWhatsAppWebhook(inbound("16475550145", "wamid.E2E2", Date.now() - 2 * DAY_MS, text("Old news")));
+
+    await openMessages(page);
+    await page
+      .getByRole("navigation", { name: "Conversations" })
+      .getByRole("link")
+      .filter({ hasText: "Dee & Omar" })
+      .click();
+
+    const conversation = page.getByRole("region", { name: "Conversation" });
+    await expect(
+      conversation.getByText(
+        "They last wrote 2 days ago. WhatsApp only lets us reply within 24 hours of their last message.",
+      ),
+    ).toBeVisible();
+    await expect(conversation.getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
+    await expect(conversation.getByRole("textbox")).toHaveCount(0);
+  });
+
+  test("a number we never messaged shows as unknown, with its last digits", async ({ page }) => {
+    await backend.feedWhatsAppWebhook(inbound("19055550167", "wamid.E2E3", Date.now(), text("Who is this?")));
+
+    await openMessages(page);
+    const row = page.getByRole("navigation", { name: "Conversations" }).getByRole("link");
+    await expect(row).toContainText("Unknown number …167");
+    await expect(row).toContainText("Who is this?");
+  });
+
+  test("a photo shows once its copy is stored", async ({ page }) => {
+    await seedReached("e2e-sam", "Sam & Noor", "+14165550188");
+    await backend.feedWhatsAppWebhook(
+      inbound("14165550188", "wamid.E2E4", Date.now(), { type: "image", image: { id: "media-1", caption: "Us" } }),
+    );
+
+    await openMessages(page);
+    await page
+      .getByRole("navigation", { name: "Conversations" })
+      .getByRole("link")
+      .filter({ hasText: "Sam & Noor" })
+      .click();
+    await expect(page).toHaveURL(/\?c=/);
+    const key = new URL(page.url()).searchParams.get("c");
+    expect(key).toBeTruthy();
+
+    await backend.storeTestMedia(key!);
+    await expect(page.getByRole("img", { name: "Photo" })).toBeVisible();
+  });
+});

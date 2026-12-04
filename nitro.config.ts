@@ -2,7 +2,8 @@ import { defineNitroConfig } from "nitro/config";
 
 /**
  * Local Convex runs on plain http/ws at 127.0.0.1, which `connect-src ... wss:`
- * blocks and `upgrade-insecure-requests` would rewrite. Production talks to
+ * blocks and `upgrade-insecure-requests` would rewrite. Its stored files (a
+ * guest's WhatsApp photo) come over http too, hence `img-src` and `media-src`. Production talks to
  * Convex over wss:// and is unaffected, so the allowance is scoped to a
  * development build rather than widened for everyone.
  *
@@ -21,13 +22,13 @@ const securityHeaders = {
     "frame-ancestors 'none'",
     "frame-src 'self' https://vercel.live",
     "object-src 'none'",
-    "img-src 'self' data: blob: https:",
+    ["img-src 'self' data: blob: https:", ...localConvex].join(" "),
     "font-src 'self' data: https://fonts.gstatic.com https:",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://vercel.live https://eu-assets.i.posthog.com https://us-assets.i.posthog.com https://www.googletagmanager.com",
     ["connect-src 'self' https: wss:", ...localConvex].join(" "),
     "worker-src 'self' blob:",
-    "media-src 'self' blob: data: https:",
+    ["media-src 'self' blob: data: https:", ...localConvex].join(" "),
     // Would rewrite the local backend's http:// to https:// and break every query.
     ...(isProduction ? ["upgrade-insecure-requests"] : []),
   ].join("; "),

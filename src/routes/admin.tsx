@@ -1,6 +1,8 @@
 import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "convex/react";
 import { toast } from "sonner";
 
+import { api } from "@/../convex/_generated/api";
 import { authClient } from "@/lib/auth-client";
 import { getAdminSession } from "@/lib/functions/admin-session";
 import { redirectWithToast } from "@/lib/functions/redirect-with-toast";
@@ -43,11 +45,13 @@ export const Route = createFileRoute("/admin")({
 const NAV = [
   { to: "/admin", label: "Guest list" },
   { to: "/admin/dashboard", label: "Dashboard" },
+  { to: "/admin/messages", label: "Messages" },
 ] as const;
 
 function AdminLayout() {
   const { admin } = Route.useRouteContext();
   const navigate = useNavigate();
+  const unseen = useQuery(api.whatsapp.inbox.unseenCount, admin.status === "ok" ? {} : "skip");
 
   if (admin.status !== "ok") return null;
 
@@ -91,10 +95,18 @@ function AdminLayout() {
               <Link
                 key={item.to}
                 to={item.to}
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: item.to !== "/admin/messages" }}
                 className="text-[13.5px] whitespace-nowrap text-[#71717A] underline-offset-4 hover:underline data-[status=active]:font-medium data-[status=active]:text-[#18181B]"
               >
                 {item.label}
+                {item.to === "/admin/messages" && unseen ? (
+                  <span
+                    aria-label={`${unseen} not seen yet`}
+                    className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 align-[1px] text-[10.5px] font-medium text-primary-foreground"
+                  >
+                    {unseen}
+                  </span>
+                ) : null}
               </Link>
             ))}
           </nav>

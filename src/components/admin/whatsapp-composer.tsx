@@ -1,9 +1,9 @@
-import { LinkSquare02Icon } from "@hugeicons/core-free-icons";
+import { LinkSquare02Icon, Tick02Icon, TickDouble02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useAction, useQuery } from "convex/react";
 import { parsePhoneNumberFromString } from "libphonenumber-js/min";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { toast } from "sonner";
 
 import type { Id } from "@/../convex/_generated/dataModel";
@@ -65,13 +65,37 @@ function fillBody({ displayName, events, replyBy }: WhatsAppMessage) {
     .replace("{{reply_by}}", () => replyBy);
 }
 
+/** One message as WhatsApp draws it: theirs from the left, ours from the right. */
+export function WhatsAppBubble({ mine, className, ...props }: ComponentProps<"figure"> & { mine?: boolean }) {
+  return (
+    <figure
+      className={cn(
+        "flex flex-col overflow-hidden rounded-lg text-foreground shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]",
+        mine ? "self-end rounded-tr-none bg-whatsapp-mine" : "self-start rounded-tl-none bg-whatsapp-bubble",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** WhatsApp's own ticks: one for sent, two for delivered, two blue ones for read. */
+export function WhatsAppTick({ status }: { status: "sent" | "delivered" | "read" }) {
+  return (
+    <HugeiconsIcon
+      icon={status === "sent" ? Tick02Icon : TickDouble02Icon}
+      size={14}
+      strokeWidth={1.75}
+      aria-hidden
+      className={cn("mr-1 inline-block align-[-3px]", status === "read" && "text-whatsapp-read")}
+    />
+  );
+}
+
 export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
   return (
     <div className="flex justify-center rounded-md bg-whatsapp-chat px-3 py-5 sm:px-6 sm:py-8">
-      <figure
-        aria-label="WhatsApp message"
-        className="flex w-full max-w-[340px] flex-col overflow-hidden rounded-lg rounded-tl-none bg-whatsapp-bubble text-foreground shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]"
-      >
+      <WhatsAppBubble aria-label="WhatsApp message" className="w-full max-w-[340px]">
         <div className="p-1 pb-0">
           <img
             src={message.imageUrl}
@@ -84,7 +108,7 @@ export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
           <HugeiconsIcon icon={LinkSquare02Icon} size={15} strokeWidth={1.75} aria-hidden />
           {WHATSAPP_BUTTON}
         </div>
-      </figure>
+      </WhatsAppBubble>
     </div>
   );
 }
