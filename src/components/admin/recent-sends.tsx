@@ -5,12 +5,12 @@ import { cn } from "@/lib/utils";
 
 import { partyCount, progressText, skippedLines, StopButton } from "./email-composer";
 import { RelativeTime } from "./relative-time";
+import { numberCount } from "./whatsapp-composer";
 
 const KIND_LABEL = { invite: "Invitation", reminder: "Reminder" } as const;
 /** Enough to see the run in progress and the one before. Older runs live on each party's timeline. */
 const SHOWN = 3;
 
-/** The latest email runs from the composer, with their progress and a way to stop one. */
 export function RecentSends() {
   const campaigns = useQuery(api.admin.campaigns, {});
   if (!campaigns || campaigns.length === 0) return null;
@@ -29,7 +29,10 @@ export function RecentSends() {
             style={{ fontVariantNumeric: "tabular-nums" }}
           >
             <span className="font-medium">
-              {KIND_LABEL[campaign.kind]} to {partyCount(campaign.total)}
+              {KIND_LABEL[campaign.kind]}{" "}
+              {campaign.channel === "whatsapp"
+                ? `on WhatsApp to ${numberCount(campaign.total)}`
+                : `to ${partyCount(campaign.total)}`}
             </span>
             <RelativeTime at={campaign.createdAt} className="text-[#71717A]" />
             <span
@@ -41,7 +44,9 @@ export function RecentSends() {
             >
               {progressText(campaign)}
             </span>
-            {campaign.status === "sending" ? <StopButton campaignId={campaign.campaignId} className="h-7" /> : null}
+            {campaign.status === "sending" ? (
+              <StopButton campaignId={campaign.campaignId} channel={campaign.channel} className="h-7" />
+            ) : null}
           </li>
         ))}
       </ul>

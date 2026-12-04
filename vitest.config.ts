@@ -1,6 +1,9 @@
 import viteTsConfigPaths from "vite-tsconfig-paths";
 import { defineConfig } from "vitest/config";
 
+// Not UTC, so a test catches code that shows times in UTC rather than local time.
+process.env.TZ = "Asia/Beirut";
+
 export default defineConfig({
   plugins: [viteTsConfigPaths({ projects: ["./tsconfig.json"] })],
   test: {

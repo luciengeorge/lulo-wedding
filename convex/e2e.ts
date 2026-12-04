@@ -5,7 +5,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 import { components, internal } from "./_generated/api";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { generateToken } from "./parties";
 import { rateLimiter } from "./rateLimiter";
 import { receiveWebhook } from "./whatsapp/inbox";
@@ -121,6 +121,11 @@ export const reset = internalMutation({
     }
     for (const table of ["sends", "visits", "campaigns", "capturedWhatsApp"] as const) {
       for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+    }
+
+    for (const message of await ctx.db.query("whatsappMessages").collect()) {
+      if (message.mediaStorageId) await ctx.storage.delete(message.mediaStorageId);
+      await ctx.db.delete(message._id);
     }
 
     for (const table of ["guests", "parties", "capturedEmails"] as const) {
@@ -349,6 +354,8 @@ export const seedSend = internalMutation({
     deliveredAt: v.optional(v.number()),
     openCount: v.optional(v.number()),
     clickCount: v.optional(v.number()),
+    uncertain: v.optional(v.boolean()),
+    waMessageId: v.optional(v.string()),
   },
   returns: v.id("sends"),
   handler: async (ctx, { token, status, sentAt, openCount, clickCount, ...send }) => {
@@ -564,6 +571,53 @@ export const whatsAppCount = internalQuery({
   },
 });
 
+/**
+ * Fills most of Meta's daily window, so a run has to wait for a slot without
+ * sending 240 real rows first. The rows hang off one filler party, on numbers
+ * the specs never use (416 555 0100-0149 stay free for them).
+ */
+export const fillWhatsAppWindow = internalMutation({
+  args: { count: v.number(), sentAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { count, sentAt }) => {
+    assertTestDeployment();
+    const numbers = [
+      ...["905", "647"].flatMap((area) => Array.from({ length: 100 }, (_, i) => `+1${area}555${String(100 + i).padStart(4, "0")}`)),
+      ...Array.from({ length: 50 }, (_, i) => `+1416555${String(150 + i).padStart(4, "0")}`),
+    ];
+    if (count > numbers.length) throw new Error(`At most ${numbers.length} filler numbers`);
+    const partyId = await ctx.db.insert("parties", {
+      displayName: "Window filler",
+      surname: "Filler",
+      token: "e2e-window-filler",
+      importKey: "window filler|filler",
+      headCount: 1,
+      plusOneAllowed: false,
+      invitedToPreWedding: false,
+      invitedToWedding: true,
+      invitedToBrunch: false,
+      earlyDecline: false,
+      wave: "tier2",
+      who: "mutual",
+      link: "friends",
+      saveTheDateSent: false,
+    });
+    for (const to of numbers.slice(0, count)) {
+      await ctx.db.insert("sends", {
+        partyId,
+        channel: "whatsapp",
+        kind: "invite",
+        to,
+        status: "sent",
+        sentAt,
+        openCount: 0,
+        clickCount: 0,
+      });
+    }
+    return null;
+  },
+});
+
 /** Plays a Meta webhook body into the app, past the signature check the route makes. */
 export const feedWhatsAppWebhook = internalMutation({
   args: { body: v.string() },
@@ -571,6 +625,21 @@ export const feedWhatsAppWebhook = internalMutation({
   handler: async (ctx, { body }) => {
     assertTestDeployment();
     await receiveWebhook(ctx, body);
+    return null;
+  },
+});
+
+const PIXEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/** Stands in for Meta's download, which capture mode skips: gives a guest's message a one-pixel picture. */
+export const storeTestMedia = internalAction({
+  args: { messageId: v.id("whatsappMessages") },
+  returns: v.null(),
+  handler: async (ctx, { messageId }): Promise<null> => {
+    assertTestDeployment();
+    const bytes = Uint8Array.from(atob(PIXEL_PNG), (char) => char.charCodeAt(0));
+    const storageId = await ctx.storage.store(new Blob([bytes], { type: "image/png" }));
+    await ctx.runMutation(internal.whatsapp.inbox.attachMedia, { messageId, storageId });
     return null;
   },
 });

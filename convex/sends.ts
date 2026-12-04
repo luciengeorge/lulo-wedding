@@ -109,12 +109,16 @@ export function whatsAppError(code?: number, title?: string): string {
   return code === undefined ? why : `${why} (${code})`;
 }
 
+/** What a WhatsApp status reads and writes: a `sends` row, or a reply in `whatsappMessages`. */
+type WhatsAppStatusRow = Pick<Doc<"sends">, "status" | "deliveredAt" | "readAt" | "waMessageId" | "uncertain"> &
+  Partial<Pick<Doc<"sends">, "channel" | "cancelKind">>;
+
 /** Stop can land while Meta is taking the message; Meta saying it has it wins. */
-const stoppedInFlight = (send: Doc<"sends">) =>
+const stoppedInFlight = (send: WhatsAppStatusRow) =>
   send.channel === "whatsapp" && send.status === "cancelled" && send.cancelKind === "stopped";
 
 /**
- * The patch one WhatsApp status makes to a send row. Pure: `now` stands in for
+ * The patch one WhatsApp status makes to a send row or a reply. Pure: `now` stands in for
  * a status that carries no time of its own.
  *
  * Any status means Meta has the message, so it settles an uncertain row. A
@@ -123,7 +127,11 @@ const stoppedInFlight = (send: Doc<"sends">) =>
  * failure never moves a delivered or read row back, and a delivery clears an
  * earlier failure.
  */
-export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus, now: number): Partial<Doc<"sends">> {
+export function applyWhatsAppStatus<R extends WhatsAppStatusRow>(
+  send: R,
+  event: WhatsAppStatus,
+  now: number,
+): Partial<R> {
   const seconds = Number(event.timestamp);
   const at = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : now;
   const inFlight = stoppedInFlight(send);
@@ -164,8 +172,8 @@ export function applyWhatsAppStatus(send: Doc<"sends">, event: WhatsAppStatus, n
     ...(recovered ? { failedAt: undefined, error: undefined, errorCode: undefined } : {}),
   };
   return Object.fromEntries(
-    Object.entries(patch).filter(([key, value]) => send[key as keyof Doc<"sends">] !== value),
-  ) as Partial<Doc<"sends">>;
+    Object.entries(patch).filter(([key, value]) => send[key as keyof R] !== value),
+  ) as Partial<R>;
 }
 
 /**
@@ -309,6 +317,7 @@ export function reconcileWithStatus(
  *
  * A WhatsApp row from a run that the send action never settled is marked sent but uncertain:
  * it counts as reached, and the couple can resend it or wait for a late status.
+ * A reply to a guest stuck the same way gets the same mark.
  */
 export const reconcileQueued = internalMutation({
   args: {},
@@ -341,6 +350,12 @@ export const reconcileQueued = internalMutation({
 
       if (Object.keys(patch).length > 0) await ctx.db.patch(send._id, patch);
     }
+
+    const stuckReplies = await ctx.db
+      .query("whatsappMessages")
+      .withIndex("by_status", (q) => q.eq("status", "queued").lt("at", now - UNCERTAIN_AFTER_MS))
+      .take(RECONCILE_BATCH);
+    for (const reply of stuckReplies) await ctx.db.patch(reply._id, { status: "sent", uncertain: true });
     return null;
   },
 });

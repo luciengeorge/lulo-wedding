@@ -1,20 +1,27 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import type { Id } from "@/../convex/_generated/dataModel";
 
 import { api } from "@/../convex/_generated/api";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { convexErrorMessage } from "@/lib/convex-error";
 import { SEND_STATUS_LABEL, SEND_STATUS_PROBLEM } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
+import { Conversation } from "./conversation";
 import { RelativeTime } from "./relative-time";
+import { displayPhone, slotText, WhatsAppTick } from "./whatsapp-composer";
 
 export type ActivityItem = FunctionReturnType<typeof api.admin.partyActivity>[number];
 type SendItem = Extract<ActivityItem, { type: "send" }>;
 type VisitItem = Extract<ActivityItem, { type: "visit" }>;
+type Detail = { text: string; at?: number; problem?: boolean; tick?: "sent" | "delivered" | "read" };
 
 const KIND_LABEL: Record<SendItem["kind"], string> = {
   invite: "Invitation",
@@ -33,7 +40,9 @@ const VISIT_SOURCE: Record<VisitItem["source"], string> = {
 
 function sendTitle(send: SendItem): string {
   const kind = KIND_LABEL[send.kind];
-  if (send.channel === "whatsapp") return `${kind} sent on WhatsApp`;
+  if (send.channel === "whatsapp") {
+    return send.to ? `${kind} on WhatsApp to ${displayPhone(send.to)}` : `${kind} sent on WhatsApp`;
+  }
   if (send.status === "cancelled") return send.to ? `${kind} to ${send.to} not sent` : `${kind} not sent`;
   return send.to ? `${kind} emailed to ${send.to}` : `${kind} emailed`;
 }
@@ -42,13 +51,10 @@ function times(count: number) {
   return count === 1 ? "once" : `${count} times`;
 }
 
-/**
- * What happened to one email after it left, in the order it happened. Opens are
- * a hint, not proof: some mail apps fetch every image the moment a message lands.
- */
-function sendDetails(send: SendItem): { text: string; at?: number; problem?: boolean }[] {
-  if (send.channel === "whatsapp") return [];
-  const details: { text: string; at?: number; problem?: boolean }[] = [];
+/** Opens are a hint, not proof: some mail apps fetch every image the moment a message lands. */
+function sendDetails(send: SendItem): Detail[] {
+  if (send.channel === "whatsapp") return send.to ? whatsAppDetails(send) : [];
+  const details: Detail[] = [];
   if (send.deliveredAt !== undefined) details.push({ text: "Delivered", at: send.deliveredAt });
   if (send.openCount > 0) details.push({ text: `Opened ${times(send.openCount)}, last`, at: send.lastOpenedAt });
   if (send.clickCount > 0)
@@ -68,6 +74,56 @@ function sendDetails(send: SendItem): { text: string; at?: number; problem?: boo
     details.push({ text: SEND_STATUS_LABEL[send.status], problem: SEND_STATUS_PROBLEM.has(send.status) });
   }
   return details;
+}
+
+/** Uncertain comes first: those rows also say "sent". */
+function whatsAppDetails(send: SendItem): Detail[] {
+  if (send.uncertain) return [{ text: "May not have gone", problem: true }];
+  if (send.status === "queued") {
+    return [{ text: send.at > Date.now() ? `Waiting, goes ${slotText(send.at)}` : SEND_STATUS_LABEL.queued }];
+  }
+  if (send.status === "failed") {
+    return [{ text: `Failed${send.error ? `: ${send.error}` : ""}`, at: send.failedAt, problem: true }];
+  }
+  if (send.status === "cancelled") return [{ text: send.error ?? SEND_STATUS_LABEL.cancelled }];
+  const ticks: Detail[] = [{ text: "Sent", tick: "sent" }];
+  if (send.deliveredAt !== undefined) ticks.push({ text: "Delivered", at: send.deliveredAt, tick: "delivered" });
+  if (send.readAt !== undefined) ticks.push({ text: "Read", at: send.readAt, tick: "read" });
+  return ticks;
+}
+
+/** The row's own time is when it went, so a WhatsApp message that has not gone shows none. */
+function showsTime(item: ActivityItem) {
+  return !(
+    item.type === "send" &&
+    item.channel === "whatsapp" &&
+    (item.status === "queued" || item.status === "cancelled")
+  );
+}
+
+function SendAgain({ sendId }: { sendId: SendItem["sendId"] }) {
+  const resend = useMutation(api.admin.resendWhatsApp);
+  const [sending, setSending] = useState(false);
+  return (
+    <button
+      type="button"
+      className="inline-flex h-7 w-fit items-center gap-1.5 rounded-md border border-[#E4E4E7] bg-[#FFFFFF] px-2.5 text-[12px] text-[#18181B] outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA] disabled:pointer-events-none disabled:opacity-50"
+      disabled={sending}
+      onClick={async () => {
+        setSending(true);
+        try {
+          await resend({ sendId });
+        } catch (error) {
+          toast.error("Could not send it again", { description: convexErrorMessage(error) });
+        } finally {
+          setSending(false);
+        }
+      }}
+    >
+      {sending ? <Spinner /> : null}
+      Send again
+    </button>
+  );
 }
 
 export function PartyTimeline({ items }: { items: ActivityItem[] }) {
@@ -96,13 +152,14 @@ export function PartyTimeline({ items }: { items: ActivityItem[] }) {
             <p className="text-[13px] text-[#18181B]">
               {item.type === "send" ? sendTitle(item) : `Opened their invitation ${VISIT_SOURCE[item.source]}`}
             </p>
-            <RelativeTime at={item.at} className="text-[12px] text-[#71717A]" />
+            {showsTime(item) ? <RelativeTime at={item.at} className="text-[12px] text-[#71717A]" /> : null}
             {item.type === "send"
               ? sendDetails(item).map((detail) => (
                   <p
                     key={detail.text}
                     className={cn("text-[12px]", detail.problem ? "text-[#9F1239]" : "text-[#52525B]")}
                   >
+                    {detail.tick ? <WhatsAppTick status={detail.tick} /> : null}
                     {detail.text}
                     {detail.at !== undefined ? (
                       <>
@@ -113,6 +170,7 @@ export function PartyTimeline({ items }: { items: ActivityItem[] }) {
                   </p>
                 ))
               : null}
+            {item.type === "send" && item.uncertain ? <SendAgain sendId={item.sendId} /> : null}
           </div>
         </li>
       ))}
@@ -139,6 +197,7 @@ export function PartyTimelineSheet({
 
 function TimelineBody({ partyId, displayName }: { partyId: Id<"parties">; displayName: string }) {
   const items = useQuery(api.admin.partyActivity, { partyId });
+  const phones = useQuery(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId });
 
   return (
     <>
@@ -158,6 +217,12 @@ function TimelineBody({ partyId, displayName }: { partyId: Id<"parties">; displa
         ) : (
           <PartyTimeline items={items} />
         )}
+        {phones?.map((phone) => (
+          <section key={phone} className="mt-6 flex flex-col gap-2 border-t border-[#E4E4E7] pt-4">
+            <h3 className="text-[13px] font-medium">WhatsApp with {displayPhone(phone)}</h3>
+            <Conversation phone={phone} className="max-h-[28rem]" />
+          </section>
+        ))}
       </div>
     </>
   );
