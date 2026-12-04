@@ -208,6 +208,7 @@ describe("receiving statuses", () => {
     expect((await read(t, b))?.status).toBe("read");
 
     const c = await insertSend(t, { waMessageId: "wamid.c" });
+    const d = await insertSend(t, { waMessageId: "wamid.d" });
     const messages = (...statuses: Status[]) => ({ field: "messages", value: { statuses } });
     await receive(
       t,
@@ -218,7 +219,7 @@ describe("receiving statuses", () => {
           {
             id: "waba-1",
             changes: [
-              messages({ id: "wamid.b", status: "failed", timestamp: seconds(1), errors: [{ code: 131026 }] }),
+              messages({ id: "wamid.d", status: "failed", timestamp: seconds(1), errors: [{ code: 131026 }] }),
               messages({ id: "wamid.c", status: "delivered", timestamp: seconds(1) }),
             ],
           },
@@ -227,7 +228,7 @@ describe("receiving statuses", () => {
     );
 
     expect((await read(t, a))?.status).toBe("read");
-    expect((await read(t, b))?.status).toBe("failed");
+    expect((await read(t, d))?.status).toBe("failed");
     expect((await read(t, c))?.status).toBe("delivered");
   });
 
