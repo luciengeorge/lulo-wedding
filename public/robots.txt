@@ -1,3 +1,11 @@
+# Meta's crawler. The WhatsApp Business setup checks the website field by fetching
+# it. With the "*" group first, its check read this file and never fetched the page,
+# so this group comes first. The noindex meta still applies. RSVP links stay shut:
+# opening one counts as the party seeing their invitation and renders their names.
+User-agent: facebookexternalhit
+Allow: /
+Disallow: /rsvp/
+
 # A private event. Nothing here should be crawled or indexed.
 # The pages also carry <meta name="robots" content="noindex, nofollow">, which is
 # what actually removes them from an index; this only asks crawlers not to fetch.
@@ -11,11 +19,3 @@ Disallow: /
 # fetch it themselves. Allow wins over Disallow on the longer match.
 # It is a decorative monogram, so nothing is exposed by letting it be fetched.
 Allow: /art/monogram-email.png
-
-# Meta's crawler. The WhatsApp Business setup checks the website field by fetching
-# it, and gives up on a Disallow. The noindex meta still applies. A crawler follows
-# its own group and ignores "*", so the RSVP links are shut again here: opening one
-# counts as the party seeing their invitation and renders their names.
-User-agent: facebookexternalhit
-Allow: /
-Disallow: /rsvp/
