@@ -13,7 +13,9 @@ Disallow: /
 Allow: /art/monogram-email.png
 
 # Meta's crawler. The WhatsApp Business setup checks the website field by fetching
-# it, and gives up on a Disallow. It reaches only the password page, and the
-# noindex meta still applies. A crawler follows its own group and ignores "*".
+# it, and gives up on a Disallow. The noindex meta still applies. A crawler follows
+# its own group and ignores "*", so the RSVP links are shut again here: opening one
+# counts as the party seeing their invitation and renders their names.
 User-agent: facebookexternalhit
 Allow: /
+Disallow: /rsvp/
