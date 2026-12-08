@@ -116,9 +116,7 @@ test.describe("inviting on WhatsApp", () => {
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    // From the row this time: on a phone the toast still sits over the selection bar.
-    await page.getByRole("button", { name: "Send invitation: Amal Khalil" }).click();
-    dialog = page.getByRole("dialog");
+    dialog = await openComposer(page);
     await openPreviews(dialog);
     await expect(dialog.getByLabel("Test number")).toHaveValue("+14165550109");
   });
