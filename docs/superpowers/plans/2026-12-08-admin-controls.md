@@ -74,5 +74,7 @@ Every PR: `pnpm test`, `pnpm typecheck`, `pnpm lint:check`, the e2e specs it tou
 
 ## Unresolved
 
-- Invite cards (uncommitted, same files): own PR before PR 1, or after both?
-- Reminder wording above OK, or yours?
+None. Both were answered:
+
+- Invite cards shipped first, as their own PR (#43), before PR 1 (#46).
+- The reminder wording above was kept. Meta later rejected the password line as a login code, so the reminder drops it (#49).
