@@ -7,14 +7,34 @@ import type { Id } from "@/../convex/_generated/dataModel";
 
 import { Conversation, messageText } from "./conversation";
 
-const mocks = vi.hoisted(() => ({ reply: vi.fn(), markSeen: vi.fn() }));
+type Updater = (store: unknown, args: unknown) => void;
+
+const mocks = vi.hoisted(() => ({
+  reply: vi.fn(),
+  retry: vi.fn(),
+  markSeen: vi.fn(),
+  updates: {} as Record<string, Updater>,
+}));
 
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
     useQuery: vi.fn(),
-    useMutation: (ref: Parameters<typeof getFunctionName>[0]) =>
-      getFunctionName(ref) === "whatsapp/inbox:markConversationSeen" ? mocks.markSeen : mocks.reply,
+    useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
+      const name = getFunctionName(ref);
+      const fn =
+        name === "whatsapp/inbox:markConversationSeen"
+          ? mocks.markSeen
+          : name === "whatsapp/inbox:retryReply"
+            ? mocks.retry
+            : mocks.reply;
+      return Object.assign(fn, {
+        withOptimisticUpdate: (update: Updater) => {
+          mocks.updates[name] = update;
+          return fn;
+        },
+      });
+    },
   };
 });
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -51,6 +71,7 @@ beforeEach(() => {
   counter = 0;
   vi.mocked(toast.error).mockClear();
   mocks.reply.mockReset().mockResolvedValue(null);
+  mocks.retry.mockReset().mockResolvedValue(null);
   mocks.markSeen.mockReset().mockResolvedValue(null);
 });
 
@@ -120,17 +141,36 @@ describe("Conversation: replying", () => {
     expect(mocks.reply).not.toHaveBeenCalled();
   });
 
-  it("shows an error and keeps the text when the send is refused", async () => {
+  it("keeps a refused reply in the thread, with the reason and a way to send it again", async () => {
     mocks.reply.mockRejectedValueOnce(new Error("Window closed"));
     show([row()]);
     const box = screen.getByRole("textbox", { name: "Your reply" });
     fireEvent.change(box, { target: { value: "Lovely" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Could not send your reply", expect.objectContaining({})),
-    );
-    expect(box).toHaveValue("Lovely");
+    expect(await screen.findByText("Window closed")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+    expect(screen.getByText("Lovely")).toBeInTheDocument();
+    expect(screen.getByText("Not sent")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mocks.reply).toHaveBeenCalledTimes(2));
+    expect(mocks.reply).toHaveBeenLastCalledWith({ phone: PHONE, text: "Lovely" });
+    await waitFor(() => expect(screen.queryByText("Window closed")).not.toBeInTheDocument());
+  });
+
+  it("adds the reply to the thread as Sending before the server answers", () => {
+    show([row()]);
+    let value: Row[] | undefined = [row()];
+    const store = {
+      getQuery: (_: unknown, args: { phone: string }) => (args.phone === PHONE ? value : undefined),
+      setQuery: (_: unknown, __: unknown, next: Row[]) => {
+        value = next;
+      },
+    };
+    mocks.updates["whatsapp/inbox:replyWhatsApp"](store, { phone: PHONE, text: "Hi" });
+    expect(value).toHaveLength(2);
+    expect(value?.at(-1)).toMatchObject({ direction: "out", kind: "text", body: "Hi", status: "queued" });
   });
 
   it("says when they last wrote, and has no box, once 24 hours have passed", () => {
@@ -227,9 +267,44 @@ describe("Conversation: our messages", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
-  it("gives the reason a send failed", () => {
+  it("gives the reason a send failed, and sends it again on Try again", async () => {
+    const failed = out({ status: "failed", error: "Number not on WhatsApp" });
+    show([failed]);
+    expect(screen.getByText("Not sent")).toBeInTheDocument();
+    expect(screen.getByText("Number not on WhatsApp")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mocks.retry).toHaveBeenCalledWith({ messageId: failed._id }));
+  });
+
+  it("says so when sending again is refused", async () => {
+    mocks.retry.mockRejectedValueOnce(new Error("Window closed"));
     show([out({ status: "failed", error: "Number not on WhatsApp" })]);
-    expect(screen.getByText("Not sent: Number not on WhatsApp")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Could not send it again", { description: "Window closed" }),
+    );
+  });
+
+  it("offers no Try again on a reply that may have gone", () => {
+    show([out({ status: "failed", uncertain: true, error: "Timed out" })]);
+    expect(screen.getByText("Timed out")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("moves a retried reply to the end as Sending, with its error cleared", () => {
+    const failed = out({ status: "failed", error: "Number not on WhatsApp", failedAt: Date.now() });
+    show([failed]);
+    let value: Row[] | undefined = [failed, row()];
+    const store = {
+      getQuery: () => value,
+      setQuery: (_: unknown, __: unknown, next: Row[]) => {
+        value = next;
+      },
+    };
+    mocks.updates["whatsapp/inbox:retryReply"](store, { messageId: failed._id });
+    expect(value).toHaveLength(2);
+    expect(value?.at(-1)).toMatchObject({ _id: failed._id, status: "queued", error: undefined, failedAt: undefined });
   });
 
   it("says a reply may not have gone, ahead of its sent status", () => {
