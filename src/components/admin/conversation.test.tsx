@@ -67,7 +67,15 @@ function show(rows: Row[] | undefined) {
   return render(<Conversation phone={PHONE} />);
 }
 
+let coarse = false;
+
 beforeEach(() => {
+  coarse = false;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(pointer: coarse)" && coarse,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   counter = 0;
   vi.mocked(toast.error).mockClear();
   mocks.reply.mockReset().mockResolvedValue(null);
@@ -138,6 +146,17 @@ describe("Conversation: replying", () => {
 
     expect(box).toHaveValue("Hi\n there");
     expect(box.selectionStart).toBe(3);
+    expect(mocks.reply).not.toHaveBeenCalled();
+  });
+
+  it("leaves Return to add a line on phones, so only the Send button sends", () => {
+    coarse = true;
+    show([row()]);
+    const box = screen.getByRole("textbox", { name: "Your reply" });
+    expect(box).toHaveAttribute("enterkeyhint", "enter");
+    fireEvent.change(box, { target: { value: "Lovely" } });
+
+    expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(true);
     expect(mocks.reply).not.toHaveBeenCalled();
   });
 

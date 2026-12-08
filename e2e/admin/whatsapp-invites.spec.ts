@@ -351,7 +351,10 @@ async function openMessages(page: Page) {
 }
 
 test.describe("the WhatsApp inbox", () => {
-  test("a guest's message shows in the nav, the list and the conversation, and a reply goes back", async ({ page }) => {
+  test("a guest's message shows in the nav, the list and the conversation, and a reply goes back", async ({
+    page,
+    isMobile,
+  }) => {
     await seedReached("e2e-rae", "Rae & Cherif", "+14165550123");
     await backend.feedWhatsAppWebhook(inbound("14165550123", "wamid.E2E1", Date.now(), text("See you there!")));
 
@@ -373,10 +376,11 @@ test.describe("the WhatsApp inbox", () => {
 
     const box = conversation.getByRole("textbox", { name: "Your reply" });
     await box.fill("Lovely,");
-    await box.press("ControlOrMeta+Enter");
+    await box.press(isMobile ? "Enter" : "ControlOrMeta+Enter");
     await box.pressSequentially("thank you");
     await expect(box).toHaveValue("Lovely,\nthank you");
-    await box.press("Enter");
+    if (isMobile) await conversation.getByRole("button", { name: "Send" }).click();
+    else await box.press("Enter");
     await expect(conversation.getByText("Lovely, thank you", { exact: true })).toBeVisible();
     await expect(box).toHaveValue("");
     await expect(conversation.getByText("Sent", { exact: true })).toBeVisible();

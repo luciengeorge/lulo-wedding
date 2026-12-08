@@ -132,9 +132,21 @@ function scrollToEnd(end: HTMLLIElement | null) {
   if (list) list.scrollTop = list.scrollHeight;
 }
 
+const COARSE = "(pointer: coarse)";
+
+function watchPointer(onChange: () => void) {
+  const query = window.matchMedia(COARSE);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const isTouch = () => window.matchMedia(COARSE).matches;
+
 function ReplyBox({ lastInboundAt, onSend }: { lastInboundAt: number | undefined; onSend: (text: string) => void }) {
   const now = useNow();
   const [text, setText] = useState("");
+  // On phones Return adds a line, as in WhatsApp, and the Send button sends.
+  const touch = useSyncExternalStore(watchPointer, isTouch, () => false);
 
   if (lastInboundAt === undefined || now - lastInboundAt >= WHATSAPP_REPLY_WINDOW_MS) {
     return (
@@ -164,9 +176,9 @@ function ReplyBox({ lastInboundAt, onSend }: { lastInboundAt: number | undefined
         maxLength={WHATSAPP_MAX_REPLY}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        enterKeyHint="send"
+        enterKeyHint={touch ? "enter" : "send"}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          if (touch || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           const box = event.currentTarget;
           if (event.metaKey || event.ctrlKey) {
