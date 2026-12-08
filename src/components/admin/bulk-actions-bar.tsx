@@ -136,6 +136,7 @@ export function BulkActionsBar({
 }: BulkActionsBarProps) {
   const running = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<PartyRow[] | null>(null);
+  const [unmarkTarget, setUnmarkTarget] = useState<PartyRow[] | null>(null);
   const selected = table.getSelectedRowModel().rows.map((row) => row.original);
   const hidden = selected.length - table.getFilteredSelectedRowModel().rows.length;
 
@@ -378,11 +379,8 @@ export function BulkActionsBar({
                 <DropdownMenuItem className={ITEM_CLASS} onClick={() => void applyMarkWhatsApp()}>
                   Mark sent on WhatsApp
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  className={ITEM_CLASS}
-                  onClick={() => void applyUnmarkWhatsApp(selected.map((party) => party._id))}
-                >
-                  Undo marked sent
+                <DropdownMenuItem className={ITEM_CLASS} onClick={() => setUnmarkTarget(selected)}>
+                  Undo marked sent…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator className="bg-[#E4E4E7]" />
                 <DropdownMenuItem
@@ -421,6 +419,45 @@ export function BulkActionsBar({
               onCancel={() => setDeleteTarget(null)}
               onDelete={applyDelete}
             />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* It takes back hand marks from any evening, not just this one, so it asks first. */}
+      <Dialog
+        open={unmarkTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !running.current) setUnmarkTarget(null);
+        }}
+      >
+        <DialogContent className="bg-[#FFFFFF] text-[13px] text-[#18181B] ring-[#E4E4E7]" showCloseButton={!busy}>
+          {unmarkTarget ? (
+            <>
+              <DialogHeader>
+                <DialogTitle className="font-sans text-[15px]">
+                  Undo marked sent for {partyCount(unmarkTarget.length)}?
+                </DialogTitle>
+                <DialogDescription className="text-[13px] text-[#71717A]">
+                  Every time they were marked as sent on WhatsApp goes, from any day. Those with no other invitation go
+                  back to Need inviting. Messages the site sent itself stay.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <button type="button" className={CONTROL_CLASS} disabled={busy} onClick={() => setUnmarkTarget(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={cn(CONTROL_CLASS, DELETE_CLASS)}
+                  disabled={busy}
+                  onClick={() =>
+                    void applyUnmarkWhatsApp(unmarkTarget.map((party) => party._id)).then(() => setUnmarkTarget(null))
+                  }
+                >
+                  Undo for {partyCount(unmarkTarget.length)}
+                </button>
+              </DialogFooter>
+            </>
           ) : null}
         </DialogContent>
       </Dialog>

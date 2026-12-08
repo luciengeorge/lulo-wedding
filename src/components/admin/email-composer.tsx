@@ -336,6 +336,11 @@ function Composer({
             will fail.
           </p>
         ) : null}
+        {prepared?.notice ? (
+          <p role="note" className="text-[13px] text-[#71717A]">
+            {prepared.notice}
+          </p>
+        ) : null}
         {prepared?.refusal ? (
           <p role="note" className="text-[13px] text-[#9F1239]">
             {prepared.refusal}

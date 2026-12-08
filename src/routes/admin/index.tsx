@@ -481,6 +481,7 @@ function GuestListPage() {
         onOpenChange={setComposerOpen}
         onWatchWaiting={() => {
           setComposerOpen(false);
+          table.resetRowSelection(true);
           void navigate({ search: (prev) => ({ ...prev, view: undefined, tab: "waiting" }) });
         }}
       />

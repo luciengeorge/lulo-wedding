@@ -271,13 +271,22 @@ describe("EmailComposerDialog", () => {
   });
 
   it("on a refusal turns Send off and shows why", async () => {
-    const refusal = "Reminders on WhatsApp are not set up yet: Meta has to approve the reminder message first.";
+    const refusal = "That is 502 numbers, and one run sends to 500 at most. Choose fewer parties.";
     prepared = plan({ whatsApp: [byWhatsApp(rae, "Rae & Cherif")], email: [byEmail(amal, "Amal")], refusal });
-    renderComposer({ initialKind: "reminder" });
+    renderComposer();
 
     expect(await screen.findByRole("note")).toHaveTextContent(refusal);
     expect(sendButton()).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Draw cards" })).not.toBeInTheDocument();
+  });
+
+  it("says why reminders go by email, and still sends them", async () => {
+    const notice = "Reminders on WhatsApp are not set up yet (Meta has to approve the message), so these go by email.";
+    prepared = plan({ email: [byEmail(amal, "Amal")], notice });
+    renderComposer({ initialKind: "reminder" });
+
+    expect(await screen.findByRole("note")).toHaveTextContent(notice);
+    expect(sendButton()).toBeEnabled();
   });
 
   it("offers Draw cards while cards are not ready", async () => {

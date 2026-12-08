@@ -166,7 +166,13 @@ describe("BulkActionsBar", () => {
   it("keeps every older action one menu away", async () => {
     selectRows(rows.slice(0, 1));
     openMore();
-    for (const name of ["Invite to events", "Change details", "Mark sent on WhatsApp", "Undo marked sent", "Delete…"]) {
+    for (const name of [
+      "Invite to events",
+      "Change details",
+      "Mark sent on WhatsApp",
+      "Undo marked sent…",
+      "Delete…",
+    ]) {
       expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
     }
   });
@@ -400,7 +406,9 @@ describe("BulkActionsBar", () => {
 
   it("takes back the hand marks on every selected party", async () => {
     selectRows(rows.slice(0, 2));
-    await pick("Undo marked sent");
+    await pick("Undo marked sent…");
+    expect(unmarkWhatsApp).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo for 2 parties" }));
     await waitFor(() => expect(unmarkWhatsApp).toHaveBeenCalledWith({ partyIds: [rows[0]._id, rows[1]._id] }));
     expect(toast.success).toHaveBeenCalledWith("Undone: 2 parties no longer marked as invited on WhatsApp");
   });

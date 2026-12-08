@@ -1051,6 +1051,27 @@ describe("WhatsApp runs", () => {
     ).rejects.toThrow(/WhatsApp/);
   });
 
+  it("plans reminders by email, and says why, until the reminder template is set", async () => {
+    const t = setup();
+    const [withEmail] = await phoneParties(t, 1);
+    const phoneOnly = await insertParty(t, { contactPhone: num(2), contactEmail: undefined });
+    for (const id of [withEmail, phoneOnly]) await insertSend(t, id, { channel: "whatsapp", to: undefined });
+    const remind = () => t.query(api.admin.prepareSend, { kind: "reminder", partyIds: [withEmail, phoneOnly] });
+
+    delete process.env.WHATSAPP_REMINDER_TEMPLATE;
+    const off = await remind();
+    expect(off.whatsApp).toEqual([]);
+    expect(off.email.map((row) => row.partyId)).toEqual([withEmail]);
+    expect(off.skipped.map((row) => [row.partyId, row.reason])).toEqual([[phoneOnly, "noEmail"]]);
+    expect(off.notice).toMatch(/so these go by email/);
+    expect(off.refusal).toBeUndefined();
+
+    process.env.WHATSAPP_REMINDER_TEMPLATE = "wedding_reminder";
+    const on = await remind();
+    expect(on.whatsApp.map((row) => row.partyId)).toEqual([withEmail, phoneOnly]);
+    expect(on.notice).toBeUndefined();
+  });
+
   it("leaves out US numbers, bad numbers and parties without one, each with its own reason", async () => {
     const t = setup();
     const withUs = await insertParty(t, { contactPhone: "+12025550123" });

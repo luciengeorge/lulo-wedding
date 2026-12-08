@@ -1401,6 +1401,8 @@ const sendPlan = v.object({
   missing: v.number(),
   /** Why the WhatsApp run could not start, which keeps the whole send off. */
   refusal: v.optional(v.string()),
+  /** Why parties with a number go by email this time; the send still goes. */
+  notice: v.optional(v.string()),
   cardsNotReady: v.optional(v.number()),
   split: v.optional(
     v.object({
@@ -1419,11 +1421,18 @@ export const prepareSend = query({
     await requireAdmin(ctx);
     validateCampaignIds(partyIds);
 
+    // Until Meta approves the reminder message, reminders go by email rather than not at all.
+    const remindersOff = kind === "reminder" && !process.env.WHATSAPP_REMINDER_TEMPLATE;
     const picked = await pickChannels(ctx, kind, partyIds, {
       includeAlreadySent: includeAlreadySent === true,
-      emailOnly: emailOnly === true,
+      emailOnly: emailOnly === true || remindersOff,
     });
     const result = {
+      ...(remindersOff && emailOnly !== true
+        ? {
+            notice: "Reminders on WhatsApp are not set up yet (Meta has to approve the message), so these go by email.",
+          }
+        : {}),
       whatsApp: picked.whatsApp.map(({ party, numbers }) => ({ ...named(party), numbers })),
       email: picked.email.map(({ party }) => ({ ...named(party), email: party.contactEmail?.trim() ?? "" })),
       leftOut: picked.leftOut.map(({ party, reason, number }) => ({ ...named(party), reason, number })),
