@@ -16,11 +16,16 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
 type PartyId = Id<"parties">;
-export type WhatsAppMessage = { displayName: string; events: string; replyBy: string; imageUrl: string };
+export type WhatsAppMessage = { displayName: string; events: string[]; replyBy: string; imageUrl: string };
 
-/** The approved template's body, as Meta holds it. A test pins it, so a change here is a change there. */
+/**
+ * The approved templates' body, as Meta holds them. Each template writes its own bullets where
+ * {{events}} stands. A test pins it, so a change here is a change there.
+ */
 export const WHATSAPP_BODY =
-  "Dear {{display_name}},\n\nWe are getting married in Lebanon, and we would love you to be there.\n\nYou are invited to {{events}}.\n\nVenues and times will be on the site soon. {{reply_by}}\n\nWith love, Laura & Lucien";
+  "Dear {{display_name}},\n\nWe are getting married in Lebanon, and we would love you to be there.\n\nYou are invited to:\n{{events}}\n\nEverything is on our site, lauralucien.com. To open it, enter your first and last name and the password {{password}}\n\n{{reply_by}}\n\nWith love, Laura & Lucien";
+/** The preview never holds the real password. */
+const PASSWORD_MASK = "••••••";
 const WHATSAPP_BUTTON = "Reply to our invitation";
 
 const TEST_NUMBER_KEY = "admin.whatsappTestNumber";
@@ -69,7 +74,8 @@ export function splitText(
 
 function fillBody({ displayName, events, replyBy }: WhatsAppMessage) {
   return WHATSAPP_BODY.replace("{{display_name}}", () => displayName)
-    .replace("{{events}}", () => events)
+    .replace("{{events}}", () => events.map((line) => `• ${line}`).join("\n"))
+    .replace("{{password}}", () => PASSWORD_MASK)
     .replace("{{reply_by}}", () => replyBy);
 }
 

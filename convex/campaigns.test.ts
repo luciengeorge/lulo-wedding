@@ -9,6 +9,7 @@ import { SEND_SPACING_MS } from "../src/lib/email-campaign";
 import { api, internal } from "./_generated/api";
 import {
   invitationMessage,
+  invitedEventLines,
   numberSkipReason,
   planSlots,
   replyByDate,
@@ -683,28 +684,32 @@ describe("skipReasonFor on WhatsApp", () => {
 
 describe("whatsAppInviteParams", () => {
   const party = { ...PARTY, _id: "p1" as Id<"parties">, _creationTime: 1 };
-  const eventsOf = (flags: Partial<typeof PARTY>) => whatsAppInviteParams({ ...party, ...flags }, []).events;
+  const keyOf = (flags: Partial<typeof PARTY>) => whatsAppInviteParams({ ...party, ...flags }, []).eventsKey;
+  const linesOf = (flags: Partial<typeof PARTY>) => invitedEventLines({ ...party, ...flags }, []);
 
-  it("names each event with its date, as the email heads it", () => {
-    expect(eventsOf({})).toBe("the Wedding on Saturday 17 July 2027");
-    expect(eventsOf({ invitedToWedding: false, invitedToBrunch: true })).toBe("the Brunch on Sunday 18 July 2027");
-    expect(eventsOf({ invitedToWedding: false, invitedToPreWedding: true })).toBe(
-      "the Pre-wedding on Thursday 15 July 2027",
-    );
+  it("keys the template by the party's events, in date order", () => {
+    expect(keyOf({})).toBe("w");
+    expect(keyOf({ invitedToPreWedding: true })).toBe("pw");
+    expect(keyOf({ invitedToBrunch: true })).toBe("wb");
+    expect(keyOf({ invitedToPreWedding: true, invitedToBrunch: true })).toBe("pwb");
   });
 
-  it("joins two events with and, three with commas and a final and", () => {
-    expect(eventsOf({ invitedToPreWedding: true })).toBe(
-      "the Pre-wedding on Thursday 15 July 2027 and the Wedding on Saturday 17 July 2027",
-    );
-    expect(eventsOf({ invitedToPreWedding: true, invitedToBrunch: true })).toBe(
-      "the Pre-wedding on Thursday 15 July 2027, the Wedding on Saturday 17 July 2027 and the Brunch on Sunday 18 July 2027",
-    );
+  it("names each event with its date, as the email heads it", () => {
+    expect(linesOf({})).toEqual(["the Wedding on Saturday 17 July 2027"]);
+    expect(linesOf({ invitedToPreWedding: true, invitedToBrunch: true })).toEqual([
+      "the Pre-wedding on Thursday 15 July 2027",
+      "the Wedding on Saturday 17 July 2027",
+      "the Brunch on Sunday 18 July 2027",
+    ]);
   });
 
   it("counts events a named guest was invited to further", () => {
-    const params = whatsAppInviteParams(party, [{ invitedTo: { preWedding: false, wedding: true, brunch: true } }]);
-    expect(params.events).toBe("the Wedding on Saturday 17 July 2027 and the Brunch on Sunday 18 July 2027");
+    const guests = [{ invitedTo: { preWedding: false, wedding: true, brunch: true } }];
+    expect(whatsAppInviteParams(party, guests).eventsKey).toBe("wb");
+    expect(invitedEventLines(party, guests)).toEqual([
+      "the Wedding on Saturday 17 July 2027",
+      "the Brunch on Sunday 18 July 2027",
+    ]);
   });
 
   it("asks for a reply by the deadline, or whenever once there is none", () => {
@@ -738,7 +743,7 @@ describe("whatsAppInviteParams", () => {
 
   it("carries nothing the couple keep private about the party", () => {
     const params = whatsAppInviteParams({ ...party, who: "nayla" } as Doc<"parties">, []);
-    expect(Object.keys(params).sort()).toEqual(["button", "displayName", "events", "replyBy"]);
+    expect(Object.keys(params).sort()).toEqual(["button", "displayName", "eventsKey", "replyBy"]);
     const text = JSON.stringify(params);
     for (const secret of ["tier2", "Work", "Seat far from the bar", "nayla", "family"]) {
       expect(text).not.toContain(secret);
@@ -1017,7 +1022,7 @@ describe("WhatsApp runs", () => {
         to: num(1),
         params: {
           displayName: "Rae and Cherif",
-          events: "the Wedding on Saturday 17 July 2027",
+          eventsKey: "w",
           replyBy: "Please reply when you can.",
           button: `${(await t.run((ctx) => ctx.db.get(a)))?.token}?s=${row._id}`,
         },

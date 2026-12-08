@@ -189,7 +189,7 @@ export function party(overrides: Partial<SeedParty> = {}): SeedParty {
 }
 
 export type CapturedEmail = { subject: string; template: string; html: string };
-export type CapturedWhatsApp = { displayName: string; events: string; replyBy: string; button: string };
+export type CapturedWhatsApp = { displayName: string; eventsKey: string; replyBy: string; button: string };
 
 export const backend = {
   reset: () => convexRun<{ parties: number; guests: number; emails: number }>("e2e:reset"),

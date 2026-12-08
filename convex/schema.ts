@@ -247,7 +247,7 @@ export default defineSchema({
   /** WhatsApp invites captured instead of sent, under the same E2E_CAPTURE_EMAILS switch. */
   capturedWhatsApp: defineTable({
     to: v.string(),
-    params: v.object({ displayName: v.string(), events: v.string(), replyBy: v.string(), button: v.string() }),
+    params: v.object({ displayName: v.string(), eventsKey: v.string(), replyBy: v.string(), button: v.string() }),
   }).index("by_to", ["to"]),
 
   /**
