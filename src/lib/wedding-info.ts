@@ -77,25 +77,48 @@ export const TAXI = {
   numbers: ["+961 3 583 068", "+961 3 065 131", "+961 76 583 068"],
 } as const;
 
+/**
+ * The InterContinental's group rates, from the hotel's proposal of 13 November
+ * 2026. Dollars per room per night; the wedding night costs more than the rest.
+ */
 export const ROOM_BLOCK = {
   hotel: "InterContinental Mzaar",
   rooms: [
-    { name: "Standard Room", rate: null },
-    { name: "Deluxe Room", rate: null },
-    { name: "Junior Suite", rate: null },
-  ] as { name: string; rate: string | null }[],
+    {
+      name: "Classic Room",
+      detail: "Queen or king, with a balcony or on the top floor",
+      weddingNight: 190,
+      otherNights: 120,
+    },
+    { name: "Premium Room", detail: "Some with a view", weddingNight: 260, otherNights: 155 },
+    { name: "Junior Suite", detail: "Or a Premium Room with a sofa bed", weddingNight: 340, otherNights: 170 },
+  ],
+  terms: "Rates are per room per night, room only, plus 11% VAT. Breakfast is $15 per person per night.",
   /** How guests book the rate: a link, a code, or who to email. */
   booking: null as { label: string; href: string } | null,
 };
 
-export const NEARBY_HOTELS = [
-  "Eleven Hotel",
-  "Le Montagnou Hotel",
-  "Urban Hotel",
-  "Oakridge Hotel",
-  "Terrebrune Hotel",
-  "L’Auberge de Faqra",
-] as const;
+/** Other hotels, a short drive from the InterContinental, where the wedding is. */
+export const NEARBY_HOTELS: readonly { name: string; distance: string; text: string; href: string }[] = [
+  {
+    name: "Eleven Hotel",
+    distance: "Next door",
+    text: "A small lodge of eleven rooms and suites in Ouyoun El Simane, a short walk from the InterContinental.",
+    href: "https://www.booking.com/hotel/lb/eleven.html",
+  },
+  {
+    name: "Terrebrune Hotel",
+    distance: "About 2 km",
+    text: "A four-star hotel on the Faqra road, with an outdoor pool, a sauna and a restaurant.",
+    href: "https://www.booking.com/hotel/lb/terrebrune.html",
+  },
+  {
+    name: "Oakridge Hotel & Spa",
+    distance: "About 4 km",
+    text: "A five-star hotel in Faqra, opened in 2020, with a spa and indoor and outdoor pools.",
+    href: "https://www.booking.com/hotel/lb/oakridge-and-spa.html",
+  },
+];
 
 export const PLACES: readonly { name: string; kind: string; text: string }[] = [
   {

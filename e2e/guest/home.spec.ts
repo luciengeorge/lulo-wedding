@@ -95,7 +95,6 @@ test.describe("any guest", () => {
     const wedding = schedule(page).getByRole("listitem");
     await expect(wedding).toContainText("Faraya, venue to be confirmed");
     await expect(wedding).toContainText("To be confirmed");
-    await expect(page.getByText("Rate to come")).toHaveCount(3);
     await expect(page.getByText("BOOKING DETAILS TO COME")).toBeVisible();
   });
 
