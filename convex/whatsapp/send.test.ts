@@ -213,7 +213,7 @@ describe("sendInvite against Meta", () => {
     expect(row?.uncertain).toBeUndefined();
   });
 
-  it("sends a reminder on its own template as is: no card header, no events suffix, the same body and button", async () => {
+  it("sends a reminder on its own template as is: no card header, no events suffix, no password", async () => {
     const t = setup();
     process.env.WHATSAPP_REMINDER_TEMPLATE = "reminder_template";
     const sendId = await insertRow(t, { kind: "reminder" });
@@ -231,7 +231,6 @@ describe("sendInvite against Meta", () => {
           type: "body",
           parameters: [
             { type: "text", parameter_name: "display_name", text: PARAMS.displayName },
-            { type: "text", parameter_name: "password", text: ENV.GUEST_PASSWORD },
             { type: "text", parameter_name: "reply_by", text: PARAMS.replyBy },
           ],
         },

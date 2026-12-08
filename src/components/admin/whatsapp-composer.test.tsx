@@ -116,7 +116,7 @@ describe("WHATSAPP_BODY", () => {
 describe("WHATSAPP_REMINDER_BODY", () => {
   it("is the reminder template as sent to Meta, word for word", () => {
     expect(WHATSAPP_REMINDER_BODY).toBe(
-      "Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} The password for the site is {{password}}.",
+      "Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} Thank you!",
     );
   });
 });
