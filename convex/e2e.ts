@@ -544,7 +544,7 @@ export const latestWhatsApp = internalQuery({
   args: { to: v.string() },
   returns: v.union(
     v.null(),
-    v.object({ displayName: v.string(), events: v.string(), replyBy: v.string(), button: v.string() }),
+    v.object({ displayName: v.string(), eventsKey: v.string(), replyBy: v.string(), button: v.string() }),
   ),
   handler: async (ctx, { to }) => {
     assertTestDeployment();

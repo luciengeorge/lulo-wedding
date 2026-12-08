@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import type { EventFlags } from "../src/lib/rsvp-rules";
+import type { EventFlags, RsvpEventKey } from "../src/lib/rsvp-rules";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
@@ -251,13 +251,26 @@ export function invitationMessage(
   };
 }
 
-export type WhatsAppInviteParams = { displayName: string; events: string; replyBy: string; button: string };
+export type WhatsAppInviteParams = { displayName: string; eventsKey: string; replyBy: string; button: string };
+
+const EVENT_LETTERS: Record<RsvpEventKey, string> = { preWedding: "p", wedding: "w", brunch: "b" };
+
+function partyEvents(party: InvitedParty, guests: readonly { invitedTo?: EventFlags }[]) {
+  const invited = partyInvitedTo(party, guests);
+  return RSVP_EVENTS.filter((event) => invited[event.key]);
+}
+
+/** The bullet lines the party's WhatsApp template holds, for the admin preview. */
+export function invitedEventLines(party: InvitedParty, guests: readonly { invitedTo?: EventFlags }[]): string[] {
+  return partyEvents(party, guests).map((event) => `the ${event.label} on ${EVENT_DATES[event.key]}`);
+}
 
 /**
  * The named parameters of the WhatsApp invite template, from the same picked
- * fields as the email. Meta refuses new lines and empty values in parameters,
- * so the name is flattened and a missing deadline still gets a sentence.
- * `button` completes the template's `/rsvp/{{1}}` link.
+ * fields as the email. Meta refuses new lines in parameters, so the events
+ * live in the template text: one template per mix of events, and `eventsKey`
+ * picks it ("w", "pwb"). The name is flattened and a missing deadline still
+ * gets a sentence. `button` completes the template's `/rsvp/{{1}}` link.
  */
 export function whatsAppInviteParams(
   party: InvitedParty,
@@ -265,14 +278,12 @@ export function whatsAppInviteParams(
   link: InvitationLink = {},
   options: { deadline?: string } = {},
 ): WhatsAppInviteParams {
-  const invited = partyInvitedTo(party, guests);
-  const events = RSVP_EVENTS.filter((event) => invited[event.key]).map(
-    (event) => `the ${event.label} on ${EVENT_DATES[event.key]}`,
-  );
   const replyBy = replyByDate(options.deadline ?? process.env.RSVP_DEADLINE);
   return {
     displayName: party.displayName.replace(/\s+/g, " ").trim(),
-    events: events.length > 1 ? `${events.slice(0, -1).join(", ")} and ${events[events.length - 1]}` : (events[0] ?? ""),
+    eventsKey: partyEvents(party, guests)
+      .map((event) => EVENT_LETTERS[event.key])
+      .join(""),
     replyBy: replyBy ? `Please reply by ${replyBy}.` : "Please reply when you can.",
     button: `${party.token}${linkQuery(link)}`,
   };

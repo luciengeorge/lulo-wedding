@@ -28,7 +28,7 @@ const NOW = Date.parse("2026-10-01T10:00:00.000Z");
 const TO = "+442079460123";
 const PARAMS = {
   displayName: "Rae & Cherif",
-  events: "the wedding on Saturday 17 July 2027",
+  eventsKey: "w",
   replyBy: "Please reply when you can.",
   button: "token-haddad?s=abc",
 };
@@ -38,6 +38,7 @@ const ENV = {
   WHATSAPP_INVITE_TEMPLATE: "invite_template",
   WHATSAPP_TEMPLATE_LANGUAGE: "en_GB",
   WHATSAPP_INVITE_IMAGE_URL: "https://example.com/invite.jpg",
+  GUEST_PASSWORD: "sample-password",
 };
 const KEYS = [...Object.keys(ENV), "E2E_CAPTURE_EMAILS", "SITE_URL"];
 const PHONE = "+14165550123";
@@ -168,7 +169,7 @@ describe("sendInvite against Meta", () => {
       type: "template",
       biz_opaque_callback_data: sendId,
       template: {
-        name: "invite_template",
+        name: "invite_template_w",
         language: { code: "en_GB" },
         components: [
           { type: "header", parameters: [{ type: "image", image: { link: ENV.WHATSAPP_INVITE_IMAGE_URL } }] },
@@ -176,7 +177,7 @@ describe("sendInvite against Meta", () => {
             type: "body",
             parameters: [
               { type: "text", parameter_name: "display_name", text: PARAMS.displayName },
-              { type: "text", parameter_name: "events", text: PARAMS.events },
+              { type: "text", parameter_name: "password", text: ENV.GUEST_PASSWORD },
               { type: "text", parameter_name: "reply_by", text: PARAMS.replyBy },
             ],
           },
@@ -465,7 +466,7 @@ describe("preview", () => {
 
     expect(message).toEqual({
       displayName: "Rae & Cherif",
-      events: "the Wedding on Saturday 17 July 2027",
+      events: ["the Wedding on Saturday 17 July 2027"],
       replyBy: expect.stringMatching(/^Please reply/),
       imageUrl: ENV.WHATSAPP_INVITE_IMAGE_URL,
     });
