@@ -116,9 +116,9 @@ test.describe("inviting on WhatsApp", () => {
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    // On a phone the toast sits over the selection bar until it goes.
-    await expect(page.getByText("Test sent to the number ending 0109")).toBeHidden({ timeout: 15_000 });
-    dialog = await openComposer(page);
+    // From the row this time: on a phone the toast still sits over the selection bar.
+    await page.getByRole("button", { name: "Send invitation: Amal Khalil" }).click();
+    dialog = page.getByRole("dialog");
     await openPreviews(dialog);
     await expect(dialog.getByLabel("Test number")).toHaveValue("+14165550109");
   });
