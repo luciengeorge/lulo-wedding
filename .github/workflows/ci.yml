@@ -45,9 +45,10 @@ jobs:
 
   e2e:
     # One runner per shard, so each keeps the suite's isolation: its own throwaway
-    # Convex backend, rate-limit buckets and tables. With fullyParallel off,
-    # Playwright shards by file, so a file's beforeAll seeding stays in one shard.
-    # The setup project is a dependency and runs on every shard.
+    # Convex backend, rate-limit buckets and tables. Shards are planned by recorded
+    # (project, file) duration in e2e/timings.json (see scripts/e2e/shard-plan.ts),
+    # keeping every shard within a few seconds of each other while keeping each
+    # file's beforeAll seeding intact. The setup project runs on every shard.
     name: Browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     # Playwright's own image ships the browsers and every system package they
@@ -57,12 +58,13 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # Four balances best by measured time; the split is by test count, file by file.
-        shard: [1, 2, 3, 4]
+        # Eight time-balanced shards (plus checks = 9 jobs) fit two concurrent PRs
+        # under GitHub's 20-job concurrency cap while cutting execution ~3x.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       CI: "1"
     steps:
@@ -85,7 +87,7 @@ jobs:
       - name: Playwright matches the container image
         run: |
           test "${{ steps.versions.outputs.playwright }}" = "1.64.1" || {
-            echo "::error::@playwright/test is ${{ steps.versions.outputs.playwright }} but the job runs in the v1.64.1 image. Update container.image in .github/workflows/ci.yml."
+            echo "::error::@playwright/test is ${{ steps.versions.outputs.playwright }} but the job runs in the v1.64.1 image. Update container.image and e2e-report in .github/workflows/ci.yml."
             exit 1
           }
 
@@ -100,7 +102,9 @@ jobs:
       # Convex backend in .e2e/app (see scripts/e2e/backend.mjs). No deploy key,
       # no real deployment. The run's commit and snapshot hash are printed at the
       # start and recorded in the report's metadata.
-      - run: pnpm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: pnpm e2e
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
       # Merged into one HTML report by the job below.
       - name: Upload blob report
@@ -126,22 +130,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
           path: all-blob-reports
           pattern: blob-report-*
           merge-multiple: true
       - name: Merge shard reports
-        run: npx playwright merge-reports --reporter html ./all-blob-reports
+        run: npx --yes @playwright/test@1.64.1 merge-reports --reporter html ./all-blob-reports
       - name: Upload Playwright report
         uses: actions/upload-artifact@v4
         with:

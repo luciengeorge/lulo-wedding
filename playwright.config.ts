@@ -1,4 +1,8 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, type PlaywrightTestProject } from "@playwright/test";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { E2E_PROJECTS, type E2EProjectName, loadTimings, parseShard, planShard } from "./scripts/e2e/shard-plan";
 
 /**
  * Browser tests, run against a throwaway Convex backend and a mirror of the repo.
@@ -24,14 +28,52 @@ const DEV_MODE = process.env.E2E_DEV === "1";
 /** scripts/e2e/backend.mjs opens this only once the backend is pushed and serving. */
 const BACKEND_READY_URL = "http://127.0.0.1:3209";
 
-/** Guests arrive from WhatsApp, so every guest-facing story runs on both phone engines. */
-const GUEST_SPECS = /e2e\/guest\/.*\.spec\.ts/;
-const ADMIN_SPECS = /e2e\/admin\/.*\.spec\.ts/;
-/** The full form-shape matrix runs on desktop; the phones run a pairwise spread of it. */
-const FULL_MATRIX = /\.full\.spec\.ts$/;
-const PAIRWISE_MATRIX = /\.pairwise\.spec\.ts$/;
 /** The same file as GUEST_STATE in e2e/fixtures.ts, written by e2e/guest.setup.ts. */
 const GUEST_STATE = ".e2e/guest-state.json";
+
+const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
+const E2E_DIR = resolve(ROOT_DIR, "e2e");
+const SHARD = process.env.E2E_SHARD ? parseShard(process.env.E2E_SHARD) : null;
+const SHARD_PLAN = SHARD
+  ? planShard({
+      index: SHARD.index,
+      total: SHARD.total,
+      e2eDir: E2E_DIR,
+      timings: loadTimings(resolve(E2E_DIR, "timings.json")),
+    })
+  : null;
+
+const PROJECT_USE: Record<E2EProjectName, NonNullable<PlaywrightTestProject["use"]>> = {
+  "guest-desktop": { ...devices["Desktop Chrome"], storageState: GUEST_STATE },
+  "guest-iphone": { ...devices["iPhone 15"], storageState: GUEST_STATE },
+  "guest-android": { ...devices["Pixel 7"], storageState: GUEST_STATE },
+  "admin-desktop": { ...devices["Desktop Chrome"] },
+  "admin-iphone": { ...devices["iPhone 15"] },
+};
+
+const shardedProjects = E2E_PROJECTS.flatMap<PlaywrightTestProject>((project) => {
+  if (SHARD_PLAN) {
+    const files = SHARD_PLAN.byProject.get(project.name);
+    if (!files || files.length === 0) return [];
+    return [
+      {
+        name: project.name,
+        dependencies: ["setup"],
+        testMatch: files,
+        use: PROJECT_USE[project.name],
+      },
+    ];
+  }
+  return [
+    {
+      name: project.name,
+      dependencies: ["setup"],
+      testMatch: project.testMatch,
+      ...(project.testIgnore ? { testIgnore: project.testIgnore } : {}),
+      use: PROJECT_USE[project.name],
+    },
+  ];
+});
 
 export default defineConfig({
   testDir: "./e2e",
@@ -44,7 +86,11 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   // CI runs the suite in shards and merges their blob reports into one HTML report.
-  reporter: process.env.CI ? [["github"], ["blob"]] : [["list"]],
+  // With E2E_SHARD we name each zip explicitly so download-artifact merge-multiple
+  // keeps every shard's report distinct.
+  reporter: process.env.CI
+    ? [["github"], ["blob", SHARD ? { fileName: `report-${SHARD.index}.zip` } : {}]]
+    : [["list"]],
   timeout: 60_000,
   expect: { timeout: 10_000 },
 
@@ -60,31 +106,7 @@ export default defineConfig({
     // link and the password are rate limited, and every test runs from the same IP.
     // From there each guest spec gets in the way a guest does, by its link or name.
     { name: "setup", testMatch: /.*\.setup\.ts/, use: { ...devices["Desktop Chrome"] } },
-
-    {
-      name: "guest-desktop",
-      dependencies: ["setup"],
-      testMatch: GUEST_SPECS,
-      testIgnore: PAIRWISE_MATRIX,
-      use: { ...devices["Desktop Chrome"], storageState: GUEST_STATE },
-    },
-    {
-      name: "guest-iphone",
-      dependencies: ["setup"],
-      testMatch: GUEST_SPECS,
-      testIgnore: FULL_MATRIX,
-      use: { ...devices["iPhone 15"], storageState: GUEST_STATE },
-    },
-    {
-      name: "guest-android",
-      dependencies: ["setup"],
-      testMatch: GUEST_SPECS,
-      testIgnore: FULL_MATRIX,
-      use: { ...devices["Pixel 7"], storageState: GUEST_STATE },
-    },
-
-    { name: "admin-desktop", dependencies: ["setup"], testMatch: ADMIN_SPECS, use: { ...devices["Desktop Chrome"] } },
-    { name: "admin-iphone", dependencies: ["setup"], testMatch: ADMIN_SPECS, use: { ...devices["iPhone 15"] } },
+    ...shardedProjects,
   ],
 
   webServer: [
