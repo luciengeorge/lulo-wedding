@@ -173,3 +173,79 @@ describe("renameToMatchSheet", () => {
     ).rejects.toThrow(/already belongs to another party/);
   });
 });
+
+describe("importParties: filling phones", () => {
+  const PHONE = "+44 20 7946 0123";
+
+  const editInAdmin = (t: ReturnType<typeof convexTest>, fields: { contactPhone?: string; note?: string } = {}) =>
+    t.run(async (ctx) => {
+      const party = await ctx.db.query("parties").first();
+      await ctx.db.patch(party!._id, { ...fields, editedInAdminAt: Date.now() });
+    });
+
+  const storedParty = (t: ReturnType<typeof convexTest>) => t.run((ctx) => ctx.db.query("parties").first());
+
+  it("fills the phone of a party edited in /admin that has none, without a warning", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.parties.importParties, { rows: [PARTY] });
+    await editInAdmin(t);
+
+    const report = await t.mutation(api.parties.importParties, { rows: [{ ...PARTY, contactPhone: PHONE }] });
+    expect(report).toMatchObject({ phonesFilled: 1, updated: 0, warnings: [] });
+    expect((await storedParty(t))?.contactPhone).toBe(PHONE);
+  });
+
+  it("still keeps every other admin edit, and says so", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.parties.importParties, { rows: [PARTY] });
+    await editInAdmin(t, { note: "Typed in /admin" });
+
+    const report = await t.mutation(api.parties.importParties, { rows: [{ ...PARTY, contactPhone: PHONE }] });
+    expect(report.phonesFilled).toBe(1);
+    expect(report.warnings.join()).toMatch(/edited in \/admin.*Nayla & Paul/);
+    expect(await storedParty(t)).toMatchObject({ contactPhone: PHONE, note: "Typed in /admin" });
+  });
+
+  it("never replaces a phone set in /admin", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.parties.importParties, { rows: [PARTY] });
+    await editInAdmin(t, { contactPhone: "+33 1 99 00 12 34" });
+
+    const report = await t.mutation(api.parties.importParties, { rows: [{ ...PARTY, contactPhone: PHONE }] });
+    expect(report.phonesFilled).toBe(0);
+    expect(report.warnings.join()).toMatch(/edited in \/admin.*Nayla & Paul/);
+    expect((await storedParty(t))?.contactPhone).toBe("+33 1 99 00 12 34");
+  });
+
+  it("counts no fill when the sheet has no phone either", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.parties.importParties, { rows: [PARTY] });
+    await editInAdmin(t);
+
+    const report = await t.mutation(api.parties.importParties, { rows: [{ ...PARTY, note: "From the sheet" }] });
+    expect(report.phonesFilled).toBe(0);
+    expect(report.warnings.join()).toMatch(/edited in \/admin.*Nayla & Paul/);
+  });
+
+  it("reports the fill on a dry run without writing it", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.parties.importParties, { rows: [PARTY] });
+    await editInAdmin(t);
+
+    const report = await t.mutation(api.parties.importParties, {
+      rows: [{ ...PARTY, contactPhone: PHONE }],
+      dryRun: true,
+    });
+    expect(report.phonesFilled).toBe(1);
+    expect((await storedParty(t))?.contactPhone).toBeUndefined();
+  });
+
+  it("updates a party never edited in /admin as before, without counting a fill", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.parties.importParties, { rows: [PARTY] });
+
+    const report = await t.mutation(api.parties.importParties, { rows: [{ ...PARTY, contactPhone: PHONE }] });
+    expect(report).toMatchObject({ phonesFilled: 0, updated: 1 });
+    expect((await storedParty(t))?.contactPhone).toBe(PHONE);
+  });
+});

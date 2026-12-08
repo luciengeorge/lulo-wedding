@@ -186,6 +186,7 @@ export const importParties = mutation({
     updated: v.number(),
     unchanged: v.number(),
     guestsNamed: v.number(),
+    phonesFilled: v.number(),
     missingFromCsv: v.array(v.object({ importKey: v.string(), displayName: v.string() })),
     warnings: v.array(v.string()),
   }),
@@ -217,6 +218,7 @@ export const importParties = mutation({
     let updated = 0;
     let unchanged = 0;
     let guestsNamed = 0;
+    let phonesFilled = 0;
     const seatMismatches: string[] = [];
     const skippedAdminEdited: { importKey: string; displayName: string }[] = [];
 
@@ -252,7 +254,17 @@ export const importParties = mutation({
           // the sheet is the stale copy. Skipping loudly rather than silently, so a
           // real divergence between the two is visible instead of being discovered
           // months later when a name is wrong on a place card.
-          skippedAdminEdited.push({ importKey: existing.importKey, displayName: existing.displayName });
+          // One exception: a party with no phone, including one cleared in /admin,
+          // gets the sheet's number. To drop a number for good, remove it from the sheet too.
+          const { contactPhone: sheetPhone, ...otherDiffs } = patch;
+          const fillPhone = !existing.contactPhone && sheetPhone !== undefined;
+          if (fillPhone) {
+            if (!dryRun) await ctx.db.patch(existing._id, { contactPhone: sheetPhone });
+            phonesFilled++;
+          }
+          if (!fillPhone || Object.keys(otherDiffs).length > 0) {
+            skippedAdminEdited.push({ importKey: existing.importKey, displayName: existing.displayName });
+          }
           seated = existing;
         } else {
           if (!dryRun) await ctx.db.patch(existing._id, patch);
@@ -276,7 +288,8 @@ export const importParties = mutation({
     if (skippedAdminEdited.length > 0) {
       warnings.push(
         `${skippedAdminEdited.length} party/parties differ from the sheet but were edited in /admin, so the ` +
-          `sheet was ignored for them: ${skippedAdminEdited.map((p) => p.displayName).join(", ")}. ` +
+          `sheet was ignored for them (apart from filling a missing phone): ` +
+          `${skippedAdminEdited.map((p) => p.displayName).join(", ")}. ` +
           `Update the sheet to match, or the two will keep drifting apart.`,
       );
     }
@@ -292,7 +305,7 @@ export const importParties = mutation({
       );
     }
 
-    return { created, updated, unchanged, guestsNamed, missingFromCsv, warnings };
+    return { created, updated, unchanged, guestsNamed, phonesFilled, missingFromCsv, warnings };
   },
 });
 
