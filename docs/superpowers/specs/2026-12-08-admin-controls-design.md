@@ -1,6 +1,6 @@
 # /admin guest list controls
 
-Status: approved by Lucien, 8 December 2026. Mockup: Paper, page "Admin controls", the "Status tabs" artboard.
+Status: approved by Lucien, 8 December 2026. Mockup: Paper, page "Admin controls", the "Status tabs" artboard. The later "C" boards (Clear for the team, Status key, Phone, Composer) and the section "Clear for a first-time team" below replace the tabs and the Invitation column described here.
 
 ## Why
 
@@ -185,7 +185,9 @@ Today a WhatsApp run is always an invitation. The composer forces the kind (`con
 - Template: one new Meta template, named by a new env var `WHATSAPP_REMINDER_TEMPLATE`, in the same language as the invitation. Body params `display_name`, `password` and `reply_by`, and a URL button to the party's link, as the invitation has. My call: one template for everyone, with no header image and no list of events. The invitation needs one template per mix of events; a reminder doesn't repeat the events, so one approval covers every party.
 - Wording is Lucien's to write and submit in Meta. A starting draft (the sample uses the fake password from the invitation's sample):
 
-  > Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. Please reply by {{reply_by}}. The password for the site is {{password}}.
+  > Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} The password for the site is {{password}}.
+
+  `reply_by` is already a whole sentence ("Please reply by Tuesday 1 June 2027."), so the template doesn't repeat "Please reply by".
 
 - Send: `sendTemplate` (`convex/whatsapp/send.ts`) picks the template by the send's kind. Invitations keep `${WHATSAPP_INVITE_TEMPLATE}_${eventsKey}` and the header image; reminders use `WHATSAPP_REMINDER_TEMPLATE` as is, with no header. A missing reminder template is handled the way a missing invitation template is today.
 - Composer: the kind picker works on WhatsApp too. The WhatsApp preview shows the reminder text when the kind is reminder.
@@ -210,13 +212,68 @@ Nothing new is needed on the server for this. It already records:
 
 The gap today is that only the timeline and Recent sends show WhatsApp delivered and read. The Invitation column fixes that.
 
-Fix the stale comment at `convex/rsvp.ts:494` that says WhatsApp has no read signal.
+Fix the stale comment at `convex/rsvp.ts:485-486` that says WhatsApp has no read signal.
+
+### Clear for a first-time team
+
+Added 8 December 2026, after Lucien: "The status of each guest should be EXTREMELY clear. A team of people is going to be sending invitations. They've never seen the /admin pages." Paper boards (the "C" set): Clear for the team, Status key, Phone, Composer. Where this section and the ones above disagree, this one wins.
+
+**Tabs.** Four stages plus Everyone, each party in exactly one of the four. Each tab is a card with a dot, a big count and a one-line hint.
+
+| Tab | Rule (first match wins) | Hint and primary action |
+| --- | --- | --- |
+| Replied | `hasReplied` | "Done, nothing to do." No action. |
+| Problems | not replied, no invitation went out (`reachedThem`), and at least one bounced, was reported as spam or failed | "Didn't arrive, needs a fix." No bulk action; each row says what to fix. |
+| Need inviting | not replied, no invitation went out | "Nothing sent yet." **Send invitation to 12** |
+| Waiting for a reply | not replied, an invitation went out | "Invited, no answer yet." **Send reminder to 27** |
+| Everyone | every party | No action. |
+
+"Waiting for a reply" joins the old "Seen, no reply" and "Invited, no visit"; the status on each row now says which. "Problems" replaces "Needs attention" and no longer overlaps another tab, so the four counts add up to Everyone.
+
+Under the tabs, the picked tab's hint bar (amber for Waiting) says what the tab holds and what to do, with the tab's one primary button: "These 27 got the invitation but haven't said yes or no. If it's been a few days, send a gentle reminder. Anyone reminded in the last 7 days is skipped for you."
+
+**One status per party.** The table's "Where it's at" column shows one coloured pill and, under it, how and by whom: "WhatsApp · sent by Sam · 4 days ago". First match wins:
+
+| Colour | Status | When | Next-step button |
+| --- | --- | --- | --- |
+| Green | Replied | `hasReplied` | none ("Nothing to do") |
+| Red | Didn't arrive (email bounced) | no invitation went out; the latest email bounced or was reported as spam | Fix the email |
+| Red | Couldn't send on WhatsApp | no invitation went out; the latest WhatsApp failed (wrong number, not on WhatsApp) | Try email instead |
+| Grey | Not sent yet | no invite send at all | **Send invitation** (the one dark button in the key) |
+| Amber | Reminded, no reply yet | a reminder went out in the last 7 days | none: "Can remind again on 13 Dec" |
+| Amber | Opened the website, no reply yet | `lastVisitAt` set | Send reminder |
+| Amber | Read it, no reply yet | WhatsApp read, or email opened | Send reminder |
+| Amber | Arrived, not read yet | delivered | Send reminder |
+| Grey | Sent, not arrived yet | sent a day or more ago, never delivered | Check the number |
+| Grey | Sending now | queued, or sent less than a day ago and not yet delivered | none ("Nothing to do") |
+
+The row's button does the step for that one party: Send invitation and Send reminder open the composer with that party picked; Check the number and Fix the email open the party drawer on the contact field; Try email instead opens the composer for that party on email.
+
+**Four dots.** Next to the status, four dots in a line: Sent, Arrived, Seen, Replied. Green tick: this step happened. Amber ring: waiting here. Grey ring: not yet. Red cross: it failed here, and the row says how to fix it. Seen means a WhatsApp read, an email open, or a visit to the site. The column header names the four steps once; on phones each dot has its label.
+
+**Sent by.** The sub-line names who sent it, from the campaign's `createdBy` (an admin email): the account's name, or the part of the email before the @ when there is none. The composer says it too: "Nothing goes out until you press this. Sent by Sam."
+
+**Help on the page.**
+- A "New here? How this page works" guide above the title, in three steps: pick a tab; press the button on a row, or tick several and use the bar at the bottom; watch the status, it changes by itself. "Got it" hides it for that browser (local storage, wrapped in try/catch).
+- "What do these colours mean?" next to the title opens the status key: every status, what it means and what its button does, then the dots. Same content as the Status key board.
+
+**Composer.** It opens on a summary, not a form:
+- "Send invitations to 12 guests" (or reminders), and "We pick WhatsApp when we have their number, email when we don't."
+- What will happen: "8 by WhatsApp. Each gets their own card with their name on it." "3 by email. No phone number, so we use their email." "1 skipped: no phone or email" with the names and how to fix it. Every other skip reason lists the same way.
+- "See exactly what they'll get" opens today's previews.
+- One big button, "Send 11 invitations".
+- After it's pressed: "Sending 11 invitations", a progress bar ("4 of 11 out"), and a green banner: "You can close this now. Sending carries on without you. Each guest's row updates by itself when the message arrives, is read, and when they reply." Then Close and "Watch them in Waiting". (The Paper board lacks these two buttons: Paper's tool limit ran out mid-board.)
+
+The automatic channel pick changes the build: one press may start two runs, one per channel. It waits on Lucien's yes; without it, the composer keeps its channel toggle and the summary shows one channel.
+
+**Phones.** The tab cards become chips in one row that scrolls sideways. The hint bar keeps its full-width primary button. Each party is a card: tick box, name, side and seats, the status pill and sub-line, the four labelled dots, and a full-width next-step button. The selection bar sticks to the bottom: "1 selected", "Send reminder to 1", ✕.
 
 ### Tests
 
 Update the tests that pin today's labels and layout: `bulk-actions-bar.test.tsx`, `guest-list-table.test.tsx`, `email-composer.test.tsx`, `funnel-strip.test.tsx` (it moves), `src/lib/schemas/admin-search.test.ts` (new `tab`), and `e2e/admin/whatsapp-invites.spec.ts` ("Send email"). Add:
 
-- unit: the tab rules (each party in exactly one of the five; a visit with no invitation lands in Not invited; Needs attention clears once a resend arrives), counts follow filters, `latestInvite` for each case in the table above, `latestReminder`;
+- unit: the tab rules (each party in exactly one of the four; a visit with no invitation lands in Need inviting; Problems clears once a resend goes out), counts follow filters, `latestInvite` for each case in the table above, `latestReminder`;
+- unit: the status for each row of the status table, in its order, with the next-step button and the four dots it gives;
 - unit, reminders: `skipReasonFor` on WhatsApp for a reminder (not invited, reminded recently, an earlier hand-marked invitation counts as invited); `numberSkipReason` never says "already sent" for a reminder; reminded recently across channels (an email reminder 3 days ago skips a WhatsApp reminder; 8 days ago doesn't; a bounced one doesn't count); the include switch lets them through;
 - `send.test.ts`: a reminder uses `WHATSAPP_REMINDER_TEMPLATE` with no header and no events suffix; an invitation is unchanged;
 - composer: Reminder can be picked on WhatsApp and shows the reminder preview; the include switch shows for reminders when someone was reminded in the last 7 days;
@@ -240,4 +297,9 @@ Both branch off main after #40 and #42 merge, since all three touch the composer
 
 ## Open questions
 
-None. Both earlier ones were answered on 8 December 2026 (see "Decided by Lucien").
+The two earlier ones were answered on 8 December 2026 (see "Decided by Lucien"). New, from "Clear for a first-time team":
+
+1. Composer picks the channel per guest (WhatsApp if we have a number, else email), or keeps the toggle?
+2. Who is on the team, and do they each get their own login? Each one signs up, verifies their email and goes in `ADMIN_EMAILS`.
+3. Does each person look after certain guests (a "Mine" filter), or does everyone work the whole list?
+4. Phones, laptops, or both?
