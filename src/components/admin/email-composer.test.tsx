@@ -320,6 +320,8 @@ describe("EmailComposerDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: "See exactly what they'll get" }));
     const bubble = screen.getByRole("figure", { name: "WhatsApp message" });
     expect(bubble).toHaveTextContent("Hi Rae & Cherif, a gentle nudge from Laura & Lucien.");
+    expect(bubble).toHaveTextContent("Please reply when you can. Thank you!");
+    expect(bubble).not.toHaveTextContent("password");
     expect(within(bubble).queryByRole("img")).not.toBeInTheDocument();
   });
 
