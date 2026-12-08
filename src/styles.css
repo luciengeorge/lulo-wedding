@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* Relative to this stylesheet: scan only src/ so builds outside a git worktree
+   (such as the .e2e/app mirror) never fall back to scanning symlinked node_modules. */
+@import "tailwindcss" source(".");
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";

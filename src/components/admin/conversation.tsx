@@ -1,13 +1,15 @@
+import type { OptimisticLocalStore } from "convex/browser";
 import type { FunctionReturnType } from "convex/server";
 
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
+import type { Id } from "@/../convex/_generated/dataModel";
+
 import { api } from "@/../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { SEND_STATUS_LABEL } from "@/lib/party-labels";
@@ -19,9 +21,13 @@ import { RelativeTime, useNow } from "./relative-time";
 import { WhatsAppBubble, WhatsAppTick } from "./whatsapp-composer";
 
 type Message = FunctionReturnType<typeof api.whatsapp.inbox.conversation>[number];
+/** A reply the server refused, kept here so it can be sent again. */
+type Unsent = { id: string; text: string; error: string };
 
 /** Meta's download takes a moment after the message lands; past this, a file with no copy was not saved. */
 const SAVING_MS = 2 * 60 * 1000;
+const BUBBLE = "max-w-[85%] shrink-0 gap-1 px-2.5 py-1.5 text-[14px] leading-[19px]";
+const CAPTION = "flex flex-wrap items-center justify-end gap-x-1.5 text-[11px] text-muted-foreground";
 const FILE_LABEL = { image: "Photo", sticker: "Sticker", audio: "Voice message", video: "Video", document: "Document" };
 
 export function messageText({ kind, body }: Pick<Message, "kind" | "body">) {
@@ -66,7 +72,7 @@ function Content({ message }: { message: Message }) {
 /** Uncertain comes first: those rows also say "sent". */
 function Status({ message }: { message: Message }) {
   if (message.uncertain) return <span className="text-destructive">May not have gone</span>;
-  if (message.status === "failed") return <span className="text-destructive">Not sent: {message.error}</span>;
+  if (message.status === "failed") return <span className="text-destructive">Not sent</span>;
   if (!message.status || message.status === "queued") return <span>Sending</span>;
   return (
     <span>
@@ -76,16 +82,71 @@ function Status({ message }: { message: Message }) {
   );
 }
 
+function NotSent({ error, onRetry }: { error: string | undefined; onRetry?: () => void }) {
+  return (
+    <p className="flex items-center gap-1.5 self-end text-[12px] text-destructive">
+      {error}
+      {onRetry ? (
+        <Button type="button" variant="link" size="xs" className="h-auto px-0" onClick={onRetry}>
+          Try again
+        </Button>
+      ) : null}
+    </p>
+  );
+}
+
+/** Puts a reply in the thread as sending before the server has it. */
+function showReply(store: OptimisticLocalStore, { phone, text }: { phone: string; text: string }) {
+  const current = store.getQuery(api.whatsapp.inbox.conversation, { phone });
+  if (current === undefined) return;
+  const now = Date.now();
+  store.setQuery(api.whatsapp.inbox.conversation, { phone }, [
+    ...current,
+    {
+      _id: crypto.randomUUID() as Id<"whatsappMessages">,
+      _creationTime: now,
+      phone,
+      direction: "out",
+      kind: "text",
+      body: text,
+      at: now,
+      status: "queued",
+      mediaUrl: null,
+    },
+  ]);
+}
+
+/** Moves a failed reply to the end of the thread as sending again. */
+function showRetry(store: OptimisticLocalStore, phone: string, messageId: Id<"whatsappMessages">) {
+  const current = store.getQuery(api.whatsapp.inbox.conversation, { phone });
+  const failed = current?.find((message) => message._id === messageId);
+  if (current === undefined || failed === undefined) return;
+  store.setQuery(api.whatsapp.inbox.conversation, { phone }, [
+    ...current.filter((message) => message._id !== messageId),
+    { ...failed, status: "queued", at: Date.now(), error: undefined, errorCode: undefined, failedAt: undefined },
+  ]);
+}
+
 function scrollToEnd(end: HTMLLIElement | null) {
   const list = end?.parentElement;
   if (list) list.scrollTop = list.scrollHeight;
 }
 
-function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: number | undefined }) {
-  const reply = useMutation(api.whatsapp.inbox.replyWhatsApp);
+const COARSE = "(pointer: coarse)";
+
+function watchPointer(onChange: () => void) {
+  const query = window.matchMedia(COARSE);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const isTouch = () => window.matchMedia(COARSE).matches;
+
+function ReplyBox({ lastInboundAt, onSend }: { lastInboundAt: number | undefined; onSend: (text: string) => void }) {
   const now = useNow();
   const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+  // On phones Return adds a line, as in WhatsApp, and the Send button sends.
+  const touch = useSyncExternalStore(watchPointer, isTouch, () => false);
 
   if (lastInboundAt === undefined || now - lastInboundAt >= WHATSAPP_REPLY_WINDOW_MS) {
     return (
@@ -97,17 +158,7 @@ function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: numb
     );
   }
 
-  async function send() {
-    setSending(true);
-    try {
-      await reply({ phone, text });
-      setText("");
-    } catch (error) {
-      toast.error("Could not send your reply", { description: convexErrorMessage(error) });
-    } finally {
-      setSending(false);
-    }
-  }
+  const canSend = text.trim() !== "";
 
   return (
     <form
@@ -115,20 +166,31 @@ function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: numb
       className="flex items-end gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        void send();
+        onSend(text.trim());
+        setText("");
       }}
     >
       <Textarea
         aria-label="Your reply"
         placeholder="Write a reply"
         maxLength={WHATSAPP_MAX_REPLY}
-        readOnly={sending}
         value={text}
         onChange={(event) => setText(event.target.value)}
+        enterKeyHint={touch ? "enter" : "send"}
+        onKeyDown={(event) => {
+          if (touch || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          const box = event.currentTarget;
+          if (event.metaKey || event.ctrlKey) {
+            box.setRangeText("\n", box.selectionStart, box.selectionEnd, "end");
+            setText(box.value);
+          } else if (canSend) {
+            box.form?.requestSubmit();
+          }
+        }}
         className="max-h-40 min-h-9 resize-none bg-background py-1.5 md:text-[13px]"
       />
-      <Button type="submit" size="sm" disabled={text.trim() === "" || sending}>
-        {sending ? <Spinner /> : null}
+      <Button type="submit" size="sm" disabled={!canSend}>
         Send
       </Button>
     </form>
@@ -146,6 +208,11 @@ const isVisible = () => document.visibilityState === "visible";
 export function Conversation({ phone, className }: { phone: string; className?: string }) {
   const messages = useQuery(api.whatsapp.inbox.conversation, { phone });
   const markSeen = useMutation(api.whatsapp.inbox.markConversationSeen);
+  const [unsent, setUnsent] = useState<Unsent[]>([]);
+  const reply = useMutation(api.whatsapp.inbox.replyWhatsApp).withOptimisticUpdate(showReply);
+  const retry = useMutation(api.whatsapp.inbox.retryReply).withOptimisticUpdate((store, { messageId }) =>
+    showRetry(store, phone, messageId),
+  );
   const inbound = messages?.filter((message) => message.direction === "in") ?? [];
   // Keyed on the newest unseen message, so one that lands as an earlier mark settles is marked too.
   const unseen = inbound.filter((message) => message.seenAt === undefined).pop()?._id;
@@ -157,33 +224,68 @@ export function Conversation({ phone, className }: { phone: string; className?: 
 
   if (messages === undefined) return <Skeleton className="h-24 w-full" aria-busy />;
 
+  async function send(text: string) {
+    try {
+      await reply({ phone, text });
+    } catch (error) {
+      setUnsent((list) => [...list, { id: crypto.randomUUID(), text, error: convexErrorMessage(error) }]);
+    }
+  }
+
+  function sendAgain({ id, text }: Unsent) {
+    setUnsent((list) => list.filter((item) => item.id !== id));
+    void send(text);
+  }
+
+  async function resend(messageId: Id<"whatsappMessages">) {
+    try {
+      await retry({ messageId });
+    } catch (error) {
+      toast.error("Could not send it again", { description: convexErrorMessage(error) });
+    }
+  }
+
   return (
     <div className={cn("flex min-h-0 flex-col gap-3", className)}>
-      {messages.length > 0 ? (
+      {messages.length > 0 || unsent.length > 0 ? (
         <ol className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto rounded-md bg-whatsapp-chat p-3">
           {messages.map((message) => (
             <li key={message._id} className="contents">
-              <WhatsAppBubble
-                mine={message.direction === "out"}
-                className="max-w-[85%] shrink-0 gap-1 px-2.5 py-1.5 text-[14px] leading-[19px]"
-              >
+              <WhatsAppBubble mine={message.direction === "out"} className={BUBBLE}>
                 <Content message={message} />
-                <figcaption className="flex flex-wrap items-center justify-end gap-x-1.5 text-[11px] text-muted-foreground">
+                <figcaption className={CAPTION}>
                   <RelativeTime at={message.at} />
                   {message.direction === "out" ? <Status message={message} /> : null}
                 </figcaption>
               </WhatsAppBubble>
+              {message.direction === "out" && message.status === "failed" ? (
+                <NotSent
+                  error={message.error}
+                  onRetry={message.uncertain ? undefined : () => void resend(message._id)}
+                />
+              ) : null}
+            </li>
+          ))}
+          {unsent.map((item) => (
+            <li key={item.id} className="contents">
+              <WhatsAppBubble mine className={BUBBLE}>
+                <p className="whitespace-pre-line">{item.text}</p>
+                <figcaption className={CAPTION}>
+                  <span className="text-destructive">Not sent</span>
+                </figcaption>
+              </WhatsAppBubble>
+              <NotSent error={item.error} onRetry={() => sendAgain(item)} />
             </li>
           ))}
           {/* Mounts anew with each message, which is what scrolls the list to its end. */}
-          <li key={messages.length} ref={scrollToEnd} aria-hidden />
+          <li key={messages.length + unsent.length} ref={scrollToEnd} aria-hidden />
         </ol>
       ) : (
         <p className="text-[12.5px] text-muted-foreground">No messages yet.</p>
       )}
       <ReplyBox
-        phone={phone}
         lastInboundAt={inbound.length > 0 ? Math.max(...inbound.map((message) => message.at)) : undefined}
+        onSend={(text) => void send(text)}
       />
     </div>
   );

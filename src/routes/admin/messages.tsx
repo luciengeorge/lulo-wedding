@@ -9,7 +9,6 @@ import { Conversation, messageText } from "@/components/admin/conversation";
 import { RelativeTime } from "@/components/admin/relative-time";
 import { displayPhone } from "@/components/admin/whatsapp-composer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { maskPhone } from "@/lib/phones";
 import { seo } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
@@ -29,8 +28,7 @@ export const Route = createFileRoute("/admin/messages")({
 
 type Item = FunctionReturnType<typeof api.whatsapp.inbox.conversations>[number];
 
-const who = (item: Item) =>
-  item.parties.map((party) => party.displayName).join(" and ") || `Unknown number ${maskPhone(item.phone)}`;
+const who = (item: Item) => item.parties.map((party) => party.displayName).join(" and ") || displayPhone(item.phone);
 
 function MessagesPage() {
   const { c } = Route.useSearch();

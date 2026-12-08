@@ -203,6 +203,13 @@ export const settleReply = internalMutation({
   },
 });
 
+async function requireReplyWindow(ctx: MutationCtx, phone: string, now: number): Promise<void> {
+  const messages = await phoneRows(ctx, phone).collect();
+  if (!messages.some((message) => message.direction === "in" && now - message.at < WHATSAPP_REPLY_WINDOW_MS)) {
+    throw new ConvexError("WhatsApp only lets us reply within 24 hours of their last message.");
+  }
+}
+
 /**
  * A reply to a guest, typed in /admin. WhatsApp takes free text only within 24
  * hours of the guest's last message, so a later one is refused here first.
@@ -219,10 +226,7 @@ export const replyWhatsApp = mutation({
     }
 
     const now = Date.now();
-    const messages = await phoneRows(ctx, phone).collect();
-    if (!messages.some((message) => message.direction === "in" && now - message.at < WHATSAPP_REPLY_WINDOW_MS)) {
-      throw new ConvexError("WhatsApp only lets us reply within 24 hours of their last message.");
-    }
+    await requireReplyWindow(ctx, phone, now);
 
     const messageId = await ctx.db.insert("whatsappMessages", {
       phone,
@@ -235,6 +239,30 @@ export const replyWhatsApp = mutation({
     });
     await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendReply, { messageId, to: phone, text: body });
     return messageId;
+  },
+});
+
+/** Sends a failed reply again. An uncertain one may have reached them, so it is never resent. */
+export const retryReply = mutation({
+  args: { messageId: v.id("whatsappMessages") },
+  returns: v.null(),
+  handler: async (ctx, { messageId }) => {
+    await requireAdmin(ctx);
+    const row = await ctx.db.get(messageId);
+    if (row?.direction !== "out" || row.status !== "failed" || row.uncertain || !row.body) {
+      throw new ConvexError("That reply cannot be sent again.");
+    }
+    const now = Date.now();
+    await requireReplyWindow(ctx, row.phone, now);
+    await ctx.db.patch(messageId, {
+      status: "queued",
+      at: now,
+      failedAt: undefined,
+      error: undefined,
+      errorCode: undefined,
+    });
+    await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendReply, { messageId, to: row.phone, text: row.body });
+    return null;
   },
 });
 
