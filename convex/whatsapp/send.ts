@@ -91,7 +91,9 @@ async function graph(config: Credentials, path: string, init: RequestInit = {}) 
 
 /**
  * An invitation carries the party's card as its header and names the events in
- * its template; a reminder has neither and shares the body params and button.
+ * its template; a reminder has neither. Nor does it carry the password: its button
+ * opens the party's own page, which needs none, and Meta refuses a short message
+ * built around a password as a login code.
  */
 function sendTemplate(
   config: Setup,
@@ -117,7 +119,9 @@ function sendTemplate(
           type: "body",
           parameters: [
             { type: "text", parameter_name: "display_name", text: message.params.displayName },
-            { type: "text", parameter_name: "password", text: config.password },
+            ...(message.kind === "invite"
+              ? [{ type: "text", parameter_name: "password", text: config.password }]
+              : []),
             { type: "text", parameter_name: "reply_by", text: message.params.replyBy },
           ],
         },
