@@ -24,7 +24,7 @@ export function RsvpShell({ children, aside }: { children: ReactNode; aside?: Re
       {aside ? (
         // On a laptop the invitation sits beside the form instead of above it, so the
         // page is not a thin strip down the middle of an empty sheet.
-        <div className="relative w-full max-w-[430px] px-5 lg:grid lg:max-w-[1088px] lg:grid-cols-[368px_560px] lg:justify-between lg:gap-16 lg:px-6">
+        <div className="relative w-full max-w-[430px] px-5 lg:grid lg:max-w-[1088px] lg:grid-cols-[minmax(0,368px)_560px] lg:justify-between lg:gap-16 lg:px-6">
           <div className="lg:sticky lg:top-24 lg:self-start">{aside}</div>
           <div className="mt-7 lg:mt-0">{children}</div>
         </div>
@@ -35,20 +35,20 @@ export function RsvpShell({ children, aside }: { children: ReactNode; aside?: Re
   );
 }
 
-/** The password page's branches, at the corners. Only where there is room: on a phone they would sit on the form. */
+/** The password page's branches, at the corners. Only where the margin can hold them, or they sit on the monogram. */
 function OliveBranches() {
   return (
     <>
       <div
         aria-hidden
-        className="lulo-sway pointer-events-none absolute -top-12 -left-14 hidden w-[236px] lg:block"
+        className="lulo-sway pointer-events-none absolute -top-12 -left-14 hidden w-[150px] xl:block 2xl:w-[236px]"
         style={{ "--sway-duration": "13s" } as React.CSSProperties}
       >
         <img alt="" src="/art/olive-branch.webp" className="block w-full" />
       </div>
       <div
         aria-hidden
-        className="lulo-sway pointer-events-none absolute -right-14 -bottom-12 hidden w-[236px] lg:block"
+        className="lulo-sway pointer-events-none absolute -right-14 -bottom-12 hidden w-[150px] xl:block 2xl:w-[236px]"
         style={
           { "--sway-duration": "16s", "--sway-delay": "-4s", "--sway-origin": "bottom right" } as React.CSSProperties
         }

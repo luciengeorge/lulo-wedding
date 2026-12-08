@@ -325,7 +325,7 @@ function ReplyForm({
 
         {drafts.some((guest) => !guest.guestId) ? (
           <p className="mt-3.5 px-3 text-center font-display text-[15px] leading-[22px] text-faded italic">
-            Your invitation is for {party.headCount}. Leave a card blank if that place is not being used.
+            Your invitation is for {party.headCount}. Leave a place blank if no one is taking it.
           </p>
         ) : null}
 
