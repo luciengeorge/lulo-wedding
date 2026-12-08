@@ -126,8 +126,7 @@ export function StatusLine({
         </>
       );
   } else if (status.key === "notSent") {
-    const reachable = party.contactEmail || party.contactPhone || party.guestPhones.length > 0;
-    line = reachable ? "Nobody has invited them yet" : "No phone or email yet";
+    line = status.next.kind === "addContact" ? "No phone or email yet" : "Nobody has invited them yet";
   } else if (status.key === "reminded" && reminder) {
     line = (
       <>
@@ -271,6 +270,8 @@ export function stepLook(next: NextStep): StepLook | null {
       return { label: "Fix the email" };
     case "tryEmail":
       return { label: "Try email instead" };
+    case "addContact":
+      return { label: "Add a phone or email" };
     default:
       return null;
   }

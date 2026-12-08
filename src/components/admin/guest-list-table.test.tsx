@@ -534,12 +534,24 @@ describe("GuestListTable tabs", () => {
 describe("GuestCardList", () => {
   it("shows a card per party with its status, labelled dots and a full-width button", () => {
     const onStep = vi.fn();
-    render(<Harness rows={[party({ displayName: "Amal" }, "p1")]} onStep={onStep} cards />);
+    render(
+      <Harness rows={[party({ displayName: "Amal", contactEmail: "amal@example.com" }, "p1")]} onStep={onStep} cards />,
+    );
     expect(screen.getByText("Laura's side · 4 seats · Wedding")).toBeInTheDocument();
     expect(screen.getByText("Not sent yet")).toBeInTheDocument();
     expect(screen.getByText("Replied")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send invitation: Amal Haddad" }));
     expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Amal" }), { kind: "sendInvitation" });
+  });
+
+  it("asks for a phone or email before an invitation, for a party with neither", () => {
+    const onStep = vi.fn();
+    render(<Harness rows={[party({ displayName: "Sami" }, "p1")]} onStep={onStep} cards />);
+    expect(screen.getByText("Not sent yet")).toBeInTheDocument();
+    expect(screen.getByText("No phone or email yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Send invitation/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add a phone or email: Sami Haddad" }));
+    expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Sami" }), { kind: "addContact" });
   });
 
   it("ticks one card, or every card the filters show", () => {

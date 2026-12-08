@@ -187,7 +187,8 @@ export type NextStep =
   | { kind: "sendReminder" }
   | { kind: "checkContact"; channel: Channel }
   | { kind: "fixEmail" }
-  | { kind: "tryEmail" };
+  | { kind: "tryEmail" }
+  | { kind: "addContact" };
 
 /** Sent, Arrived, Seen, Replied. "pending" is a step on its way that needs nothing from anyone. */
 export type DotState = "done" | "waiting" | "pending" | "notYet" | "failed";
@@ -232,12 +233,19 @@ function progressDots(arrived: boolean, seen: boolean): Dots {
   return steps.map((done, index) => (done ? "done" : index === waiting ? "waiting" : "notYet")) as Dots;
 }
 
+/** The fields that say whether a party can be reached at all. */
+export type ContactParty = { contactEmail?: string; contactPhone?: string; guestPhones?: readonly unknown[] };
+
+export function hasContact(party: ContactParty): boolean {
+  return Boolean(party.contactEmail?.trim() || party.contactPhone?.trim() || party.guestPhones?.length);
+}
+
 /**
  * The one status a row shows, first match wins, with its button and dots.
  * `now` comes in so "Sending now" turns into "Sent, not arrived yet" a day on,
  * and the tests need no clock.
  */
-export function statusOf(party: TrackedParty, now: number): PartyStatus {
+export function statusOf(party: TrackedParty & ContactParty, now: number): PartyStatus {
   if (hasReplied(party)) return status("replied", { kind: "none" }, ["done", "done", "done", "done"]);
 
   const invite = party.latestInvite;
@@ -248,7 +256,9 @@ export function statusOf(party: TrackedParty, now: number): PartyStatus {
     if (party.inviteFailed && invite?.channel === "whatsapp") {
       return status("whatsAppFailed", { kind: "tryEmail" }, ["done", "failed", "notYet", "notYet"]);
     }
-    return status("notSent", { kind: "sendInvitation" }, ["notYet", "notYet", "notYet", "notYet"]);
+    // With nothing to send it to, the composer could only skip them.
+    const next: NextStep = hasContact(party) ? { kind: "sendInvitation" } : { kind: "addContact" };
+    return status("notSent", next, ["notYet", "notYet", "notYet", "notYet"]);
   }
 
   const visited = party.lastVisitAt !== undefined;

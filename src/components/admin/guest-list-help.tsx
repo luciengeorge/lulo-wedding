@@ -112,7 +112,7 @@ const MEANING: Record<StatusKey, string> = {
   visited: "They looked at the site but didn't say yes or no.",
   arrived: "It reached their phone or inbox. Give it a few days.",
   reminded: "We sent a nudge. You can nudge again after 7 days.",
-  notSent: "Nobody has invited them yet.",
+  notSent: "Nobody has invited them yet. With no phone or email, the button says Add a phone or email.",
   sending: "It's going out. You can close the page.",
   notArrived: "A day on, their phone or inbox hasn't confirmed it.",
   emailBounced: "The email address is wrong or the inbox is full.",

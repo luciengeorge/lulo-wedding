@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { FilterableParty, LatestInvite, RsvpGuest, RsvpParty, TrackedParty } from "./party-filters";
+import type { ContactParty, FilterableParty, LatestInvite, RsvpGuest, RsvpParty, TrackedParty } from "./party-filters";
 
 import {
   deriveRsvp,
@@ -240,7 +240,7 @@ describe("tabOf", () => {
 });
 
 describe("statusOf", () => {
-  const cases: [string, TrackedParty, string, string, string[]][] = [
+  const cases: [string, TrackedParty & ContactParty, string, string, string[]][] = [
     ["replied", invitedWith({}, { respondedAt: NOW }), "Replied", "none", ["done", "done", "done", "done"]],
     [
       "email bounced",
@@ -256,7 +256,14 @@ describe("statusOf", () => {
       "tryEmail",
       ["done", "failed", "notYet", "notYet"],
     ],
-    ["not sent", notInvited, "Not sent yet", "sendInvitation", ["notYet", "notYet", "notYet", "notYet"]],
+    [
+      "not sent",
+      { ...notInvited, contactPhone: "+44 7700 900123" },
+      "Not sent yet",
+      "sendInvitation",
+      ["notYet", "notYet", "notYet", "notYet"],
+    ],
+    ["not sent, no phone or email", notInvited, "Not sent yet", "addContact", ["notYet", "notYet", "notYet", "notYet"]],
     [
       "reminded",
       invitedWith({ status: "read" }, { latestReminder: { channel: "whatsapp", at: NOW - 2 * DAY } }),
@@ -337,6 +344,16 @@ describe("statusOf", () => {
       if (expected) expect(tone).toBe(expected);
       else expect(["amber", "grey"]).toContain(tone);
     }
+  });
+
+  it("asks for a phone or email first, from any phone a guest of the party has", () => {
+    expect(statusOf(notInvited, NOW).next).toEqual({ kind: "addContact" });
+    expect(statusOf({ ...notInvited, contactEmail: "  " }, NOW).next).toEqual({ kind: "addContact" });
+    expect(statusOf({ ...notInvited, contactEmail: "sam@example.com" }, NOW).next).toEqual({ kind: "sendInvitation" });
+    expect(statusOf({ ...notInvited, guestPhones: [{ phone: "+44 7700 900123" }] }, NOW).next).toEqual({
+      kind: "sendInvitation",
+    });
+    expect(tabOf(notInvited)).toBe("needInviting");
   });
 
   it("checks the email address, not a number, for an email that never arrived", () => {

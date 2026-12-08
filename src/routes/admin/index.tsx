@@ -184,6 +184,8 @@ function GuestListPage() {
         return openForm(party, step.channel === "email" ? "contactEmail" : "contactPhone");
       case "fixEmail":
         return openForm(party, "contactEmail");
+      case "addContact":
+        return openForm(party, "contactPhone");
     }
   };
 
