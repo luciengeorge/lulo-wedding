@@ -685,26 +685,26 @@ describe("whatsAppInviteParams", () => {
   const party = { ...PARTY, _id: "p1" as Id<"parties">, _creationTime: 1 };
   const eventsOf = (flags: Partial<typeof PARTY>) => whatsAppInviteParams({ ...party, ...flags }, []).events;
 
-  it("names each event with its date, lower-cased", () => {
-    expect(eventsOf({})).toBe("the wedding on Saturday 17 July 2027");
-    expect(eventsOf({ invitedToWedding: false, invitedToBrunch: true })).toBe("the brunch on Sunday 18 July 2027");
+  it("names each event with its date, as the email heads it", () => {
+    expect(eventsOf({})).toBe("the Wedding on Saturday 17 July 2027");
+    expect(eventsOf({ invitedToWedding: false, invitedToBrunch: true })).toBe("the Brunch on Sunday 18 July 2027");
     expect(eventsOf({ invitedToWedding: false, invitedToPreWedding: true })).toBe(
-      "the pre-wedding on Thursday 15 July 2027",
+      "the Pre-wedding on Thursday 15 July 2027",
     );
   });
 
   it("joins two events with and, three with commas and a final and", () => {
     expect(eventsOf({ invitedToPreWedding: true })).toBe(
-      "the pre-wedding on Thursday 15 July 2027 and the wedding on Saturday 17 July 2027",
+      "the Pre-wedding on Thursday 15 July 2027 and the Wedding on Saturday 17 July 2027",
     );
     expect(eventsOf({ invitedToPreWedding: true, invitedToBrunch: true })).toBe(
-      "the pre-wedding on Thursday 15 July 2027, the wedding on Saturday 17 July 2027 and the brunch on Sunday 18 July 2027",
+      "the Pre-wedding on Thursday 15 July 2027, the Wedding on Saturday 17 July 2027 and the Brunch on Sunday 18 July 2027",
     );
   });
 
   it("counts events a named guest was invited to further", () => {
     const params = whatsAppInviteParams(party, [{ invitedTo: { preWedding: false, wedding: true, brunch: true } }]);
-    expect(params.events).toBe("the wedding on Saturday 17 July 2027 and the brunch on Sunday 18 July 2027");
+    expect(params.events).toBe("the Wedding on Saturday 17 July 2027 and the Brunch on Sunday 18 July 2027");
   });
 
   it("asks for a reply by the deadline, or whenever once there is none", () => {
@@ -1017,7 +1017,7 @@ describe("WhatsApp runs", () => {
         to: num(1),
         params: {
           displayName: "Rae and Cherif",
-          events: "the wedding on Saturday 17 July 2027",
+          events: "the Wedding on Saturday 17 July 2027",
           replyBy: "Please reply when you can.",
           button: `${(await t.run((ctx) => ctx.db.get(a)))?.token}?s=${row._id}`,
         },
