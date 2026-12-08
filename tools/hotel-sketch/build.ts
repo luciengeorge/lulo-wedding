@@ -30,9 +30,6 @@ const WASH: Record<Tone, [string, number]> = {
   roof: ["#8f4f45", 0.68],
   glass: ["#c6d6d5", 0.7],
   lawn: ["#809b47", 0.32],
-  bed: ["#9b0d17", 0.5],
-  rose: ["#d98c93", 0.8],
-  water: ["#c6d6d5", 0.9],
   path: ["#dfcdb4", 0.9],
 };
 const LEAF = "#5d7340";
@@ -225,11 +222,12 @@ function build(variant: Variant) {
   type Item = { depth: number; draw: (t: number) => string; stage: 0 | 1 | 2; ground?: boolean };
   const items: Item[] = [];
   for (const part of parts) {
-    if (!inFrame(part)) continue;
     const stage = part.ground || part.name === "mountains" ? 2 : part.far ? 1 : 0;
-    if (part.faces.length || part.lines)
+    if ((part.faces.length || part.lines) && inFrame(part))
       items.push({ depth: depth(centre(partPoints(part))), draw: (t) => render(part, t), stage, ground: part.ground });
-    for (const t of part.trees ?? []) items.push({ depth: depth(t.at), draw: (time) => tree(t, time), stage: 0 });
+    for (const t of part.trees ?? [])
+      if (inFrame({ name: "tree", faces: [], lines: [[t.at, [t.at[0], t.h, t.at[2]]]] }))
+        items.push({ depth: depth(t.at), draw: (time) => tree(t, time), stage: 0 });
   }
   const STAGES: [from: number, to: number][] = [
     [0.2, 3],

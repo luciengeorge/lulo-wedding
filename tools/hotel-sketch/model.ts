@@ -1,10 +1,9 @@
 /**
- * SPIKE, throwaway. The InterContinental Mzaar and the village round it, as
- * plain geometry. Metres, y up. The pencil sketch (tools/hotel-sketch) and the
- * dot cloud (cloud.ts here) are both drawn from it.
+ * The InterContinental Mzaar and the village round it, as plain geometry.
+ * Metres, y up. build.ts draws the pencil sketch from it.
  */
 export type V = [number, number, number];
-export type Tone = "canvas" | "hill" | "stone" | "wood" | "roof" | "glass" | "lawn" | "bed" | "rose" | "water" | "path";
+export type Tone = "canvas" | "hill" | "stone" | "wood" | "roof" | "glass" | "lawn" | "path";
 /** A flat face: its corners, which way it faces, its colour, and the lines drawn on it. */
 export type Face = { pts: V[]; n: V; tone: Tone | null; lines: V[][]; fine: V[][]; outline: boolean };
 export type Tree = { at: V; h: number; r: number; round?: boolean; pine?: boolean };
@@ -13,7 +12,6 @@ export type Part = {
   faces: Face[];
   lines?: V[][];
   trees?: Tree[];
-  water?: V[][];
   ground?: boolean;
   /** Not one of the things the sketch is framed on. */
   fit?: false;
@@ -925,5 +923,5 @@ export function hotel(): Part[] {
   return parts;
 }
 
-/** Where the pencil sketch looks from, and where the cloud's camera turns about: up the slope to the south-south-west. */
+/** Where the pencil sketch looks from: up the slope to the south-south-west. */
 export const VIEW = { eye: [-55, 58, 205] as V, target: [-5, 30, -5] as V, fov: 26 };
