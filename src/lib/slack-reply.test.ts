@@ -155,6 +155,23 @@ describe("buildReplyMessage", () => {
     expect(text).toContain("🍽 No nuts &lt;!channel&gt;");
   });
 
+  it("cuts a note or dietary need too long for Slack, never inside an escaped character", () => {
+    const long = "&".repeat(5000);
+    const sections = blocksOf(
+      buildReplyMessage(
+        summary({ guestNote: long, guests: replyGuests(party, [guest({ dietaryNotes: long })]) }),
+        progress,
+        seats,
+      ),
+    ).filter((block) => block.type === "section");
+    expect(sections).toHaveLength(2);
+    for (const section of sections) {
+      const text = section.text?.text ?? "";
+      expect(text.length).toBeLessThanOrEqual(3000);
+      expect(text).toMatch(/&amp;…$/);
+    }
+  });
+
   it("draws the progress and the seats per event, leaving out events nobody is asked to", () => {
     const charts = blocksOf(buildReplyMessage(summary(), progress, seats)).filter(
       (block) => block.type === "data_visualization",

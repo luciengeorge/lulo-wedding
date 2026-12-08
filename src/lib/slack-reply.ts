@@ -109,16 +109,20 @@ const ANSWER_MARK: Record<RsvpStatus, string> = { yes: "✅", no: "❌", pending
 /** Slack mrkdwn treats these three as markup; everything else a guest types is shown as is. */
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Slack's section text limit is 3000 characters; a note longer than this is cut, with the rest in /admin. */
-const NOTE_LIMIT = 1500;
-const clip = (text: string) => (text.length > NOTE_LIMIT ? `${text.slice(0, NOTE_LIMIT)}…` : text);
+/**
+ * Slack refuses the whole message when one section passes 3000 characters, so
+ * a long note is cut, with the rest in /admin. Cut after escaping, never inside an entity.
+ */
+const SECTION_LIMIT = 3000;
+const fit = (text: string) =>
+  text.length > SECTION_LIMIT ? `${text.slice(0, SECTION_LIMIT - 1).replace(/&[a-z]*$/, "")}…` : text;
 
 function guestLine(guest: SlackGuest): string {
   const name = escape(`${guest.firstName} ${guest.lastName}`.trim());
   const events = guest.events.map((event) => `${event.label} ${ANSWER_MARK[event.answer]}`).join("   ");
   const lines = [`*${name}*${guest.isPlusOne ? " _(plus one)_" : ""}`, events];
-  if (guest.dietaryNotes?.trim()) lines.push(`🍽 ${escape(clip(guest.dietaryNotes.trim()))}`);
-  return lines.join("\n");
+  if (guest.dietaryNotes?.trim()) lines.push(`🍽 ${escape(guest.dietaryNotes.trim())}`);
+  return fit(lines.join("\n"));
 }
 
 function headline(summary: ReplySummary): string {
@@ -168,15 +172,15 @@ export function buildReplyMessage(summary: ReplySummary, progress: Progress, sea
   const blocks: unknown[] = [
     { type: "header", text: { type: "plain_text", text: `${icon} ${title}`.slice(0, 150), emoji: true } },
   ];
-  if (summary.guests.length > 0) {
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: summary.guests.map(guestLine).join("\n\n") } });
+  for (const guest of summary.guests) {
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: guestLine(guest) } });
   }
   if (summary.guestNote?.trim()) {
-    const quoted = escape(clip(summary.guestNote.trim()))
+    const quoted = escape(summary.guestNote.trim())
       .split("\n")
       .map((line) => `> ${line}`)
       .join("\n");
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: `*Their note*\n${quoted}` } });
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: fit(`*Their note*\n${quoted}`) } });
   }
   blocks.push(
     {

@@ -72,14 +72,11 @@ export const notifyReply = internalAction({
     if (!message) return null;
 
     try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(message),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const response = await post(url, message);
       if (!response.ok) {
         logger.error("slack refused the message", { status: response.status, body: await response.text() });
+        // One block Slack will not take loses the whole message; the headline alone still pings.
+        if (response.status === 400) await post(url, { text: message.text });
       }
     } catch (error) {
       logger.error("slack post failed", { error });
@@ -87,3 +84,11 @@ export const notifyReply = internalAction({
     return null;
   },
 });
+
+const post = (url: string, body: unknown) =>
+  fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });

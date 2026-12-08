@@ -86,11 +86,27 @@ describe("notifyReply", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("swallows a Slack failure rather than failing the job", async () => {
+  it("falls back to the headline alone when Slack refuses the blocks", async () => {
     process.env.SLACK_RSVP_WEBHOOK_URL = WEBHOOK;
-    fetchMock.mockResolvedValueOnce(new Response("invalid_blocks", { status: 400 }));
+    fetchMock
+      .mockResolvedValueOnce(new Response("invalid_blocks", { status: 400 }))
+      .mockResolvedValueOnce(new Response("ok"));
+    const t = setup();
+    const partyId = await seed(t);
+
+    await expect(t.action(internal.slack.notifyReply, { partyId, first: true })).resolves.toBeNull();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, retry] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(retry.body))).toEqual({ text: "Rae & Cherif replied · 1 of 1 parties have replied" });
+  });
+
+  it("swallows a Slack outage rather than failing the job", async () => {
+    process.env.SLACK_RSVP_WEBHOOK_URL = WEBHOOK;
+    fetchMock.mockRejectedValueOnce(new Error("network down"));
     const t = setup();
     const partyId = await seed(t);
     await expect(t.action(internal.slack.notifyReply, { partyId, first: true })).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
