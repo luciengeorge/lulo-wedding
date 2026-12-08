@@ -265,6 +265,9 @@ export function invitedEventLines(party: InvitedParty, guests: readonly { invite
   return partyEvents(party, guests).map((event) => `the ${event.label} on ${EVENT_DATES[event.key]}`);
 }
 
+/** The display name as the WhatsApp invite and its card show it: one line, single spaces. */
+export const inviteName = (displayName: string) => displayName.replace(/\s+/g, " ").trim();
+
 /**
  * The named parameters of the WhatsApp invite template, from the same picked
  * fields as the email. Meta refuses new lines in parameters, so the events
@@ -280,7 +283,7 @@ export function whatsAppInviteParams(
 ): WhatsAppInviteParams {
   const replyBy = replyByDate(options.deadline ?? process.env.RSVP_DEADLINE);
   return {
-    displayName: party.displayName.replace(/\s+/g, " ").trim(),
+    displayName: inviteName(party.displayName),
     eventsKey: partyEvents(party, guests)
       .map((event) => EVENT_LETTERS[event.key])
       .join(""),

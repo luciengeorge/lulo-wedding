@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
 
 import { api, internal } from "../_generated/api";
+import { ART_VERSION } from "../cards/store";
 import schema from "../schema";
 
 const auth = vi.hoisted(() => ({ admin: true }));
@@ -37,7 +38,6 @@ const ENV = {
   WHATSAPP_PHONE_NUMBER_ID: "123456",
   WHATSAPP_INVITE_TEMPLATE: "invite_template",
   WHATSAPP_TEMPLATE_LANGUAGE: "en_GB",
-  WHATSAPP_INVITE_IMAGE_URL: "https://example.com/invite.jpg",
   GUEST_PASSWORD: "sample-password",
 };
 const KEYS = [...Object.keys(ENV), "E2E_CAPTURE_EMAILS", "SITE_URL"];
@@ -97,8 +97,17 @@ async function insertParty(t: T, overrides: Partial<Doc<"parties">> = {}) {
   );
 }
 
+async function drawCard(t: T, partyId: Id<"parties">, name = "Rae & Cherif") {
+  return await t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob(["card"], { type: "image/png" }));
+    await ctx.db.patch(partyId, { card: { storageId, name, art: ART_VERSION } });
+    return storageId;
+  });
+}
+
 async function insertRow(t: T, overrides: Partial<Doc<"sends">> = {}) {
   return await t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob(["card"], { type: "image/png" }));
     const partyId = await ctx.db.insert("parties", {
       importKey: `row${++parties}`,
       displayName: "Rae & Cherif",
@@ -114,6 +123,7 @@ async function insertRow(t: T, overrides: Partial<Doc<"sends">> = {}) {
       invitedToBrunch: false,
       saveTheDateSent: true,
       earlyDecline: false,
+      card: { storageId, name: "Rae & Cherif", art: ART_VERSION },
     });
     const campaignId = await ctx.db.insert("campaigns", {
       kind: "invite",
@@ -140,6 +150,12 @@ async function insertRow(t: T, overrides: Partial<Doc<"sends">> = {}) {
 }
 
 const read = (t: T, id: Id<"sends">) => t.run((ctx) => ctx.db.get(id));
+const cardLink = (t: T, sendId: Id<"sends">) =>
+  t.run(async (ctx) => {
+    const send = await ctx.db.get(sendId);
+    const party = send && (await ctx.db.get(send.partyId));
+    return party?.card ? await ctx.storage.getUrl(party.card.storageId) : null;
+  });
 const captured = (t: T) => t.run((ctx) => ctx.db.query("capturedWhatsApp").collect());
 const jobs = (t: T) => t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
 
@@ -157,6 +173,8 @@ describe("sendInvite against Meta", () => {
 
     await sendInvite(t, sendId);
 
+    const link = await cardLink(t, sendId);
+    expect(link).toEqual(expect.any(String));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://graph.facebook.com/v27.0/123456/messages");
@@ -172,7 +190,7 @@ describe("sendInvite against Meta", () => {
         name: "invite_template_w",
         language: { code: "en_GB" },
         components: [
-          { type: "header", parameters: [{ type: "image", image: { link: ENV.WHATSAPP_INVITE_IMAGE_URL } }] },
+          { type: "header", parameters: [{ type: "image", image: { link } }] },
           {
             type: "body",
             parameters: [
@@ -353,6 +371,24 @@ describe("sendInvite against Meta", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "failed", error: "WhatsApp is not set up" });
   });
 
+  it("fails with Card not ready, without calling Meta, when the card is missing or drawn for another name", async () => {
+    const t = setup();
+    const missing = await insertRow(t);
+    const renamed = await insertRow(t);
+    await t.run(async (ctx) => {
+      const [a, b] = [await ctx.db.get(missing), await ctx.db.get(renamed)];
+      await ctx.db.patch(a!.partyId, { card: undefined });
+      await ctx.db.patch(b!.partyId, { displayName: "Rae & Sami" });
+    });
+
+    await sendInvite(t, missing);
+    await sendInvite(t, renamed);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await read(t, missing)).toMatchObject({ status: "failed", error: "Card not ready" });
+    expect(await read(t, renamed)).toMatchObject({ status: "failed", error: "Card not ready" });
+  });
+
   it("does nothing for a row that Stop already cancelled", async () => {
     const t = setup();
     const sendId = await insertRow(t, { status: "cancelled", cancelKind: "stopped" });
@@ -420,17 +456,18 @@ describe("sendTestWhatsApp", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends with the site's cover picture while the invitation picture is not set", async () => {
+  it("sends with the party's card and the test link", async () => {
     const t = setup();
     const partyId = await insertParty(t);
-    delete process.env.WHATSAPP_INVITE_IMAGE_URL;
+    const storageId = await drawCard(t, partyId);
+    const link = await t.run((ctx) => ctx.storage.getUrl(storageId));
     fetchMock.mockResolvedValueOnce(accepted());
 
     expect(await test(t, partyId, TO)).toEqual({ ok: true });
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(body.template.components[0].parameters[0].image.link).toBe("https://lauralucien.com/og-cover.jpg");
+    expect(body.template.components[0].parameters[0].image.link).toBe(link);
     expect(body.biz_opaque_callback_data).toBeUndefined();
     expect(body.template.components[2].parameters[0].text).toMatch(/\?test=1$/);
   });
@@ -438,6 +475,7 @@ describe("sendTestWhatsApp", () => {
   it("gives Meta's reason when it refuses, and admits when it did not answer", async () => {
     const t = setup();
     const partyId = await insertParty(t);
+    await drawCard(t, partyId);
     fetchMock.mockResolvedValueOnce(refused(400, 131026)).mockRejectedValueOnce(new Error("offline"));
 
     expect(await test(t, partyId, TO)).toEqual({
@@ -458,9 +496,11 @@ describe("sendTestWhatsApp", () => {
 });
 
 describe("preview", () => {
-  it("gives the admin one party's words and the picture, never the link's token", async () => {
+  it("gives the admin one party's words and the card, never the link's token", async () => {
     const t = setup();
     const partyId = await insertParty(t, { token: "token-secret" });
+    const storageId = await drawCard(t, partyId);
+    const link = await t.run((ctx) => ctx.storage.getUrl(storageId));
 
     const message = await t.query(api.whatsapp.send.preview, { partyId });
 
@@ -468,19 +508,19 @@ describe("preview", () => {
       displayName: "Rae & Cherif",
       events: ["the Wedding on Saturday 17 July 2027"],
       replyBy: expect.stringMatching(/^Please reply/),
-      imageUrl: ENV.WHATSAPP_INVITE_IMAGE_URL,
+      imageUrl: link,
+      standIn: true,
     });
     expect(JSON.stringify(message)).not.toContain("token-secret");
   });
 
-  it("uses the site's cover picture while the invitation picture is not set", async () => {
+  it("shows no picture until the card is drawn for the current name", async () => {
     const t = setup();
     const partyId = await insertParty(t);
-    delete process.env.WHATSAPP_INVITE_IMAGE_URL;
 
-    expect(await t.query(api.whatsapp.send.preview, { partyId })).toMatchObject({
-      imageUrl: "https://lauralucien.com/og-cover.jpg",
-    });
+    expect(await t.query(api.whatsapp.send.preview, { partyId })).toMatchObject({ imageUrl: null, standIn: true });
+    await drawCard(t, partyId, "Someone Else");
+    expect(await t.query(api.whatsapp.send.preview, { partyId })).toMatchObject({ imageUrl: null });
   });
 
   it("refuses anyone who is not an admin", async () => {
@@ -545,6 +585,7 @@ describe("the account read and starting a run", () => {
       await insertParty(t, { contactPhone: "+442079460111" }),
       await insertParty(t, { contactPhone: "+442079460222" }),
     ];
+    for (const id of ids) await drawCard(t, id);
     fetchMock.mockResolvedValueOnce(account("TIER_50", "GREEN"));
 
     const result = await t.action(api.whatsapp.send.startWhatsAppCampaign, {
@@ -562,15 +603,14 @@ describe("the account read and starting a run", () => {
     ]);
   });
 
-  it("refuses to start without the invitation picture", async () => {
+  it("refuses to start while a card is not ready", async () => {
     const t = setup();
     const ids = [await insertParty(t, { contactPhone: "+442079460111" })];
-    delete process.env.WHATSAPP_INVITE_IMAGE_URL;
     fetchMock.mockResolvedValueOnce(account("TIER_50", "GREEN"));
 
     await expect(
       t.action(api.whatsapp.send.startWhatsAppCampaign, { kind: "invite", partyIds: ids, clientRequestId: "start-2" }),
-    ).rejects.toThrow(/WHATSAPP_INVITE_IMAGE_URL/);
+    ).rejects.toThrow(/1 card not ready/);
     expect(await t.run((ctx) => ctx.db.query("sends").collect())).toHaveLength(0);
   });
 });

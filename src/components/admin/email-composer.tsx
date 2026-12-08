@@ -181,6 +181,7 @@ function Composer({
   const count = whatsApp ? numberCount(recipients) : partyCount(recipients);
   const refusal = prepared && "refusal" in prepared ? prepared.refusal : undefined;
   const split = prepared && "split" in prepared && recipients > 0 ? prepared.split : undefined;
+  const cardsNotReady = prepared && "cardsNotReady" in prepared ? prepared.cardsNotReady : undefined;
 
   async function start() {
     if (startingRef.current || !requestId) return;
@@ -277,6 +278,7 @@ function Composer({
                   {refusal}
                 </p>
               ) : null}
+              {whatsApp && cardsNotReady ? <DrawCardsButton /> : null}
 
               {requestId ? (
                 <Confirm
@@ -501,6 +503,35 @@ function TestButton({ kind, partyId }: { kind: EmailKind; partyId: PartyId | und
     >
       {sending ? <Spinner /> : null}
       Send me a test
+    </button>
+  );
+}
+
+function DrawCardsButton() {
+  const redrawCards = useMutation(api.cards.store.redrawCards);
+  const [drawing, setDrawing] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className={cn(CONTROL_CLASS, "self-start")}
+      disabled={drawing}
+      onClick={async () => {
+        setDrawing(true);
+        try {
+          const count = await redrawCards({});
+          toast.success(`Drawing ${count} ${count === 1 ? "card" : "cards"}`, {
+            description: "This takes a few seconds per card. The send button wakes up when they are done.",
+          });
+        } catch (error) {
+          toast.error("Could not draw the cards", { description: convexErrorMessage(error) });
+        } finally {
+          setDrawing(false);
+        }
+      }}
+    >
+      {drawing ? <Spinner /> : null}
+      Draw cards
     </button>
   );
 }

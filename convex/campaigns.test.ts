@@ -10,6 +10,7 @@ import { api, internal } from "./_generated/api";
 import {
   invitationMessage,
   invitedEventLines,
+  inviteName,
   numberSkipReason,
   planSlots,
   replyByDate,
@@ -17,6 +18,7 @@ import {
   whatsAppCap,
   whatsAppInviteParams,
 } from "./campaigns";
+import { ART_VERSION } from "./cards/store";
 import schema from "./schema";
 
 const ADMIN_EMAIL = "laura@example.com";
@@ -808,14 +810,13 @@ describe("planSlots", () => {
 });
 
 describe("WhatsApp runs", () => {
-  const KEYS = ["WHATSAPP_INVITE_IMAGE_URL", "SUPPORT_EMAIL", "RSVP_DEADLINE"];
+  const KEYS = ["SUPPORT_EMAIL", "RSVP_DEADLINE"];
   let saved: Record<string, string | undefined> = {};
 
   beforeEach(() => {
     saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    process.env.WHATSAPP_INVITE_IMAGE_URL = "https://example.com/invite.jpg";
     process.env.SUPPORT_EMAIL = "support@example.com";
   });
 
@@ -830,9 +831,19 @@ describe("WhatsApp runs", () => {
   const startWa = (t: T, partyIds: Id<"parties">[], limit = 250, clientRequestId = `wa-${++runs}`, extra = {}) =>
     t.mutation(internal.admin.startWhatsAppRun, { kind: "invite", partyIds, clientRequestId, limit, ...extra });
 
+  const drawCards = (t: T, ids: Id<"parties">[]) =>
+    t.run(async (ctx) => {
+      for (const id of ids) {
+        const party = await ctx.db.get(id);
+        const storageId = await ctx.storage.store(new Blob(["card"], { type: "image/png" }));
+        await ctx.db.patch(id, { card: { storageId, name: inviteName(party!.displayName), art: ART_VERSION } });
+      }
+    });
+
   async function phoneParties(t: T, howMany: number) {
     const ids: Id<"parties">[] = [];
     for (let index = 0; index < howMany; index++) ids.push(await insertParty(t, { contactPhone: num(index + 1) }));
+    await drawCards(t, ids);
     return ids;
   }
 
@@ -844,6 +855,7 @@ describe("WhatsApp runs", () => {
     recipients: { number?: string; email: string }[];
     split?: { now: number; later: number; firstLaterAt?: number; lastAt?: number };
     refusal?: string;
+    cardsNotReady?: number;
   };
   const prepare = async (
     t: T,
@@ -912,17 +924,24 @@ describe("WhatsApp runs", () => {
     expect(await t.run((ctx) => ctx.db.query("campaigns").collect())).toHaveLength(1);
   });
 
-  it("refuses to start while the invitation picture is not set up, and says so up front", async () => {
+  it("refuses to start while a card is missing or out of date, and says so up front", async () => {
     const t = setup();
-    const ids = await phoneParties(t, 1);
-    delete process.env.WHATSAPP_INVITE_IMAGE_URL;
+    const [drawn, renamed] = await phoneParties(t, 2);
+    const blank = await insertParty(t, { contactPhone: num(3) });
+    await t.run((ctx) => ctx.db.patch(renamed, { displayName: "Rae and Cherif" }));
+    const ids = [drawn, renamed, blank];
 
-    await expect(startWa(t, ids)).rejects.toThrow(/WHATSAPP_INVITE_IMAGE_URL/);
+    await expect(startWa(t, ids)).rejects.toThrow("2 cards not ready");
     expect(await sendsTable(t)).toHaveLength(0);
     expect(await t.run((ctx) => ctx.db.query("campaigns").collect())).toHaveLength(0);
 
     const prepared = await prepare(t, { kind: "invite", partyIds: ids, channel: "whatsapp" });
-    expect(prepared.refusal).toMatch(/WHATSAPP_INVITE_IMAGE_URL/);
+    expect(prepared.refusal).toMatch(/^2 cards not ready/);
+    expect(prepared.cardsNotReady).toBe(2);
+
+    await drawCards(t, [renamed, blank]);
+    expect((await prepare(t, { kind: "invite", partyIds: ids, channel: "whatsapp" })).cardsNotReady).toBeUndefined();
+    expect((await startWa(t, ids)).total).toBe(3);
   });
 
   it("refuses a run to more than 500 numbers before writing anything", async () => {
@@ -1126,6 +1145,7 @@ describe("WhatsApp runs", () => {
   it("retries only the number that failed when a two-number party is run again", async () => {
     const t = setup();
     const a = await insertParty(t, { contactPhone: `${num(1)}, ${num(2)}` });
+    await drawCards(t, [a]);
     await startWa(t, [a]);
     const [first, second] = await byTime(t);
     expect([first.to, second.to]).toEqual([num(1), num(2)]);

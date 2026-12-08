@@ -4,6 +4,7 @@ import type { MutationCtx } from "./_generated/server";
 
 import { internal } from "./_generated/api";
 import { httpAction, internalMutation, internalQuery } from "./_generated/server";
+import { deleteCardFile } from "./cards/store";
 import { generateToken } from "./parties";
 import { rateLimiter } from "./rateLimiter";
 
@@ -65,6 +66,7 @@ async function resetSmokeParty(ctx: MutationCtx) {
       for (const row of rows) await ctx.db.delete(row._id);
     }
     await rateLimiter.reset(ctx, "rsvpSubmit", { key: party.token });
+    await deleteCardFile(ctx, party);
     await ctx.db.delete(party._id);
   }
 

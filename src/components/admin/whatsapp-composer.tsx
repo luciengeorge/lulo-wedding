@@ -16,7 +16,13 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
 type PartyId = Id<"parties">;
-export type WhatsAppMessage = { displayName: string; events: string[]; replyBy: string; imageUrl: string };
+export type WhatsAppMessage = {
+  displayName: string;
+  events: string[];
+  replyBy: string;
+  imageUrl: string | null;
+  standIn: boolean;
+};
 
 /**
  * The approved templates' body, as Meta holds them. Each template writes its own bullets where
@@ -108,12 +114,23 @@ export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
   return (
     <div className="flex justify-center rounded-md bg-whatsapp-chat px-3 py-5 sm:px-6 sm:py-8">
       <WhatsAppBubble aria-label="WhatsApp message" className="w-full max-w-[340px]">
-        <div className="p-1 pb-0">
-          <img
-            src={message.imageUrl}
-            alt="The invitation picture"
-            className="aspect-[1200/630] w-full rounded-md object-cover"
-          />
+        <div className="relative p-1 pb-0">
+          {message.imageUrl ? (
+            <img
+              src={message.imageUrl}
+              alt="The invitation card"
+              className="aspect-[4/5] w-full rounded-md object-cover"
+            />
+          ) : (
+            <div className="flex aspect-[4/5] w-full items-center justify-center rounded-md bg-muted text-[13px] text-muted-foreground">
+              Card not drawn yet
+            </div>
+          )}
+          {message.standIn ? (
+            <span className="absolute top-3 left-3 rounded bg-background/90 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+              Stand-in card
+            </span>
+          ) : null}
         </div>
         <p className="px-2.5 pt-1.5 pb-2.5 text-[14px] leading-[19px] whitespace-pre-line">{fillBody(message)}</p>
         <div className="flex h-10 items-center justify-center gap-1.5 border-t border-border text-[14px] font-medium text-whatsapp-link">
@@ -127,7 +144,7 @@ export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
 
 export function WhatsAppPartyPreview({ partyId }: { partyId: PartyId | undefined }) {
   const message = useQuery(api.whatsapp.send.preview, partyId ? { partyId } : "skip");
-  if (!message) return <Skeleton className="h-[460px] w-full" />;
+  if (!message) return <Skeleton className="h-[720px] w-full" />;
   return <WhatsAppPreview message={message} />;
 }
 

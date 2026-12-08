@@ -1,0 +1,87 @@
+import { v } from "convex/values";
+
+import type { Doc, Id } from "../_generated/dataModel";
+
+import { internal } from "../_generated/api";
+import { internalMutation, internalQuery, mutation, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { inviteName } from "../campaigns";
+import { requireAdmin } from "../lib/adminAuth";
+
+/** Bump when the art changes, then press "Draw cards" in /admin. A "placeholder" version marks the stand-in card. */
+export const ART_VERSION = "placeholder-1";
+export const STAND_IN = ART_VERSION.startsWith("placeholder");
+
+export const isCardCurrent = (party: Doc<"parties">) =>
+  party.card?.name === inviteName(party.displayName) && party.card.art === ART_VERSION;
+
+export async function scheduleCard(ctx: MutationCtx, partyId: Id<"parties">) {
+  await ctx.scheduler.runAfter(0, internal.cards.render.renderCard, { partyId });
+}
+
+export async function deleteCardFile(ctx: MutationCtx, party: Doc<"parties">) {
+  if (party.card) await ctx.storage.delete(party.card.storageId);
+}
+
+export async function cardUrl(ctx: QueryCtx, party: Doc<"parties">) {
+  return party.card && isCardCurrent(party) ? await ctx.storage.getUrl(party.card.storageId) : null;
+}
+
+/** The name to draw, or null when the party is gone or its card is already current. */
+export const cardTarget = internalQuery({
+  args: { partyId: v.id("parties") },
+  returns: v.union(v.object({ name: v.string() }), v.null()),
+  handler: async (ctx, { partyId }) => {
+    const party = await ctx.db.get(partyId);
+    return party && !isCardCurrent(party) ? { name: inviteName(party.displayName) } : null;
+  },
+});
+
+/** Keeps a drawn card only if it still matches the party; otherwise drops the file. */
+export const saveCard = internalMutation({
+  args: { partyId: v.id("parties"), storageId: v.id("_storage"), name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { partyId, storageId, name }) => {
+    const party = await ctx.db.get(partyId);
+    if (!party || name !== inviteName(party.displayName) || isCardCurrent(party)) {
+      await ctx.storage.delete(storageId);
+      return null;
+    }
+    await deleteCardFile(ctx, party);
+    await ctx.db.patch(partyId, { card: { storageId, name, art: ART_VERSION } });
+    return null;
+  },
+});
+
+async function urlIfDrawnFor(ctx: QueryCtx, party: Doc<"parties"> | null, name: string) {
+  return party?.card?.name === name ? await cardUrl(ctx, party) : null;
+}
+
+/** The card URL for a queued send, or null when the party's card is missing or no longer matches the queued name. */
+export const cardUrlForSend = internalQuery({
+  args: { sendId: v.id("sends"), name: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { sendId, name }) => {
+    const send = await ctx.db.get(sendId);
+    return send ? await urlIfDrawnFor(ctx, await ctx.db.get(send.partyId), name) : null;
+  },
+});
+
+export const cardUrlFor = internalQuery({
+  args: { partyId: v.id("parties"), name: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { partyId, name }) => urlIfDrawnFor(ctx, await ctx.db.get(partyId), name),
+});
+
+/** Draws every missing or stale card, a few a second. For the first rollout and after the art changes. */
+export const redrawCards = mutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const stale = (await ctx.db.query("parties").collect()).filter((p) => !isCardCurrent(p));
+    for (const [i, party] of stale.entries()) {
+      await ctx.scheduler.runAfter(i * 250, internal.cards.render.renderCard, { partyId: party._id });
+    }
+    return stale.length;
+  },
+});

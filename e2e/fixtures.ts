@@ -230,7 +230,20 @@ export const backend = {
   feedWhatsAppWebhook: (body: unknown) => convexRun<null>("e2e:feedWhatsAppWebhook", { body: JSON.stringify(body) }),
   fillWhatsAppWindow: (count: number, sentAt: number) => convexRun<null>("e2e:fillWhatsAppWindow", { count, sentAt }),
   storeTestMedia: (messageId: string) => convexRun<null>("e2e:storeTestMedia", { messageId }),
+  cardsPending: () => convexRun<number>("e2e:cardsPending"),
+  clearCard: (token: string) => convexRun<null>("e2e:clearCard", { token }),
 };
+
+/** Waits until every party's invitation card is drawn; seeding schedules them, and they land a little later. */
+export async function waitForCards(timeoutMs = 20_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const pending = await backend.cardsPending();
+    if (pending === 0) return;
+    if (Date.now() > deadline) throw new Error(`${pending} card(s) still not drawn after ${timeoutMs}ms`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
 
 /**
  * Waits for an email to arrive.

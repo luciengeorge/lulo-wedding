@@ -379,8 +379,7 @@ describe("EmailComposerDialog", () => {
   });
 
   it("on a refusal turns Send off, shows why, and still lets a test go", async () => {
-    const refusal =
-      "The invitation picture is not set up yet (WHATSAPP_INVITE_IMAGE_URL), so WhatsApp invitations cannot go out. Test sends still work.";
+    const refusal = "That is 501 numbers, and one run sends to 500 at most. Choose fewer parties.";
     prepared = plan({
       recipients: [recipient(rae, "Rae & Cherif", "+14165550123"), recipient(amal, "Amal", "+16475550124")],
       refusal,
@@ -397,6 +396,22 @@ describe("EmailComposerDialog", () => {
     await waitFor(() =>
       expect(mocks.actions.sendTestWhatsApp).toHaveBeenCalledWith({ partyId: rae, to: "+14165550199" }),
     );
+    expect(screen.queryByRole("button", { name: "Draw cards" })).not.toBeInTheDocument();
+  });
+
+  it("offers Draw cards while cards are not ready", async () => {
+    mocks.mutations.redrawCards = vi.fn().mockResolvedValue(1);
+    prepared = plan({
+      recipients: [recipient(rae, "Rae & Cherif", "+14165550123")],
+      refusal: "1 card not ready. Press Draw cards, then try again in a minute. Test sends still work.",
+      cardsNotReady: 1,
+    });
+    await switchToWhatsApp();
+
+    expect(screen.getByRole("note")).toHaveTextContent("1 card not ready");
+    expect(screen.getByRole("button", { name: "Send to 1 number" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Draw cards" }));
+    await waitFor(() => expect(mocks.mutations.redrawCards).toHaveBeenCalledWith({}));
   });
 
   it("clears the send-again box when the channel changes", async () => {

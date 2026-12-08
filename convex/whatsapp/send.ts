@@ -8,7 +8,8 @@ import { maskPhone, parsePhones } from "../../src/lib/phones";
 import { internal } from "../_generated/api";
 import { action, internalAction, internalMutation, internalQuery, query, type QueryCtx } from "../_generated/server";
 import { startArgs, startResult } from "../admin";
-import { guestsOf, invitedEventLines, siteUrl, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
+import { guestsOf, invitedEventLines, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
+import { cardUrl, STAND_IN } from "../cards/store";
 import { requireAdmin } from "../lib/adminAuth";
 import { whatsAppError } from "../sends";
 
@@ -203,8 +204,6 @@ export const checkAdmin = internalQuery({
   },
 });
 
-const testImage = () => process.env.WHATSAPP_INVITE_IMAGE_URL ?? `${siteUrl()}/og-cover.jpg`;
-
 async function partyFor(ctx: QueryCtx, partyId: Id<"parties">) {
   await requireAdmin(ctx);
   const party = await ctx.db.get(partyId);
@@ -228,12 +227,19 @@ export const preview = query({
     displayName: v.string(),
     events: v.array(v.string()),
     replyBy: v.string(),
-    imageUrl: v.string(),
+    imageUrl: v.union(v.string(), v.null()),
+    standIn: v.boolean(),
   }),
   handler: async (ctx, { partyId }) => {
     const { party, guests } = await partyFor(ctx, partyId);
     const { displayName, replyBy } = whatsAppInviteParams(party, guests);
-    return { displayName, events: invitedEventLines(party, guests), replyBy, imageUrl: testImage() };
+    return {
+      displayName,
+      events: invitedEventLines(party, guests),
+      replyBy,
+      imageUrl: await cardUrl(ctx, party),
+      standIn: STAND_IN,
+    };
   },
 });
 
@@ -255,9 +261,13 @@ export const sendInvite = internalAction({
     }
 
     const config = setup();
-    const image = process.env.WHATSAPP_INVITE_IMAGE_URL;
-    if (!config || !image) {
+    if (!config) {
       await ctx.runMutation(internal.sends.markFailed, { sendId, error: "WhatsApp is not set up" });
+      return null;
+    }
+    const image = await ctx.runQuery(internal.cards.store.cardUrlForSend, { sendId, name: values.displayName });
+    if (!image) {
+      await ctx.runMutation(internal.sends.markFailed, { sendId, error: "Card not ready" });
       return null;
     }
 
@@ -352,7 +362,7 @@ export const fetchMedia = internalAction({
 
 /**
  * One party's invitation to a number the admin types, with a `test=1` link.
- * No `sends` row. Works before the real picture is set, with the site's cover.
+ * No `sends` row. Draws the party's card first if it has none, so the test shows it.
  */
 export const sendTestWhatsApp = action({
   args: { partyId: v.id("parties"), to: v.string() },
@@ -372,7 +382,9 @@ export const sendTestWhatsApp = action({
     const config = setup();
     if (!config) return { ok: false as const, reason: "WhatsApp is not set up on this deployment." };
 
-    const image = testImage();
+    await ctx.runAction(internal.cards.render.renderCard, { partyId });
+    const image = await ctx.runQuery(internal.cards.store.cardUrlFor, { partyId, name: values.displayName });
+    if (!image) return { ok: false as const, reason: "Card not ready. Try again in a moment." };
     let outcome = await sendTemplate(config, { to: number, params: values, image });
     for (
       let attempt = 1;
