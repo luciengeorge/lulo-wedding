@@ -267,7 +267,7 @@ export function whatsAppInviteParams(
 ): WhatsAppInviteParams {
   const invited = partyInvitedTo(party, guests);
   const events = RSVP_EVENTS.filter((event) => invited[event.key]).map(
-    (event) => `the ${event.label.toLowerCase()} on ${EVENT_DATES[event.key]}`,
+    (event) => `the ${event.label} on ${EVENT_DATES[event.key]}`,
   );
   const replyBy = replyByDate(options.deadline ?? process.env.RSVP_DEADLINE);
   return {
