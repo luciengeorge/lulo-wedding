@@ -28,6 +28,11 @@ jobs:
       github.event.deployment_status.state == 'success' &&
       startsWith(github.event.deployment.environment, 'Preview')
     runs-on: ubuntu-latest
+    # Playwright's own image ships Chromium and every system library it needs,
+    # avoiding apt mirror stalls on ubuntu-latest. Tag must match @playwright/test.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
     timeout-minutes: 15
     env:
       CI: "1"
@@ -53,11 +58,27 @@ jobs:
         run: |
           # Vercel reports the SHA as the deployment's ref, so ask which of our
           # branches have it as their head. A fork's commit heads none of them.
-          heads="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/branches-where-head" --jq 'length' 2>/dev/null || echo 0)"
-          if [ "${heads:-0}" -lt 1 ]; then
-            echo "::error::Deployment ${SHA} is not the head of any branch in ${GITHUB_REPOSITORY}. Refusing to run with secrets."
-            exit 1
-          fi
+          # Uses Node fetch directly because the Playwright container does not ship gh.
+          node -e '
+            (async () => {
+              const api = process.env.GITHUB_API_URL || "https://api.github.com";
+              const url = `${api}/repos/${process.env.GITHUB_REPOSITORY}/commits/${process.env.SHA}/branches-where-head`;
+              const res = await fetch(url, {
+                headers: {
+                  Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                  Accept: "application/vnd.github+json",
+                },
+              });
+              const heads = res.ok ? (await res.json()).length : 0;
+              if (heads < 1) {
+                console.log(`::error::Deployment ${process.env.SHA} is not the head of any branch in ${process.env.GITHUB_REPOSITORY}. Refusing to run with secrets.`);
+                process.exit(1);
+              }
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
       # Missing configuration is a red run that says what is missing, never a green one.
       - name: Check configuration
         run: |
@@ -80,16 +101,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Cache Playwright browsers
-        id: browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-smoke-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
       - run: npx playwright test --config playwright.smoke.config.ts --project preview
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -106,6 +117,9 @@ jobs:
       github.event.deployment_status.state == 'success' &&
       startsWith(github.event.deployment.environment, 'Production')
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
     timeout-minutes: 10
     env:
       CI: "1"
@@ -124,16 +138,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Cache Playwright browsers
-        id: browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-smoke-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
       - run: npx playwright test --config playwright.smoke.config.ts --project production
       - if: failure()
         uses: actions/upload-artifact@v4

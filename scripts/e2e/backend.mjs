@@ -38,6 +38,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const CONVEX_BIN = join(repoRoot, "node_modules/.bin/convex");
+const VITE_BIN = join(repoRoot, "node_modules/.bin/vite");
 const mirror = join(repoRoot, ".e2e/app");
 const configPath = join(mirror, ".convex/local/default/config.json");
 /** Which code this run tests. Read by scripts/e2e/stamp.ts into the report. */
@@ -191,12 +193,13 @@ function stopStrayBackend() {
  * does not have and which a test backend has no business being tied to.
  */
 function ensureDeployment() {
-  if (existsSync(configPath)) return;
+  if (existsSync(configPath)) return false;
   console.log("[e2e] creating the local Convex deployment (first run downloads a backend binary)");
-  run("npx", ["convex", "dev", "--once", "--tail-logs", "disable"], {
+  run(CONVEX_BIN, ["dev", "--once", "--tail-logs", "disable"], {
     cwd: mirror,
     env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" },
   });
+  return true;
 }
 
 /**
@@ -225,13 +228,31 @@ const DEPLOYMENT_ENV = {
 };
 writeWebhookSecret(DEPLOYMENT_ENV.RESEND_WEBHOOK_SECRET);
 
-function syncDeploymentEnv() {
-  const existing = capture("npx", ["convex", "env", "list"], { cwd: mirror });
+function syncDeploymentEnvCli() {
+  const existing = capture(CONVEX_BIN, ["env", "list"], { cwd: mirror });
   for (const [key, value] of Object.entries(DEPLOYMENT_ENV)) {
     if (existing.includes(`${key}=${value}`)) continue;
-    run("npx", ["convex", "env", "set", key, value], { cwd: mirror, stdio: "ignore" });
+    run(CONVEX_BIN, ["env", "set", key, value], { cwd: mirror, stdio: "ignore" });
     console.log(`[e2e] set ${key}`);
   }
+}
+
+/**
+ * Sets every deployment env var in a single HTTP request to the running local
+ * backend, avoiding 9 sequential `convex env set` CLI startups (~13s in CI).
+ */
+async function syncDeploymentEnvHttp(url) {
+  const { adminKey } = JSON.parse(readFileSync(configPath, "utf8"));
+  const changes = Object.entries(DEPLOYMENT_ENV).map(([name, value]) => ({ name, value }));
+  const response = await fetch(`${url}/api/update_environment_variables`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Convex ${adminKey}` },
+    body: JSON.stringify({ changes }),
+  });
+  if (!response.ok) {
+    throw new Error(`[e2e] setting deployment env failed: ${response.status} ${await response.text()}`);
+  }
+  console.log(`[e2e] synced ${changes.length} deployment env vars`);
 }
 
 /**
@@ -345,20 +366,22 @@ function buildApp(url) {
   const { APP_SERVER_SECRET: _runtimeOnly, ...buildEnv } = appEnv(url);
   rmSync(join(mirror, ".output"), { recursive: true, force: true });
   console.log("[e2e] building the app from the snapshot");
-  run("npx", ["vite", "build"], { cwd: mirror, env: { ...inherited, ...buildEnv } });
+  run(VITE_BIN, ["build"], { cwd: mirror, env: { ...inherited, ...buildEnv } });
 }
 
 /** Everything a run needs before the long-running backend starts. */
-function prepare() {
+function prepare({ syncEnvWithCli = false } = {}) {
   stopStrayBackend();
   mirrorRepo();
   stampRun();
-  ensureDeployment();
+  const created = ensureDeployment();
 
-  // Push once up front so `convex env` and the first test both talk to a
-  // deployment that already has the functions on it.
-  run("npx", ["convex", "dev", "--once", "--tail-logs", "disable"], { cwd: mirror });
-  syncDeploymentEnv();
+  // Push once up front when reusing an existing mirror so the first test talks
+  // to this snapshot's functions. A freshly created deployment already pushed.
+  if (!created) {
+    run(CONVEX_BIN, ["dev", "--once", "--tail-logs", "disable"], { cwd: mirror });
+  }
+  if (syncEnvWithCli) syncDeploymentEnvCli();
 
   const url = backendUrl();
   writeAppEnv(url);
@@ -374,37 +397,45 @@ function main() {
     return;
   }
 
+  const once = process.argv.includes("--once");
   // Prepare and serve in one process, in that order. Playwright starts webServers
   // before globalSetup, so the push cannot live in a globalSetup: the backend
   // would already be serving the previous run's mirror by the time it ran.
-  const url = prepare();
-  if (process.argv.includes("--once")) return;
+  const url = prepare({ syncEnvWithCli: once });
+  if (once) return;
   serve(url);
 }
 
 /** Long-running: the local backend is a child of this process and stops with it. */
 function serve(url) {
-  const dev = spawn("npx", ["convex", "dev", "--tail-logs", "disable"], { cwd: mirror, stdio: "inherit" });
+  const dev = spawn(CONVEX_BIN, ["dev", "--tail-logs", "disable"], { cwd: mirror, stdio: "inherit" });
   const stop = () => dev.kill("SIGTERM");
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   dev.on("exit", (code) => process.exit(code ?? 0));
 
-  void announceWhenReady(url);
+  void announceWhenReady(url, dev);
 }
 
-/** Opens the readiness port once the restarted backend answers, and not before. */
-async function announceWhenReady(url) {
-  for (;;) {
-    try {
-      if ((await fetch(`${url}/version`)).ok) break;
-    } catch {
-      // Not up yet.
+/** Opens the readiness port once the restarted backend answers and has its env vars. */
+async function announceWhenReady(url, dev) {
+  try {
+    for (;;) {
+      try {
+        if ((await fetch(`${url}/version`)).ok) break;
+      } catch {
+        // Not up yet.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await syncDeploymentEnvHttp(url);
+    createServer((_, response) => response.writeHead(200).end("ready")).listen(READY_PORT, "127.0.0.1");
+    console.log(`[e2e] serving ${url}`);
+  } catch (error) {
+    console.error(error);
+    dev.kill("SIGTERM");
+    process.exit(1);
   }
-  createServer((_, response) => response.writeHead(200).end("ready")).listen(READY_PORT, "127.0.0.1");
-  console.log(`[e2e] serving ${url}`);
 }
 
 main();
