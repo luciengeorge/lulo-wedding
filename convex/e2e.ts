@@ -349,6 +349,8 @@ export const seedSend = internalMutation({
     deliveredAt: v.optional(v.number()),
     openCount: v.optional(v.number()),
     clickCount: v.optional(v.number()),
+    uncertain: v.optional(v.boolean()),
+    waMessageId: v.optional(v.string()),
   },
   returns: v.id("sends"),
   handler: async (ctx, { token, status, sentAt, openCount, clickCount, ...send }) => {
@@ -561,6 +563,53 @@ export const whatsAppCount = internalQuery({
         .withIndex("by_to", (q) => q.eq("to", to))
         .collect()
     ).length;
+  },
+});
+
+/**
+ * Fills most of Meta's daily window, so a run has to wait for a slot without
+ * sending 240 real rows first. The rows hang off one filler party, on numbers
+ * the specs never use (416 555 0100-0149 stay free for them).
+ */
+export const fillWhatsAppWindow = internalMutation({
+  args: { count: v.number(), sentAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { count, sentAt }) => {
+    assertTestDeployment();
+    const numbers = [
+      ...["905", "647"].flatMap((area) => Array.from({ length: 100 }, (_, i) => `+1${area}555${String(100 + i).padStart(4, "0")}`)),
+      ...Array.from({ length: 50 }, (_, i) => `+1416555${String(150 + i).padStart(4, "0")}`),
+    ];
+    if (count > numbers.length) throw new Error(`At most ${numbers.length} filler numbers`);
+    const partyId = await ctx.db.insert("parties", {
+      displayName: "Window filler",
+      surname: "Filler",
+      token: "e2e-window-filler",
+      importKey: "window filler|filler",
+      headCount: 1,
+      plusOneAllowed: false,
+      invitedToPreWedding: false,
+      invitedToWedding: true,
+      invitedToBrunch: false,
+      earlyDecline: false,
+      wave: "tier2",
+      who: "mutual",
+      link: "friends",
+      saveTheDateSent: false,
+    });
+    for (const to of numbers.slice(0, count)) {
+      await ctx.db.insert("sends", {
+        partyId,
+        channel: "whatsapp",
+        kind: "invite",
+        to,
+        status: "sent",
+        sentAt,
+        openCount: 0,
+        clickCount: 0,
+      });
+    }
+    return null;
   },
 });
 

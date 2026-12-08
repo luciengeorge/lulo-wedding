@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Doc, Id } from "./_generated/dataModel";
 
-import { api, internal } from "./_generated/api";
 import { SEND_SPACING_MS } from "../src/lib/email-campaign";
+import { api, internal } from "./_generated/api";
 import {
   invitationMessage,
   numberSkipReason,
@@ -510,6 +510,60 @@ describe("campaigns", () => {
 
     await t.mutation(api.admin.deleteParty, { partyId: b });
     expect(await t.query(api.admin.campaigns, {})).toEqual([]);
+  });
+});
+
+describe("campaigns delivered and read counts", () => {
+  async function run(t: T, channel: "email" | "whatsapp" | undefined, statuses: Doc<"sends">["status"][]) {
+    const partyId = await insertParty(t);
+    const campaignId = await t.run((ctx) =>
+      ctx.db.insert("campaigns", {
+        kind: "invite",
+        ...(channel ? { channel } : {}),
+        createdAt: Date.now(),
+        createdBy: ADMIN_EMAIL,
+        total: statuses.length,
+        status: "sending",
+        clientRequestId: `counts-${++count}`,
+      }),
+    );
+    for (const status of statuses) {
+      await insertSend(t, partyId, { campaignId, channel: channel ?? "email", status });
+    }
+    return campaignId;
+  }
+
+  it("counts delivered and read inside sent for a WhatsApp run", async () => {
+    const t = setup();
+    await run(t, "whatsapp", ["sent", "delivered", "delivered", "read", "failed", "queued"]);
+
+    const [summary] = await t.query(api.admin.campaigns, {});
+
+    expect(summary).toMatchObject({ channel: "whatsapp", sent: 4, delivered: 3, read: 1, failed: 1, remaining: 1 });
+  });
+
+  it("reports zero rather than leaving the fields off when nothing has been delivered", async () => {
+    const t = setup();
+    await run(t, "whatsapp", ["sent", "sent"]);
+
+    const [summary] = await t.query(api.admin.campaigns, {});
+
+    expect(summary).toMatchObject({ sent: 2, delivered: 0, read: 0 });
+  });
+
+  it("leaves delivered and read off email runs, and off runs from before channels", async () => {
+    const t = setup();
+    await run(t, "email", ["delivered", "read", "sent"]);
+    await run(t, undefined, ["delivered", "sent"]);
+
+    const summaries = await t.query(api.admin.campaigns, {});
+
+    expect(summaries).toHaveLength(2);
+    for (const summary of summaries) {
+      expect(summary).not.toHaveProperty("delivered");
+      expect(summary).not.toHaveProperty("read");
+    }
+    expect(summaries.map((summary) => summary.sent).sort()).toEqual([2, 3]);
   });
 });
 
