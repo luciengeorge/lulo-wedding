@@ -24,6 +24,7 @@ function PrivacyPage() {
         <li>Whether our email or WhatsApp invitation reached you, and whether you opened it or followed its link.</li>
         <li>When you visit the site from your invitation.</li>
         <li>The WhatsApp messages you send us, and the ones we send you.</li>
+        <li>Our own planning notes: where you're travelling from, how you know us, a rough age group, and the like.</li>
       </ul>
       <p>Most of this comes from our own guest list. You add the rest when you reply.</p>
 
@@ -42,6 +43,10 @@ function PrivacyPage() {
         <li>Resend sends our emails, and tells us when one is delivered, opened or clicked.</li>
         <li>Meta delivers our WhatsApp messages. WhatsApp's own privacy policy also covers your chats.</li>
       </ul>
+      <p>
+        Vercel, Resend and Meta are US companies, so your data may be handled outside the UK and EU. Each has data
+        protection terms that cover this.
+      </p>
       <p>Our wedding planner can also see the guest list, to help us plan.</p>
 
       <h2>Cookies</h2>
