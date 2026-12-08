@@ -1,8 +1,10 @@
 import type { FunctionReturnType } from "convex/server";
 
+import { ArrowDown01Icon, ArrowRight02Icon, SentIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { Id } from "@/../convex/_generated/dataModel";
@@ -13,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { convexErrorMessage } from "@/lib/convex-error";
-import { FREE_PLAN_DAILY_LIMIT, MAX_CAMPAIGN, SEND_SPACING_MS } from "@/lib/email-campaign";
+import { FREE_PLAN_DAILY_LIMIT, MAX_CAMPAIGN, senderName } from "@/lib/email-campaign";
 import { cn } from "@/lib/utils";
 
 import {
@@ -28,14 +30,18 @@ import {
 
 export type EmailKind = "invite" | "reminder";
 type PartyId = Id<"parties">;
-type Prepared = FunctionReturnType<typeof api.admin.prepareCampaign>;
+type Prepared = FunctionReturnType<typeof api.admin.prepareSend>;
 type SkipReason = Prepared["skipped"][number]["reason"];
 export type CampaignSummary = FunctionReturnType<typeof api.admin.campaigns>[number];
 type Channel = "email" | "whatsapp";
 
 const KIND_LABEL: Record<EmailKind, string> = { invite: "Invitation", reminder: "Reminder" };
-const KIND_NOUN: Record<EmailKind, string> = { invite: "the invitation", reminder: "the reminder" };
-const CHANNEL_LABEL: Record<Channel, string> = { email: "Email", whatsapp: "WhatsApp" };
+const CHANNEL_LABEL: Record<Channel, string> = { whatsapp: "WhatsApp", email: "Email" };
+
+/** "3 invitations", "1 reminder". */
+function messageCount(kind: EmailKind, count: number) {
+  return `${count} ${kind === "invite" ? "invitation" : "reminder"}${count === 1 ? "" : "s"}`;
+}
 
 const REASON_LABEL: Record<SkipReason, string> = {
   noEmail: "No email address",
@@ -57,6 +63,47 @@ function reasonLabel(reason: SkipReason, channel: Channel = "email") {
   return channel === "whatsapp" && reason === "alreadySent" ? "Already has this invitation" : REASON_LABEL[reason];
 }
 
+/** Why a guest is skipped, as the summary says it after "Skipped:". */
+const SKIP_LABEL: Record<SkipReason, string> = {
+  noEmail: "no email",
+  noEvents: "invited to no events",
+  alreadySent: "they already have it",
+  replied: "already replied",
+  declinedEarly: "declined on the sheet",
+  notInvited: "not invited yet",
+  bounced: "their email bounced before",
+  complained: "they marked our email as spam",
+  noPhone: "no phone",
+  usNumber: "a US number",
+  unreadablePhone: "the number can't be read",
+  notOnWhatsApp: "not on WhatsApp",
+  remindedRecently: "reminded in the last 7 days",
+};
+
+/** What to do about a skip, after the names. */
+const SKIP_FIX: Partial<Record<SkipReason, string>> = {
+  noEmail: "Add a contact on their row, then send.",
+  bounced: "Fix the email on their row, then send.",
+  complained: "They asked us to stop emailing.",
+  noEvents: "Invite them to an event first.",
+  notInvited: "Send them the invitation first.",
+  alreadySent: "Tick the box below to send it again.",
+  remindedRecently: "They can have another after 7 days, or tick the box below.",
+  unreadablePhone: "Fix the number on their row.",
+};
+
+function skipLabel(reason: SkipReason, whatsAppReason?: SkipReason) {
+  if (reason === "noEmail" && whatsAppReason === "noPhone") return "no phone or email";
+  return whatsAppReason ? `${SKIP_LABEL[whatsAppReason]}, and ${SKIP_LABEL[reason]}` : SKIP_LABEL[reason];
+}
+
+/** "Amal Khalil, Rae & Cherif Haddad and 3 more". */
+function namesOf(parties: { displayName: string; surname: string }[], shown = 4) {
+  const names = parties.slice(0, shown).map(partyName);
+  const rest = parties.length - names.length;
+  return rest > 0 ? `${names.join(", ")} and ${rest} more` : names.join(", ");
+}
+
 const STOP_REASON = {
   spam: "Stopped by itself: Meta held back several messages in a row.",
   quality: "Stopped by itself: Meta marked the number's quality low.",
@@ -64,8 +111,6 @@ const STOP_REASON = {
 
 const CONTROL_CLASS =
   "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[#E4E4E7] bg-[#FFFFFF] px-3 text-[12.5px] text-[#18181B] outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA] disabled:pointer-events-none disabled:opacity-50";
-const PRIMARY_CLASS =
-  "inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-ink px-3 text-[12.5px] font-medium text-[#FFFFFF] outline-none hover:bg-ink/90 focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50";
 
 export function partyCount(count: number) {
   return `${count} ${count === 1 ? "party" : "parties"}`;
@@ -73,12 +118,6 @@ export function partyCount(count: number) {
 
 function partyName(party: { displayName: string; surname: string }) {
   return `${party.displayName} ${party.surname}`.trim();
-}
-
-function duration(count: number) {
-  const seconds = Math.max(1, Math.ceil((count * SEND_SPACING_MS) / 1000));
-  if (seconds < 90) return `about ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
-  return `about ${Math.round(seconds / 60)} minutes`;
 }
 
 /**
@@ -104,217 +143,223 @@ export function skippedLines(campaign: CampaignSummary): string[] {
   );
 }
 
-/** The heading for a run's progress. "All sent" only when every party got it. */
-export function progressTitle(campaign: CampaignSummary, kind: EmailKind): string {
-  if (campaign.status === "sending") {
-    return `Sending ${KIND_NOUN[kind]}${campaign.channel === "whatsapp" ? " on WhatsApp" : ""}`;
-  }
-  if (campaign.status === "cancelled") return "Stopped";
-  return campaign.failed > 0 || campaign.skipped.length > 0 || campaign.uncertain > 0 ? "Finished" : "All sent";
-}
-
 export function EmailComposerDialog({
   partyIds,
   initialKind = "invite",
+  emailOnly = false,
+  sender,
   open,
   onOpenChange,
+  onWatchWaiting,
 }: {
   partyIds: readonly PartyId[];
   initialKind?: EmailKind;
+  /** "Try email instead": skip WhatsApp for these guests. */
+  emailOnly?: boolean;
+  /** The signed-in admin, named under the Send button. */
+  sender?: { name: string; email: string };
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Shown after a send: takes the reader to the guests now waiting for a reply. */
+  onWatchWaiting?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100svh-2rem)] gap-0 overflow-y-auto bg-[#FFFFFF] p-0 text-[13px] text-[#18181B] ring-[#E4E4E7] sm:max-w-[980px]">
+      <DialogContent className="max-h-[calc(100svh-2rem)] gap-0 overflow-y-auto rounded-2xl bg-[#FFFFFF] p-0 text-[13px] text-[#18181B] ring-[#E4E4E7] sm:max-w-[560px]">
         {/* Mounted only while open, so every opening starts from a clean slate. */}
         {!open ? null : partyIds.length > MAX_CAMPAIGN ? (
-          <DialogHeader className="px-5 py-4 pr-12">
-            <DialogTitle className="font-sans text-[15px]">Too many for one send</DialogTitle>
-            <DialogDescription className="text-[12.5px] text-[#71717A]">
+          <DialogHeader className="px-6 py-5 pr-12">
+            <DialogTitle className="font-sans text-[18px]">Too many for one send</DialogTitle>
+            <DialogDescription className="text-[13px] text-[#71717A]">
               Choose no more than {MAX_CAMPAIGN} parties at a time. You chose {partyIds.length}.
             </DialogDescription>
           </DialogHeader>
         ) : (
-          <Composer partyIds={partyIds} initialKind={initialKind} onClose={() => onOpenChange(false)} />
+          <Composer
+            partyIds={partyIds}
+            initialKind={initialKind}
+            emailOnly={emailOnly}
+            sender={sender}
+            onClose={() => onOpenChange(false)}
+            onWatchWaiting={onWatchWaiting}
+          />
         )}
       </DialogContent>
     </Dialog>
   );
 }
 
+const BIG_BUTTON_CLASS =
+  "inline-flex h-[50px] w-full items-center justify-center gap-2 rounded-[11px] bg-[#18181B] text-[16px] font-semibold text-[#FFFFFF] outline-none hover:bg-[#18181B]/90 focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-40";
+
+/**
+ * The composer opens on what will happen, not a form: who gets it on WhatsApp,
+ * who by email, who is skipped and why. One press starts a run per channel.
+ */
 function Composer({
   partyIds,
   initialKind,
+  emailOnly,
+  sender,
   onClose,
+  onWatchWaiting,
 }: {
   partyIds: readonly PartyId[];
   initialKind: EmailKind;
+  emailOnly: boolean;
+  sender?: { name: string; email: string };
   onClose: () => void;
+  onWatchWaiting?: () => void;
 }) {
-  const [channel, setChannel] = useState<Channel>("email");
-  const [emailKind, setKind] = useState<EmailKind>(initialKind);
+  const [kind, setKind] = useState<EmailKind>(initialKind);
   const [includeAlreadySent, setIncludeAlreadySent] = useState(false);
-  const [previewId, setPreviewId] = useState<PartyId | null>(null);
-  /** Minted when the couple reach the confirm step; the server sends once per id. */
-  const [requestId, setRequestId] = useState<string | null>(null);
-  const [campaignId, setCampaignId] = useState<Id<"campaigns"> | null>(null);
+  const [runs, setRuns] = useState<Id<"campaigns">[]>([]);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
 
-  const whatsApp = channel === "whatsapp";
-  const kind = emailKind;
-  const account = useWhatsAppAccount(whatsApp);
+  const account = useWhatsAppAccount(!emailOnly);
   const prepared = useQuery(
-    api.admin.prepareCampaign,
-    !whatsApp
-      ? { kind, partyIds: [...partyIds], includeAlreadySent }
-      : account.isPending
-        ? "skip"
-        : { kind, partyIds: [...partyIds], includeAlreadySent, channel, limit: account.data?.limit },
+    api.admin.prepareSend,
+    !emailOnly && account.isPending
+      ? "skip"
+      : {
+          kind,
+          partyIds: [...partyIds],
+          includeAlreadySent,
+          ...(emailOnly ? { emailOnly } : {}),
+          ...(account.data ? { limit: account.data.limit } : {}),
+        },
   );
   const startCampaign = useMutation(api.admin.startCampaign);
   const startWhatsAppCampaign = useAction(api.whatsapp.send.startWhatsAppCampaign);
 
-  const everyone = prepared ? [...prepared.recipients, ...prepared.skipped] : [];
-  const previewParty = everyone.find((party) => party.partyId === previewId) ?? everyone[0];
-  const recipients = prepared?.recipients.length ?? 0;
-  const count = whatsApp ? numberCount(recipients) : partyCount(recipients);
-  const refusal = prepared && "refusal" in prepared ? prepared.refusal : undefined;
-  const split = prepared && "split" in prepared && recipients > 0 ? prepared.split : undefined;
-  const cardsNotReady = prepared && "cardsNotReady" in prepared ? prepared.cardsNotReady : undefined;
+  const whatsAppParties = prepared?.whatsApp ?? [];
+  const emailParties = prepared?.email ?? [];
+  const numbers = whatsAppParties.reduce((sum, party) => sum + party.numbers.length, 0);
+  const messages = numbers + emailParties.length;
+  const guests = partyIds.length;
+  const plural = kind === "invite" ? "invitations" : "reminders";
 
   async function start() {
-    if (startingRef.current || !requestId) return;
+    if (startingRef.current || !prepared) return;
     startingRef.current = true;
     setStarting(true);
+    // One request id per run, minted per press: the server starts each run once
+    // however often the same request arrives.
+    const base = { kind, includeAlreadySent };
     try {
-      const args = { kind, partyIds: [...partyIds], includeAlreadySent, clientRequestId: requestId };
-      const result = await (whatsApp ? startWhatsAppCampaign(args) : startCampaign(args));
-      setCampaignId(result.campaignId);
-    } catch (error) {
-      toast.error("Could not start sending", { description: convexErrorMessage(error) });
-      setRequestId(null);
+      const results = await Promise.allSettled([
+        whatsAppParties.length > 0
+          ? startWhatsAppCampaign({
+              ...base,
+              partyIds: whatsAppParties.map((party) => party.partyId),
+              clientRequestId: crypto.randomUUID(),
+            })
+          : null,
+        emailParties.length > 0
+          ? startCampaign({
+              ...base,
+              partyIds: emailParties.map((party) => party.partyId),
+              clientRequestId: crypto.randomUUID(),
+            })
+          : null,
+      ]);
+      const started = results.flatMap((result) =>
+        result.status === "fulfilled" && result.value ? [result.value.campaignId] : [],
+      );
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) {
+        toast.error(started.length > 0 ? "Only part of it started" : "Could not start sending", {
+          description: convexErrorMessage(failure.reason),
+        });
+      }
+      if (started.length > 0) setRuns(started);
     } finally {
       startingRef.current = false;
       setStarting(false);
     }
   }
 
+  if (runs.length > 0) {
+    return <Progress campaignIds={runs} kind={kind} onClose={onClose} onWatchWaiting={onWatchWaiting} />;
+  }
+
   return (
     <>
-      <DialogHeader className="border-b border-[#E4E4E7] px-5 py-4 pr-12">
-        <DialogTitle className="font-sans text-[15px]">
-          {CHANNEL_LABEL[channel]} {partyCount(partyIds.length)}
+      <DialogHeader className="gap-1 border-b border-[#F4F4F5] px-6 pt-[22px] pr-14 pb-[18px]">
+        <DialogTitle className="font-sans text-[20px] leading-[26px] font-semibold tracking-[-0.01em]">
+          {guests === 1
+            ? `Send ${kind === "invite" ? "an invitation" : "a reminder"} to 1 guest`
+            : `Send ${plural} to ${guests} guests`}
         </DialogTitle>
-        <DialogDescription className="text-[12.5px] text-[#71717A]">
-          {whatsApp
-            ? "Each number gets its own message, with the party's link to reply."
-            : "Each party gets its own email, with its own link to reply."}
+        <DialogDescription className="text-[14px] leading-5 text-[#71717A]">
+          {emailOnly ? "By email, as you asked." : "We pick WhatsApp when we have their number, email when we don't."}
         </DialogDescription>
       </DialogHeader>
 
-      <div className="flex flex-col md:flex-row">
-        <div className="flex flex-col gap-5 border-b border-[#E4E4E7] p-5 md:w-[340px] md:shrink-0 md:border-r md:border-b-0">
-          {campaignId ? (
-            <Progress campaignId={campaignId} kind={kind} onClose={onClose} />
-          ) : (
-            <>
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Segmented
-                    label="Channel"
-                    options={CHANNEL_LABEL}
-                    value={channel}
-                    disabled={requestId !== null}
-                    onChange={(next) => {
-                      setChannel(next);
-                      setIncludeAlreadySent(false);
-                    }}
-                  />
-                  <Segmented
-                    label="Message"
-                    options={KIND_LABEL}
-                    value={kind}
-                    disabled={requestId !== null}
-                    onChange={(next) => {
-                      setKind(next);
-                      setIncludeAlreadySent(false);
-                    }}
-                  />
-                </div>
-                {whatsApp && (account.data || !account.isError) ? <AccountLine account={account.data} /> : null}
-              </div>
-              {prepared === undefined ? (
-                <div className="flex flex-col gap-2">
-                  <Skeleton className="h-5 w-40" />
-                  <Skeleton className="h-4 w-56" />
-                </div>
-              ) : (
-                <Breakdown
-                  prepared={prepared}
-                  kind={kind}
-                  channel={channel}
-                  includeAlreadySent={includeAlreadySent}
-                  onIncludeAlreadySent={setIncludeAlreadySent}
-                  disabled={requestId !== null}
-                />
-              )}
-              {!whatsApp && recipients > FREE_PLAN_DAILY_LIMIT ? (
-                <p
-                  role="note"
-                  className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12px] text-[#92400E]"
-                >
-                  Resend's free plan sends at most {FREE_PLAN_DAILY_LIMIT} emails a day. If you are on it, the rest of
-                  these will fail.
-                </p>
-              ) : null}
-              {split ? <p className="text-[12.5px] text-[#3F3F46]">{splitText(split)}</p> : null}
-              {refusal ? (
-                <p role="note" className="text-[12.5px] text-[#9F1239]">
-                  {refusal}
-                </p>
-              ) : null}
-              {whatsApp && cardsNotReady ? <DrawCardsButton /> : null}
-
-              {requestId ? (
-                <Confirm
-                  kind={kind}
-                  count={count}
-                  when={split ? splitText(split) : `It starts right away and takes ${duration(recipients)}.`}
-                  whatsApp={whatsApp}
-                  starting={starting}
-                  onBack={() => setRequestId(null)}
-                  onSend={() => void start()}
-                />
-              ) : (
-                <div className="flex flex-col gap-4">
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={PRIMARY_CLASS}
-                      disabled={recipients === 0 || refusal !== undefined}
-                      onClick={() => setRequestId(crypto.randomUUID())}
-                    >
-                      Send to {count}
-                    </button>
-                    {whatsApp ? null : <TestButton kind={kind} partyId={previewParty?.partyId} />}
-                  </div>
-                  {whatsApp ? <WhatsAppTest kind={kind} partyId={previewParty?.partyId} /> : null}
-                </div>
-              )}
-            </>
-          )}
+      <div className="flex flex-col gap-2.5 px-6 pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[12px] font-semibold tracking-[0.04em] text-[#71717A] uppercase">What will happen</h3>
+          <Segmented
+            label="Message"
+            options={KIND_LABEL}
+            value={kind}
+            disabled={starting}
+            onChange={(next) => {
+              setKind(next);
+              setIncludeAlreadySent(false);
+            }}
+          />
         </div>
+        {prepared === undefined ? (
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-14 w-full rounded-xl" />
+            <Skeleton className="h-14 w-full rounded-xl" />
+          </div>
+        ) : (
+          <Summary
+            prepared={prepared}
+            kind={kind}
+            emailOnly={emailOnly}
+            account={whatsAppParties.length > 0 ? account : undefined}
+            includeAlreadySent={includeAlreadySent}
+            onIncludeAlreadySent={setIncludeAlreadySent}
+            disabled={starting}
+          />
+        )}
+        {emailParties.length > FREE_PLAN_DAILY_LIMIT ? (
+          <p
+            role="note"
+            className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12.5px] text-[#92400E]"
+          >
+            Resend's free plan sends at most {FREE_PLAN_DAILY_LIMIT} emails a day. If you are on it, the rest of these
+            will fail.
+          </p>
+        ) : null}
+        {prepared?.refusal ? (
+          <p role="note" className="text-[13px] text-[#9F1239]">
+            {prepared.refusal}
+          </p>
+        ) : null}
+        {prepared?.cardsNotReady ? <DrawCardsButton /> : null}
+      </div>
 
-        <Preview
-          kind={kind}
-          channel={channel}
-          parties={everyone}
-          party={previewParty}
-          onPick={setPreviewId}
-          loading={prepared === undefined}
-        />
+      {prepared ? <Previews prepared={prepared} kind={kind} /> : null}
+
+      <div className="flex flex-col gap-2.5 px-6 pt-5 pb-[22px]">
+        <button
+          type="button"
+          className={BIG_BUTTON_CLASS}
+          disabled={prepared === undefined || messages === 0 || prepared.refusal !== undefined || starting}
+          onClick={() => void start()}
+        >
+          {starting ? <Spinner /> : <HugeiconsIcon icon={SentIcon} size={16} strokeWidth={1.6} aria-hidden />}
+          Send {messageCount(kind, messages)}
+        </button>
+        <p className="text-center text-[13px] text-[#71717A]">
+          Nothing goes out until you press this.
+          {sender ? ` Sent by ${senderName(sender.name, sender.email)}.` : ""}
+        </p>
       </div>
     </>
   );
@@ -355,110 +400,159 @@ function Segmented<T extends string>({
   );
 }
 
-function Breakdown({
+/** One line of the summary: a big count, what happens, and the names behind it. */
+function SummaryRow({
+  count,
+  title,
+  body,
+  muted = false,
+  children,
+}: {
+  count: number;
+  title: string;
+  body: ReactNode;
+  muted?: boolean;
+  children?: ReactNode;
+}) {
+  const content = (
+    <>
+      <span
+        className={cn("w-9 shrink-0 text-[24px] leading-7 font-semibold", muted ? "text-[#A1A1AA]" : "text-[#18181B]")}
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
+        {count}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={cn("text-[14.5px] leading-5 font-semibold", muted ? "text-[#52525B]" : "text-[#18181B]")}>
+          {title}
+        </span>
+        <span className="text-[13px] leading-[18px] text-[#71717A]">{body}</span>
+      </span>
+    </>
+  );
+  const row = cn(
+    "flex items-center gap-3.5 border-b border-[#F4F4F5] px-3.5 py-3 last:border-b-0",
+    muted && "bg-[#FAFAFA]",
+  );
+  if (!children) return <li className={row}>{content}</li>;
+  return (
+    <li className="border-b border-[#F4F4F5] last:border-b-0">
+      <details className="group">
+        <summary className={cn(row, "cursor-pointer list-none border-b-0 [&::-webkit-details-marker]:hidden")}>
+          {content}
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            size={15}
+            strokeWidth={1.6}
+            aria-label="Who"
+            className="shrink-0 text-[#71717A] transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <div className="flex flex-col gap-1 px-3.5 pb-3 pl-[64px] text-[12.5px] text-[#52525B]">{children}</div>
+      </details>
+    </li>
+  );
+}
+
+function Summary({
   prepared,
   kind,
-  channel,
+  emailOnly,
+  account,
   includeAlreadySent,
   onIncludeAlreadySent,
   disabled,
 }: {
   prepared: Prepared;
   kind: EmailKind;
-  channel: Channel;
+  emailOnly: boolean;
+  account?: ReturnType<typeof useWhatsAppAccount>;
   includeAlreadySent: boolean;
   onIncludeAlreadySent: (include: boolean) => void;
   disabled: boolean;
 }) {
-  const whatsApp = channel === "whatsapp";
-  const groups = new Map<SkipReason, Prepared["skipped"]>();
-  for (const party of prepared.skipped) groups.set(party.reason, [...(groups.get(party.reason) ?? []), party]);
-  const alreadySent = groups.get("alreadySent")?.length ?? 0;
-  const remindedRecently = new Set(groups.get("remindedRecently")?.map((skip) => skip.partyId)).size;
-  const numbers = new Map<PartyId, Prepared["recipients"]>();
-  for (const row of prepared.recipients) numbers.set(row.partyId, [...(numbers.get(row.partyId) ?? []), row]);
-  const recipients = prepared.recipients.length;
+  const numbers = prepared.whatsApp.reduce((sum, party) => sum + party.numbers.length, 0);
+  const groups = new Map<string, Prepared["skipped"]>();
+  for (const party of prepared.skipped) {
+    const key = `${party.reason}:${party.whatsAppReason ?? ""}`;
+    groups.set(key, [...(groups.get(key) ?? []), party]);
+  }
+  const alreadySent = prepared.skipped.filter((party) => party.reason === "alreadySent").length;
+  const remindedRecently = prepared.skipped.filter((party) => party.reason === "remindedRecently").length;
+  const nothing = prepared.whatsApp.length === 0 && prepared.email.length === 0 && prepared.skipped.length === 0;
 
   return (
-    <section aria-label="Recipients" className="flex flex-col gap-3">
-      <p className="text-[13px]">
-        <span className="text-[22px] leading-none font-semibold" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {recipients}
-        </span>{" "}
-        {whatsApp
-          ? `${recipients === 1 ? "number" : "numbers"} in ${partyCount(numbers.size)}`
-          : recipients === 1
-            ? "party"
-            : "parties"}{" "}
-        will get {KIND_NOUN[kind]}
-      </p>
-
-      {whatsApp && recipients > 0 ? (
-        <details className="group rounded-md border border-[#E4E4E7] px-2.5 py-1.5">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12.5px] text-[#3F3F46] [&::-webkit-details-marker]:hidden">
-            <span>Who gets it</span>
-            <span aria-hidden className="text-[#71717A] transition-transform group-open:rotate-180">
-              ▾
-            </span>
-          </summary>
-          <ul className="mt-1.5 flex max-h-40 flex-col gap-0.5 overflow-y-auto text-[12px] text-[#52525B]">
-            {[...numbers].map(([partyId, rows]) => (
-              <li key={partyId} className="flex flex-wrap justify-between gap-x-3">
-                <span>{partyName(rows[0])}</span>
-                <span className="text-[#71717A]" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {rows.map((row) => displayPhone(row.number ?? "")).join(", ")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-
-      {prepared.skipped.length > 0 ? (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-[12px] text-[#71717A]">
-            {prepared.skipped.length} {whatsApp ? "left out" : "skipped"}
-          </p>
-          <ul className="flex flex-col gap-1">
-            {[...groups].map(([reason, parties]) => (
-              <li key={reason}>
-                <details className="group rounded-md border border-[#E4E4E7] px-2.5 py-1.5">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12.5px] text-[#3F3F46] [&::-webkit-details-marker]:hidden">
-                    <span>{reasonLabel(reason, channel)}</span>
-                    <span
-                      className="flex items-center gap-1.5 text-[#71717A]"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {parties.length}
-                      <span aria-hidden className="transition-transform group-open:rotate-180">
-                        ▾
-                      </span>
+    <section aria-label="What will happen" className="flex flex-col gap-2.5">
+      {nothing ? null : (
+        <ul className="flex flex-col overflow-hidden rounded-xl border border-[#E4E4E7]">
+          {prepared.whatsApp.length > 0 ? (
+            <SummaryRow
+              count={prepared.whatsApp.length}
+              title="By WhatsApp"
+              body={
+                <>
+                  {kind === "invite"
+                    ? "Each gets their own card with their name on it."
+                    : "A short nudge, with their link to reply."}
+                  {numbers === prepared.whatsApp.length ? "" : ` ${numbers} numbers in all.`}{" "}
+                  {prepared.split ? splitText(prepared.split) : null}
+                </>
+              }
+            >
+              {account && (account.data || !account.isError) ? <AccountLine account={account.data} /> : null}
+              <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto">
+                {prepared.whatsApp.map((party) => (
+                  <li key={party.partyId} className="flex flex-wrap justify-between gap-x-3">
+                    <span>{partyName(party)}</span>
+                    <span className="text-[#71717A]" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {party.numbers.map(displayPhone).join(", ")}
                     </span>
-                  </summary>
-                  <ul className="mt-1.5 flex max-h-40 flex-col gap-0.5 overflow-y-auto text-[12px] text-[#52525B]">
-                    {parties.map((party) => (
-                      <li
-                        key={`${party.partyId}:${party.number ?? ""}`}
-                        className="flex flex-wrap justify-between gap-x-3"
-                      >
-                        <span>{partyName(party)}</span>
-                        {party.number ? (
-                          <span className="text-[#71717A]">
-                            {reason === "unreadablePhone" ? party.number : displayPhone(party.number)}
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+                  </li>
+                ))}
+                {prepared.leftOut.map((row) => (
+                  <li
+                    key={`${row.partyId}:${row.number}`}
+                    className="flex flex-wrap justify-between gap-x-3 text-[#71717A]"
+                  >
+                    <span>Left out: {row.reason === "unreadablePhone" ? row.number : displayPhone(row.number)}</span>
+                    <span>{REASON_LABEL[row.reason]}</span>
+                  </li>
+                ))}
+              </ul>
+            </SummaryRow>
+          ) : null}
+          {prepared.email.length > 0 ? (
+            <SummaryRow
+              count={prepared.email.length}
+              title="By email"
+              body={
+                emailOnly ? "Their own email, with their link to reply." : "No WhatsApp number, so we use their email."
+              }
+            >
+              <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto">
+                {prepared.email.map((party) => (
+                  <li key={party.partyId} className="flex flex-wrap justify-between gap-x-3">
+                    <span>{partyName(party)}</span>
+                    <span className="text-[#71717A]">{party.email}</span>
+                  </li>
+                ))}
+              </ul>
+            </SummaryRow>
+          ) : null}
+          {[...groups.values()].map((parties) => (
+            <SummaryRow
+              key={`${parties[0].reason}:${parties[0].whatsAppReason ?? ""}`}
+              count={parties.length}
+              title={`Skipped: ${skipLabel(parties[0].reason, parties[0].whatsAppReason)}`}
+              body={`${namesOf(parties)}.${SKIP_FIX[parties[0].reason] ? ` ${SKIP_FIX[parties[0].reason]}` : ""}`}
+              muted
+            />
+          ))}
+        </ul>
+      )}
 
       {kind === "invite" && (alreadySent > 0 || includeAlreadySent) ? (
-        <label className="flex items-center gap-2 text-[12.5px] text-[#3F3F46]">
+        <label className="flex items-center gap-2 text-[13px] text-[#3F3F46]">
           <input
             type="checkbox"
             checked={includeAlreadySent}
@@ -466,11 +560,11 @@ function Breakdown({
             onChange={(event) => onIncludeAlreadySent(event.target.checked)}
             className="size-3.5 accent-[#18181B]"
           />
-          {whatsApp ? "Send again to numbers already sent it" : "Send again to parties already emailed it"}
+          Send again to the {alreadySent === 1 ? "one who already has" : `${alreadySent} who already have`} it
         </label>
       ) : null}
       {kind === "reminder" && (remindedRecently > 0 || includeAlreadySent) ? (
-        <label className="flex items-center gap-2 text-[12.5px] text-[#3F3F46]">
+        <label className="flex items-center gap-2 text-[13px] text-[#3F3F46]">
           <input
             type="checkbox"
             checked={includeAlreadySent}
@@ -486,6 +580,62 @@ function Breakdown({
         <p className="text-[12px] text-[#71717A]">{partyCount(prepared.missing)} no longer exist.</p>
       ) : null}
     </section>
+  );
+}
+
+/** "See exactly what they'll get": today's previews, both channels, and the test sends. */
+function Previews({ prepared, kind }: { prepared: Prepared; kind: EmailKind }) {
+  const [open, setOpen] = useState(false);
+  const [channel, setChannel] = useState<Channel>(prepared.whatsApp.length > 0 ? "whatsapp" : "email");
+  const [previewId, setPreviewId] = useState<PartyId | null>(null);
+  const everyone = [...prepared.whatsApp, ...prepared.email, ...prepared.skipped];
+  const party = everyone.find((entry) => entry.partyId === previewId) ?? everyone[0];
+
+  return (
+    <div className="flex flex-col gap-3 px-6 pt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex h-11 items-center justify-between rounded-[10px] border border-[#E4E4E7] px-3.5 text-[14.5px] font-medium outline-none hover:bg-[#FAFAFA] focus-visible:ring-2 focus-visible:ring-[#A1A1AA]"
+      >
+        <span className="flex items-center gap-2">
+          <HugeiconsIcon icon={ViewIcon} size={15} strokeWidth={1.6} aria-hidden />
+          See exactly what they'll get
+        </span>
+        <HugeiconsIcon
+          icon={ArrowDown01Icon}
+          size={15}
+          strokeWidth={1.6}
+          aria-hidden
+          className={cn("text-[#71717A] transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open ? (
+        <div className="flex flex-col gap-3">
+          <Segmented
+            label="Preview on"
+            options={CHANNEL_LABEL}
+            value={channel}
+            disabled={false}
+            onChange={setChannel}
+          />
+          <Preview
+            kind={kind}
+            channel={channel}
+            parties={everyone}
+            party={party}
+            onPick={setPreviewId}
+            loading={false}
+          />
+          {channel === "email" ? (
+            <TestButton kind={kind} partyId={party?.partyId} />
+          ) : (
+            <WhatsAppTest kind={kind} partyId={party?.partyId} />
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -547,162 +697,166 @@ function DrawCardsButton() {
   );
 }
 
-function Confirm({
-  kind,
-  count,
-  when,
-  whatsApp,
-  starting,
-  onBack,
-  onSend,
-}: {
-  kind: EmailKind;
-  count: string;
-  when: string;
-  whatsApp: boolean;
-  starting: boolean;
-  onBack: () => void;
-  onSend: () => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="Confirm"
-      className="flex flex-col gap-3 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] p-3"
-    >
-      <p className="text-[13px] font-medium">
-        Send {KIND_NOUN[kind]}
-        {whatsApp ? " on WhatsApp" : ""} to {count}?
-      </p>
-      <p className="text-[12.5px] text-[#52525B]">{when} You can stop it while it runs.</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={PRIMARY_CLASS} disabled={starting} onClick={onSend}>
-          {starting ? <Spinner /> : null}
-          Yes, send to {count}
-        </button>
-        <button type="button" className={CONTROL_CLASS} disabled={starting} onClick={onBack}>
-          Back
-        </button>
-      </div>
-    </div>
-  );
-}
-
+/**
+ * Both runs of one press, counted together: how many are out, and that the
+ * page can be closed. The rows on the guest list update by themselves.
+ */
 function Progress({
-  campaignId,
+  campaignIds,
   kind,
   onClose,
+  onWatchWaiting,
 }: {
-  campaignId: Id<"campaigns">;
+  campaignIds: Id<"campaigns">[];
   kind: EmailKind;
   onClose: () => void;
+  onWatchWaiting?: () => void;
 }) {
   const campaigns = useQuery(api.admin.campaigns, {});
-  const campaign = campaigns?.find((entry) => entry.campaignId === campaignId);
+  const runs = campaigns?.filter((entry) => campaignIds.includes(entry.campaignId)) ?? [];
 
-  if (!campaign) {
+  if (runs.length < campaignIds.length) {
     return (
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-2 w-full" />
+      <div className="flex flex-col gap-3 px-6 py-6">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-1.5 w-full" />
       </div>
     );
   }
 
-  const whatsApp = campaign.channel === "whatsapp";
-  const settled = campaign.sent + campaign.uncertain + campaign.failed + campaign.stopped + campaign.skipped.length;
+  const sum = (pick: (run: CampaignSummary) => number) => runs.reduce((total, run) => total + pick(run), 0);
+  const total = sum((run) => run.total);
+  const settled = sum((run) => run.sent + run.uncertain + run.failed + run.stopped + run.skipped.length);
+  const sending = runs.some((run) => run.status === "sending");
+  const title = sending
+    ? `Sending ${messageCount(kind, total)}`
+    : runs.every((run) => run.status === "cancelled")
+      ? "Stopped"
+      : runs.some((run) => run.failed > 0 || run.skipped.length > 0 || run.uncertain > 0 || run.status === "cancelled")
+        ? "Finished"
+        : "All sent";
+  const skipped = runs.flatMap(skippedLines);
+  const stopReason = runs.find((run) => run.stopReason)?.stopReason;
 
   return (
-    <section aria-label="Progress" className="flex flex-col gap-3">
-      <h3 className="text-[15px] font-semibold">{progressTitle(campaign, kind)}</h3>
-      <div
-        role="progressbar"
-        aria-label="Sent so far"
-        aria-valuemin={0}
-        aria-valuemax={campaign.total}
-        aria-valuenow={settled}
-        className="h-1.5 overflow-hidden rounded-full bg-[#F4F4F5]"
-      >
+    <section aria-label="Progress" className="flex flex-col">
+      <div className="flex flex-col gap-3 px-6 pt-[22px] pr-14 pb-[18px]">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h3 className="text-[20px] leading-[26px] font-semibold tracking-[-0.01em]">{title}</h3>
+          <span className="text-[14px] font-medium text-[#3F3F46]" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {settled} of {total} out
+          </span>
+        </div>
         <div
-          className="h-full rounded-full bg-[#18181B] transition-[width] duration-300"
-          style={{ width: `${campaign.total === 0 ? 100 : (settled / campaign.total) * 100}%` }}
-        />
-      </div>
-      <dl
-        className={cn("grid gap-1.5 text-[12px]", whatsApp ? "grid-cols-3" : "grid-cols-4")}
-        style={{ fontVariantNumeric: "tabular-nums" }}
-      >
-        <Count label="Sent" value={campaign.sent} />
-        {whatsApp ? (
-          <>
-            <Count label="Delivered" value={campaign.delivered ?? 0} />
-            <Count label="Read" value={campaign.read ?? 0} />
-          </>
+          role="progressbar"
+          aria-label="Sent so far"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={settled}
+          className="h-1.5 overflow-hidden rounded-full bg-[#F4F4F5]"
+        >
+          <div
+            className="h-full rounded-full bg-[#16A34A] transition-[width] duration-300"
+            style={{ width: `${total === 0 ? 100 : (settled / total) * 100}%` }}
+          />
+        </div>
+        <ul
+          className="flex flex-col gap-0.5 text-[12.5px] text-[#52525B]"
+          style={{ fontVariantNumeric: "tabular-nums" }}
+        >
+          {runs.map((run) => (
+            <li key={run.campaignId} className={cn(run.failed > 0 && "text-[#9F1239]")}>
+              {runs.length > 1 ? `${CHANNEL_LABEL[run.channel ?? "email"]}: ` : ""}
+              {progressText(run)}
+            </li>
+          ))}
+        </ul>
+        {stopReason ? (
+          <p role="note" className="text-[12.5px] font-medium text-[#9F1239]">
+            {STOP_REASON[stopReason]}
+          </p>
         ) : null}
-        <Count label="Skipped" value={campaign.skipped.length} />
-        <Count label="Failed" value={campaign.failed} alarm />
-        {campaign.status === "cancelled" ? (
-          <Count label="Stopped" value={campaign.stopped} />
-        ) : (
-          <Count label={whatsApp ? "Waiting" : "Left"} value={campaign.remaining} />
-        )}
-      </dl>
-      {whatsApp ? <p className="text-[12px] text-[#71717A]">Delivered and Read are part of Sent.</p> : null}
-      {campaign.stopReason ? (
-        <p role="note" className="text-[12.5px] font-medium text-[#9F1239]">
-          {STOP_REASON[campaign.stopReason]}
-        </p>
-      ) : null}
-      {campaign.skipped.length > 0 ? (
-        <details className="group rounded-md border border-[#E4E4E7] px-2.5 py-1.5 text-[12.5px]">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[#3F3F46] [&::-webkit-details-marker]:hidden">
-            {campaign.skipped.length} skipped at send time
-            <span aria-hidden className="text-[#71717A] transition-transform group-open:rotate-180">
-              ▾
-            </span>
-          </summary>
-          <ul className="mt-1.5 flex max-h-40 flex-col gap-0.5 overflow-y-auto text-[12px] text-[#52525B]">
-            {skippedLines(campaign).map((line, index) => (
-              <li key={index}>{line}</li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {campaign.status === "sending" ? (
-        <StopButton campaignId={campaignId} channel={campaign.channel} />
-      ) : (
-        <p className="text-[12.5px] text-[#52525B]">
-          {progressText(campaign)}.{" "}
-          {whatsApp
-            ? "Ticks show in each party's drawer as they come in."
-            : "Opens and replies show on the pipeline as they come in."}
-        </p>
-      )}
-      {campaign.status === "sending" ? (
-        <p className="text-[12px] text-[#71717A]">You can close this. Sending carries on, and Recent sends shows it.</p>
-      ) : (
-        <button type="button" className={cn(CONTROL_CLASS, "w-fit")} onClick={onClose}>
+        {skipped.length > 0 ? (
+          <details className="group rounded-md border border-[#E4E4E7] px-2.5 py-1.5 text-[12.5px]">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[#3F3F46] [&::-webkit-details-marker]:hidden">
+              {skipped.length} skipped at send time
+              <span aria-hidden className="text-[#71717A] transition-transform group-open:rotate-180">
+                ▾
+              </span>
+            </summary>
+            <ul className="mt-1.5 flex max-h-40 flex-col gap-0.5 overflow-y-auto text-[12px] text-[#52525B]">
+              {skipped.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {sending ? <StopRuns campaignIds={campaignIds} /> : null}
+      </div>
+
+      <div className="px-6">
+        <div className="flex items-start gap-3 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] p-3.5">
+          <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-[#16A34A] text-[#FFFFFF]">
+            <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2.5} aria-hidden />
+          </span>
+          <div className="flex flex-col gap-[3px]">
+            <p className="text-[14.5px] leading-5 font-semibold text-[#14532D]">You can close this now.</p>
+            <p className="text-[13.5px] leading-[19px] text-[#166534]">
+              Sending carries on without you. Each guest's row updates by itself when the message arrives, is read, and
+              when they reply.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex gap-2.5 px-6 pt-[18px] pb-[22px]">
+        <button
+          type="button"
+          onClick={onClose}
+          className="h-11 flex-1 rounded-[10px] border border-[#D4D4D8] bg-[#FFFFFF] text-[14.5px] font-medium outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA]"
+        >
           Close
         </button>
-      )}
+        {onWatchWaiting ? (
+          <button
+            type="button"
+            onClick={onWatchWaiting}
+            className="inline-flex h-11 flex-1 items-center justify-center gap-[7px] rounded-[10px] bg-[#18181B] text-[14.5px] font-semibold text-[#FFFFFF] outline-none hover:bg-[#18181B]/90 focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-1"
+          >
+            Watch them in Waiting
+            <HugeiconsIcon icon={ArrowRight02Icon} size={14} strokeWidth={1.8} aria-hidden />
+          </button>
+        ) : null}
+      </div>
     </section>
   );
 }
 
-function Count({ label, value, alarm = false }: { label: string; value: number; alarm?: boolean }) {
+/** Stops every run of one press, the same as Stop on each. */
+function StopRuns({ campaignIds }: { campaignIds: Id<"campaigns">[] }) {
+  const cancel = useMutation(api.admin.cancelCampaign);
+  const [stopping, setStopping] = useState(false);
   return (
-    <div className="flex flex-col rounded-md border border-[#E4E4E7] px-2.5 py-1.5">
-      <dt className="text-[#71717A]">{label}</dt>
-      <dd
-        className={cn(
-          "text-[17px] font-semibold",
-          alarm && value > 0 && "text-[#BE123C]",
-          value === 0 && "text-[#A1A1AA]",
-        )}
-      >
-        {value}
-      </dd>
-    </div>
+    <button
+      type="button"
+      className={cn(CONTROL_CLASS, "w-fit border-[#FECDD3] text-[#9F1239] hover:bg-[#FFF1F2]")}
+      disabled={stopping}
+      onClick={async () => {
+        setStopping(true);
+        try {
+          const results = await Promise.all(campaignIds.map((campaignId) => cancel({ campaignId })));
+          const stopped = results.reduce((total, result) => total + result.stopped, 0);
+          toast.success(stopped === 0 ? "Everything had already gone out." : `Stopped. ${stopped} will not go out.`);
+        } catch (error) {
+          toast.error("Could not stop sending", { description: convexErrorMessage(error) });
+        } finally {
+          setStopping(false);
+        }
+      }}
+    >
+      {stopping ? <Spinner /> : null}
+      Stop sending
+    </button>
   );
 }
 

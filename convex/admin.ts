@@ -1,4 +1,4 @@
-import { ConvexError, v, type ObjectType } from "convex/values";
+import { ConvexError, type Infer, v, type ObjectType } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -1275,6 +1275,8 @@ async function sortRecipients(
   return { recipients, skipped, missing };
 }
 
+const namedFields = { partyId: v.id("parties"), displayName: v.string(), surname: v.string() };
+
 const campaignArgs = {
   kind: campaignKind,
   partyIds: v.array(v.id("parties")),
@@ -1302,81 +1304,145 @@ function whatsAppRefusal(kind: CampaignKind, recipients: { party: Doc<"parties">
 }
 
 /**
- * Who a send would reach, without sending anything. The composer shows this
- * before the couple confirm, and the start of a run applies the same rules.
+ * Which channel each party in a selection gets, and who is left out and why.
+ * WhatsApp when at least one of its numbers can be messaged, else email; one
+ * question asked once, so the composer's summary and the runs it starts agree.
  *
- * On WhatsApp `limit` is the daily limit the composer last read, used only to
+ * An invitation already emailed is not sent again on WhatsApp, and one already
+ * on WhatsApp is not sent again by email: the numbers that had it are left out,
+ * and a party left with none skips email too. `emailOnly` is "Try email instead".
+ */
+async function pickChannels(
+  ctx: QueryCtx,
+  kind: CampaignKind,
+  partyIds: readonly Id<"parties">[],
+  { includeAlreadySent, emailOnly }: { includeAlreadySent: boolean; emailOnly: boolean },
+) {
+  const whatsApp: { party: Doc<"parties">; numbers: string[] }[] = [];
+  const email: { party: Doc<"parties"> }[] = [];
+  const leftOut: { party: Doc<"parties">; reason: SkipReason; number: string }[] = [];
+  const skipped: { party: Doc<"parties">; reason: SkipReason; whatsAppReason?: SkipReason }[] = [];
+  let missing = 0;
+  const suppression = await loadSuppression(ctx);
+
+  for (const partyId of new Set(partyIds)) {
+    const party = await ctx.db.get(partyId);
+    if (!party) {
+      missing++;
+      continue;
+    }
+    const [guests, sends] = await Promise.all([guestsOf(ctx, partyId), sendsOf(ctx, partyId)]);
+    // The party rules both channels share, asked the way WhatsApp asks them: no address needed.
+    const invitedBy = (channel: Channel) =>
+      kind === "invite" &&
+      !includeAlreadySent &&
+      sends.some((send) => send.channel === channel && send.kind === "invite" && reachedThem(send));
+    const reason =
+      skipReasonFor(kind, party, guests, sends, { channel: "whatsapp", includeAlreadySent }) ??
+      (invitedBy("email") ? "alreadySent" : null);
+    if (reason) {
+      skipped.push({ party, reason });
+      continue;
+    }
+
+    let whatsAppReason: SkipReason | undefined;
+    if (!emailOnly) {
+      const { numbers, unreadable } = partyPhones(party, guests);
+      const good: string[] = [];
+      const bad: { reason: SkipReason; number: string }[] = unreadable.map((raw) => ({
+        reason: "unreadablePhone",
+        number: raw,
+      }));
+      for (const number of numbers) {
+        const sent = await whatsAppSendsTo(ctx, number.e164);
+        const why = numberSkipReason(kind, number, party._id, sent, { includeAlreadySent });
+        if (why) bad.push({ reason: why, number: number.e164 });
+        else good.push(number.e164);
+      }
+      if (good.length > 0) {
+        whatsApp.push({ party, numbers: good });
+        leftOut.push(...bad.map((entry) => ({ party, ...entry })));
+        continue;
+      }
+      whatsAppReason = bad[0]?.reason ?? "noPhone";
+    }
+    if (invitedBy("whatsapp")) {
+      skipped.push({ party, reason: "alreadySent" });
+      continue;
+    }
+
+    const emailReason = skipReasonFor(kind, party, guests, sends, { includeAlreadySent, suppression });
+    if (emailReason) skipped.push({ party, reason: emailReason, ...(whatsAppReason ? { whatsAppReason } : {}) });
+    else email.push({ party });
+  }
+  return { whatsApp, email, leftOut, skipped, missing };
+}
+
+const named = (party: Doc<"parties">) => ({
+  partyId: party._id,
+  displayName: party.displayName,
+  surname: party.surname,
+});
+
+/**
+ * Who a send would reach and on which channel, without sending anything. The
+ * composer shows this before anyone presses Send, and starts one run per
+ * channel from it; each run applies its own channel's rules again.
+ *
+ * `limit` is the WhatsApp daily limit the composer last read, used only to
  * show how many go now and how many on later days; the run reads it again.
  */
-export const prepareCampaign = query({
-  args: { ...campaignArgs, channel: v.optional(channelArg), limit: v.optional(v.number()) },
-  returns: v.object({
-    recipients: v.array(
-      v.object({
-        partyId: v.id("parties"),
-        displayName: v.string(),
-        surname: v.string(),
-        email: v.string(),
-        number: v.optional(v.string()),
-      }),
-    ),
-    skipped: v.array(
-      v.object({
-        partyId: v.id("parties"),
-        displayName: v.string(),
-        surname: v.string(),
-        reason: skipReason,
-        number: v.optional(v.string()),
-      }),
-    ),
-    missing: v.number(),
-    refusal: v.optional(v.string()),
-    cardsNotReady: v.optional(v.number()),
-    split: v.optional(
-      v.object({
-        now: v.number(),
-        later: v.number(),
-        firstLaterAt: v.optional(v.number()),
-        lastAt: v.optional(v.number()),
-      }),
-    ),
-  }),
-  handler: async (ctx, { kind, partyIds, includeAlreadySent, channel = "email", limit }) => {
+const sendPlan = v.object({
+  whatsApp: v.array(v.object({ ...namedFields, numbers: v.array(v.string()) })),
+  email: v.array(v.object({ ...namedFields, email: v.string() })),
+  /** Numbers left out of a party that still gets WhatsApp on another. */
+  leftOut: v.array(v.object({ ...namedFields, reason: skipReason, number: v.string() })),
+  skipped: v.array(v.object({ ...namedFields, reason: skipReason, whatsAppReason: v.optional(skipReason) })),
+  missing: v.number(),
+  /** Why the WhatsApp run could not start, which keeps the whole send off. */
+  refusal: v.optional(v.string()),
+  cardsNotReady: v.optional(v.number()),
+  split: v.optional(
+    v.object({
+      now: v.number(),
+      later: v.number(),
+      firstLaterAt: v.optional(v.number()),
+      lastAt: v.optional(v.number()),
+    }),
+  ),
+});
+
+export const prepareSend = query({
+  args: { ...campaignArgs, emailOnly: v.optional(v.boolean()), limit: v.optional(v.number()) },
+  returns: sendPlan,
+  handler: async (ctx, { kind, partyIds, includeAlreadySent, emailOnly, limit }): Promise<Infer<typeof sendPlan>> => {
     await requireAdmin(ctx);
     validateCampaignIds(partyIds);
 
-    const { recipients, skipped, missing } = await sortRecipients(
-      ctx,
-      kind,
-      partyIds,
-      includeAlreadySent === true,
-      channel,
-    );
+    const picked = await pickChannels(ctx, kind, partyIds, {
+      includeAlreadySent: includeAlreadySent === true,
+      emailOnly: emailOnly === true,
+    });
     const result = {
-      recipients: recipients.map(({ party, number }) => ({
-        partyId: party._id,
-        displayName: party.displayName,
-        surname: party.surname,
-        email: number ? "" : (party.contactEmail?.trim() ?? ""),
-        ...(number ? { number } : {}),
-      })),
-      skipped: skipped.map(({ party, reason, number }) => ({
-        partyId: party._id,
-        displayName: party.displayName,
-        surname: party.surname,
+      whatsApp: picked.whatsApp.map(({ party, numbers }) => ({ ...named(party), numbers })),
+      email: picked.email.map(({ party }) => ({ ...named(party), email: party.contactEmail?.trim() ?? "" })),
+      leftOut: picked.leftOut.map(({ party, reason, number }) => ({ ...named(party), reason, number })),
+      skipped: picked.skipped.map(({ party, reason, whatsAppReason }) => ({
+        ...named(party),
         reason,
-        ...(number ? { number } : {}),
+        ...(whatsAppReason ? { whatsAppReason } : {}),
       })),
-      missing,
+      missing: picked.missing,
     };
-    if (channel === "email") return result;
+    const messages = picked.whatsApp.flatMap(({ party, numbers }) => numbers.map(() => ({ party })));
+    if (messages.length === 0) return result;
 
     const now = Date.now();
     const slots = planSlots({
       now,
       limit,
       recent: [...(await whatsAppReached(ctx, now)).values()],
-      count: recipients.length,
+      count: messages.length,
     });
     const goNow = slots.findIndex((at, index) => at !== now + index * WHATSAPP_SPACING_MS);
     const split =
@@ -1388,8 +1454,8 @@ export const prepareCampaign = query({
             firstLaterAt: slots[goNow],
             lastAt: slots[slots.length - 1],
           };
-    const refusal = whatsAppRefusal(kind, recipients);
-    const notReady = kind === "invite" ? cardsNotReady(recipients) : 0;
+    const refusal = whatsAppRefusal(kind, messages);
+    const notReady = kind === "invite" ? cardsNotReady(messages) : 0;
     return { ...result, split, ...(refusal ? { refusal } : {}), ...(notReady > 0 ? { cardsNotReady: notReady } : {}) };
   },
 });

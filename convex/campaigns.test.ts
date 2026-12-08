@@ -239,8 +239,8 @@ describe("skipReasonFor", () => {
   });
 });
 
-describe("prepareCampaign", () => {
-  it("splits a selection into recipients and grouped skips", async () => {
+describe("prepareSend", () => {
+  it("splits a selection into who gets email and grouped skips", async () => {
     const t = setup();
     const ok = await insertParty(t, { displayName: "Amal" });
     const noEmail = await insertParty(t, { displayName: "Bassam", contactEmail: undefined });
@@ -248,24 +248,24 @@ describe("prepareCampaign", () => {
     const emailed = await insertParty(t, { displayName: "Dana" });
     await insertSend(t, emailed);
 
-    const result = await t.query(api.admin.prepareCampaign, {
+    const result = await t.query(api.admin.prepareSend, {
       kind: "invite",
       partyIds: [ok, noEmail, replied, emailed, ok],
     });
-    expect(result.recipients.map((party) => party.displayName)).toEqual(["Amal"]);
-    expect(result.recipients[0].email).toBe("rae@example.com");
-    expect(result.skipped.map((party) => [party.displayName, party.reason])).toEqual([
-      ["Bassam", "noEmail"],
-      ["Carla", "replied"],
-      ["Dana", "alreadySent"],
+    expect(result.whatsApp).toEqual([]);
+    expect(result.email.map((party) => [party.displayName, party.email])).toEqual([["Amal", "rae@example.com"]]);
+    expect(result.skipped.map((party) => [party.displayName, party.reason, party.whatsAppReason])).toEqual([
+      ["Bassam", "noEmail", "noPhone"],
+      ["Carla", "replied", undefined],
+      ["Dana", "alreadySent", undefined],
     ]);
 
-    const again = await t.query(api.admin.prepareCampaign, {
+    const again = await t.query(api.admin.prepareSend, {
       kind: "invite",
       partyIds: [emailed],
       includeAlreadySent: true,
     });
-    expect(again.recipients).toHaveLength(1);
+    expect(again.email).toHaveLength(1);
   });
 
   it("leaves out addresses that bounced or reported us, even for another party", async () => {
@@ -277,14 +277,53 @@ describe("prepareCampaign", () => {
     await insertSend(t, reporter, { to: "carla@example.com", status: "complained" });
 
     for (const kind of ["invite", "reminder"] as const) {
-      const result = await t.query(api.admin.prepareCampaign, { kind, partyIds: [shared, sibling, reporter] });
-      expect(result.recipients).toEqual([]);
-      expect(result.skipped.map((party) => [party.displayName, party.reason])).toEqual([
-        ["Amal", "bounced"],
-        ["Bassam", "bounced"],
-        ["Carla", "complained"],
-      ]);
+      const result = await t.query(api.admin.prepareSend, { kind, partyIds: [shared, sibling, reporter] });
+      expect(result.email).toEqual([]);
+      // A reminder goes only to the invited, which none of these were.
+      const expected =
+        kind === "invite" ? ["bounced", "bounced", "complained"] : ["notInvited", "notInvited", "notInvited"];
+      expect(result.skipped.map((party) => [party.displayName, party.reason])).toEqual(
+        ["Amal", "Bassam", "Carla"].map((name, index) => [name, expected[index]]),
+      );
     }
+  });
+
+  it("picks WhatsApp when a number can be messaged, email when none can", async () => {
+    const t = setup();
+    const phone = await insertParty(t, { displayName: "Amal", contactPhone: "+14165550101" });
+    const us = await insertParty(t, { displayName: "Bassam", contactPhone: "+12025550123" });
+    const both = await insertParty(t, { displayName: "Carla", contactPhone: "+12025550124, +14165550103" });
+
+    const result = await t.query(api.admin.prepareSend, { kind: "invite", partyIds: [phone, us, both] });
+    expect(result.whatsApp.map((party) => [party.displayName, party.numbers])).toEqual([
+      ["Amal", ["+14165550101"]],
+      ["Carla", ["+14165550103"]],
+    ]);
+    expect(result.email.map((party) => party.displayName)).toEqual(["Bassam"]);
+    expect(result.leftOut.map((row) => [row.displayName, row.reason, row.number])).toEqual([
+      ["Carla", "usNumber", "+12025550124"],
+    ]);
+
+    const emailOnly = await t.query(api.admin.prepareSend, { kind: "invite", partyIds: [phone], emailOnly: true });
+    expect(emailOnly.whatsApp).toEqual([]);
+    expect(emailOnly.email.map((party) => party.displayName)).toEqual(["Amal"]);
+  });
+
+  it("never sends by email an invitation a number already had, nor on WhatsApp one already emailed", async () => {
+    const t = setup();
+    // The number that had it is no longer on the party, so only email is left to try.
+    const onWhatsApp = await insertParty(t, { displayName: "Amal", contactPhone: undefined });
+    const emailed = await insertParty(t, { displayName: "Bassam", contactPhone: "+14165550102" });
+    await insertSend(t, onWhatsApp, { channel: "whatsapp", to: "+14165550101", status: "read" });
+    await insertSend(t, emailed, { status: "delivered" });
+
+    const result = await t.query(api.admin.prepareSend, { kind: "invite", partyIds: [onWhatsApp, emailed] });
+    expect(result.whatsApp).toEqual([]);
+    expect(result.email).toEqual([]);
+    expect(result.skipped.map((party) => [party.displayName, party.reason])).toEqual([
+      ["Amal", "alreadySent"],
+      ["Bassam", "alreadySent"],
+    ]);
   });
 });
 
@@ -898,16 +937,8 @@ describe("WhatsApp runs", () => {
   const inviteJobs = async (t: T) => (await jobs(t)).filter((job) => job.name === "whatsapp/send:sendInvite");
   const alertJobs = async (t: T) => (await jobs(t)).filter((job) => job.name === "email/send:sendEmail");
   const byTime = async (t: T) => (await sendsTable(t)).sort((a, b) => a.sentAt - b.sentAt);
-  type Plan = {
-    recipients: { number?: string; email: string }[];
-    split?: { now: number; later: number; firstLaterAt?: number; lastAt?: number };
-    refusal?: string;
-    cardsNotReady?: number;
-  };
-  const prepare = async (
-    t: T,
-    args: { kind: "invite"; partyIds: Id<"parties">[]; channel?: "whatsapp"; limit?: number },
-  ) => (await t.query(api.admin.prepareCampaign, args)) as Plan;
+  const prepare = (t: T, args: { kind: "invite"; partyIds: Id<"parties">[]; emailOnly?: boolean; limit?: number }) =>
+    t.query(api.admin.prepareSend, args);
   const failWith = (t: T, sendId: Id<"sends">, errorCode: number) =>
     t.mutation(internal.sends.markFailed, { sendId, error: "Meta said no", errorCode });
 
@@ -940,7 +971,7 @@ describe("WhatsApp runs", () => {
   it("shows the split of an overflow run before it starts, and none of it for email", async () => {
     const t = setup();
     const ids = await phoneParties(t, 5);
-    const args = { kind: "invite" as const, partyIds: ids, channel: "whatsapp" as const };
+    const args = { kind: "invite" as const, partyIds: ids };
 
     const overflow = await prepare(t, { ...args, limit: 12 });
     expect(overflow.split).toEqual({
@@ -949,12 +980,12 @@ describe("WhatsApp runs", () => {
       firstLaterAt: NOW + DAY_AND_MARGIN,
       lastAt: NOW + 2 * DAY_AND_MARGIN,
     });
-    expect(overflow.recipients).toHaveLength(5);
-    expect(overflow.recipients[0]).toMatchObject({ number: num(1), email: "" });
+    expect(overflow.whatsApp).toHaveLength(5);
+    expect(overflow.whatsApp[0].numbers).toEqual([num(1)]);
     expect(overflow.refusal).toBeUndefined();
 
     expect((await prepare(t, { ...args, limit: 250 })).split).toEqual({ now: 5, later: 0 });
-    const email = await prepare(t, { kind: "invite", partyIds: ids });
+    const email = await prepare(t, { ...args, emailOnly: true });
     expect(email.split).toBeUndefined();
   });
 
@@ -982,12 +1013,12 @@ describe("WhatsApp runs", () => {
     expect(await sendsTable(t)).toHaveLength(0);
     expect(await t.run((ctx) => ctx.db.query("campaigns").collect())).toHaveLength(0);
 
-    const prepared = await prepare(t, { kind: "invite", partyIds: ids, channel: "whatsapp" });
+    const prepared = await prepare(t, { kind: "invite", partyIds: ids });
     expect(prepared.refusal).toMatch(/^2 cards not ready/);
     expect(prepared.cardsNotReady).toBe(2);
 
     await drawCards(t, [renamed, blank]);
-    expect((await prepare(t, { kind: "invite", partyIds: ids, channel: "whatsapp" })).cardsNotReady).toBeUndefined();
+    expect((await prepare(t, { kind: "invite", partyIds: ids })).cardsNotReady).toBeUndefined();
     expect((await startWa(t, ids)).total).toBe(3);
   });
 
@@ -1027,18 +1058,17 @@ describe("WhatsApp runs", () => {
     const none = await insertParty(t, { contactPhone: undefined });
     const canada = await insertParty(t, { contactPhone: "+14165550123" });
 
-    const prepared = await t.query(api.admin.prepareCampaign, {
+    const prepared = await t.query(api.admin.prepareSend, {
       kind: "invite",
       partyIds: [withUs, unreadable, none, canada],
-      channel: "whatsapp",
     });
 
-    expect(prepared.recipients.map((row) => row.number)).toEqual(["+14165550123"]);
-    expect(prepared.skipped.map((row) => [row.reason, row.number])).toEqual([
-      ["usNumber", "+12025550123"],
-      ["unreadablePhone", "07123 456789"],
-      ["noPhone", undefined],
-    ]);
+    expect(prepared.whatsApp.map((row) => row.numbers)).toEqual([["+14165550123"]]);
+    // With no number to message, each falls back to its email, and says why.
+    expect(prepared.email).toHaveLength(3);
+    const none2 = await insertParty(t, { contactPhone: "+12025550125", contactEmail: undefined });
+    const unreachable = await t.query(api.admin.prepareSend, { kind: "invite", partyIds: [none2] });
+    expect(unreachable.skipped.map((row) => [row.reason, row.whatsAppReason])).toEqual([["noEmail", "usNumber"]]);
   });
 
   it("stops the whole run, today's rows and every later day's, and calls the jobs back", async () => {
@@ -1236,9 +1266,9 @@ describe("WhatsApp runs", () => {
     await failWith(t, first._id, 131000);
     await t.run((ctx) => ctx.db.patch(second._id, { status: "delivered", scheduledId: undefined }));
 
-    const prepared = await t.query(api.admin.prepareCampaign, { kind: "invite", partyIds: [a], channel: "whatsapp" });
-    expect(prepared.recipients.map((row) => row.number)).toEqual([num(1)]);
-    expect(prepared.skipped.map((row) => [row.reason, row.number])).toEqual([["alreadySent", num(2)]]);
+    const prepared = await t.query(api.admin.prepareSend, { kind: "invite", partyIds: [a] });
+    expect(prepared.whatsApp.map((row) => row.numbers)).toEqual([[num(1)]]);
+    expect(prepared.leftOut.map((row) => [row.reason, row.number])).toEqual([["alreadySent", num(2)]]);
 
     const rerun = await startWa(t, [a]);
     expect(rerun.total).toBe(1);
