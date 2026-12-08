@@ -1038,6 +1038,55 @@ describe("reply statuses", () => {
   });
 });
 
+describe("sending a reply again", () => {
+  const retry = (t: T, messageId: Id<"whatsappMessages">) => t.mutation(api.whatsapp.inbox.retryReply, { messageId });
+  const failed = {
+    status: "failed",
+    at: NOW - HOUR,
+    failedAt: NOW - HOUR,
+    errorCode: 131026,
+    error: "Not on WhatsApp",
+  } as const;
+
+  it("queues a failed reply again, clears the reason and schedules the send", async () => {
+    const t = setup();
+    await insertMessage(t, { at: NOW - 2 * HOUR });
+    const id = await insertReply(t, failed);
+
+    await retry(t, id);
+
+    const row = await readMessage(t, id);
+    expect(row).toMatchObject({ status: "queued", at: NOW });
+    expect(row?.failedAt).toBeUndefined();
+    expect(row?.error).toBeUndefined();
+    expect(row?.errorCode).toBeUndefined();
+    const jobs = await jobsNamed(t, "whatsapp/send:sendReply");
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].args).toMatchObject([{ messageId: id, to: PHONE, text: "Thanks!" }]);
+  });
+
+  it("refuses a reply that may have gone, one that went, and a message from them", async () => {
+    const t = setup();
+    const inbound = await insertMessage(t, { at: NOW - 2 * HOUR });
+    const uncertain = await insertReply(t, { ...failed, uncertain: true });
+    const sent = await insertReply(t, { status: "sent" });
+
+    for (const id of [uncertain, sent, inbound]) {
+      await expect(retry(t, id)).rejects.toThrow("That reply cannot be sent again.");
+    }
+    expect(await jobsNamed(t, "whatsapp/send:sendReply")).toHaveLength(0);
+  });
+
+  it("is refused once 24 hours have passed since their last message", async () => {
+    const t = setup();
+    await insertMessage(t, { at: NOW - 24 * HOUR });
+    const id = await insertReply(t, failed);
+
+    await expect(retry(t, id)).rejects.toThrow("WhatsApp only lets us reply within 24 hours of their last message.");
+    expect(await readMessage(t, id)).toMatchObject({ status: "failed" });
+  });
+});
+
 describe("a reply stuck in the queue", () => {
   it("is marked sent and uncertain after ten minutes, and left alone before", async () => {
     const t = setup();
