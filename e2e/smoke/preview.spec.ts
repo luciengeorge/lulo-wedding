@@ -93,6 +93,7 @@ test("a guest finds their name, replies, and the couple see it", async ({ browse
   const row = adminPage.getByRole("row").filter({ has: adminPage.getByText(party.displayName, { exact: true }) });
   await expect(row).toContainText("1 coming");
   await expect(row).not.toContainText("Never");
+  await go(adminPage, "/admin/dashboard");
   await expect(
     adminPage.getByRole("region", { name: "Invitation funnel" }).getByRole("group", { name: "Replied", exact: true }),
   ).not.toContainText("Replied0");
