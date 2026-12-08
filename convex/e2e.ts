@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 import { components, internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { isCardCurrent, scheduleCard } from "./cards/store";
 import { generateToken } from "./parties";
 import { rateLimiter } from "./rateLimiter";
 import { receiveWebhook } from "./whatsapp/inbox";
@@ -131,7 +132,10 @@ export const reset = internalMutation({
     for (const table of ["guests", "parties", "capturedEmails"] as const) {
       // Bounded by construction: the fixtures below insert a handful of rows.
       const rows = await ctx.db.query(table).collect();
-      for (const row of rows) await ctx.db.delete(row._id);
+      for (const row of rows) {
+        if ("card" in row && row.card) await ctx.storage.delete(row.card.storageId);
+        await ctx.db.delete(row._id);
+      }
       counts[table === "capturedEmails" ? "emails" : table] = rows.length;
     }
 
@@ -142,22 +146,25 @@ export const reset = internalMutation({
 /**
  * Inserts parties and returns their tokens keyed by display name, so a spec can
  * navigate straight to `/rsvp/<token>` without scraping the admin table for it.
+ * Cards are drawn only when asked: only WhatsApp runs need them, and drawing a
+ * card per party keeps the local backend busy enough to slow other specs.
  */
 export const seedParties = internalMutation({
-  args: { parties: v.array(v.object(partyFields)) },
+  args: { parties: v.array(v.object(partyFields)), drawCards: v.optional(v.boolean()) },
   returns: v.array(v.object({ displayName: v.string(), token: v.string() })),
-  handler: async (ctx, { parties }) => {
+  handler: async (ctx, { parties, drawCards = false }) => {
     assertTestDeployment();
     const created: { displayName: string; token: string }[] = [];
 
     for (const party of parties) {
       const token = party.token || generateToken();
-      await ctx.db.insert("parties", {
+      const partyId = await ctx.db.insert("parties", {
         ...party,
         token,
         importKey: `${party.displayName.toLowerCase()}|${party.surname.toLowerCase()}`,
         saveTheDateSent: false,
       });
+      if (drawCards) await scheduleCard(ctx, partyId);
       created.push({ displayName: party.displayName, token });
     }
 
@@ -523,6 +530,26 @@ export const partyFieldsFor = internalQuery({
   handler: async (ctx, { token }) => {
     const party = await partyFor(ctx, token);
     return { contactPhone: party.contactPhone, contactEmail: party.contactEmail };
+  },
+});
+
+/** How many parties still wait for a current card, so a test can wait for the drawing to finish. */
+export const cardsPending = internalQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => (await ctx.db.query("parties").collect()).filter((party) => !isCardCurrent(party)).length,
+});
+
+/** Takes a party's card away, as if it had never been drawn. */
+export const clearCard = internalMutation({
+  args: { token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token }) => {
+    assertTestDeployment();
+    const party = await partyFor(ctx, token);
+    if (party.card) await ctx.storage.delete(party.card.storageId);
+    await ctx.db.patch(party._id, { card: undefined });
+    return null;
   },
 });
 
