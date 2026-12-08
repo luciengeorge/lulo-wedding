@@ -8,7 +8,7 @@ import { maskPhone, parsePhones } from "../../src/lib/phones";
 import { internal } from "../_generated/api";
 import { action, internalAction, internalMutation, internalQuery, query, type QueryCtx } from "../_generated/server";
 import { startArgs, startResult } from "../admin";
-import { guestsOf, siteUrl, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
+import { guestsOf, invitedEventLines, siteUrl, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
 import { requireAdmin } from "../lib/adminAuth";
 import { whatsAppError } from "../sends";
 
@@ -32,10 +32,10 @@ const retryDelay = (errorCode: number | undefined, attempt: number) =>
 
 const logger = createLogger("whatsapp.send");
 
-const params = v.object({ displayName: v.string(), events: v.string(), replyBy: v.string(), button: v.string() });
+const params = v.object({ displayName: v.string(), eventsKey: v.string(), replyBy: v.string(), button: v.string() });
 
 type Credentials = { token: string; phoneNumberId: string };
-type Setup = Credentials & { template: string; language: string };
+type Setup = Credentials & { template: string; language: string; password: string };
 type Outcome =
   | { kind: "sent"; waMessageId: string }
   | { kind: "failed"; errorCode?: number; reason: string; limited?: true }
@@ -62,7 +62,8 @@ function setup(): Setup | null {
   const base = credentials();
   const template = process.env.WHATSAPP_INVITE_TEMPLATE;
   const language = process.env.WHATSAPP_TEMPLATE_LANGUAGE;
-  return base && template && language ? { ...base, template, language } : null;
+  const password = process.env.GUEST_PASSWORD;
+  return base && template && language && password ? { ...base, template, language, password } : null;
 }
 
 /** Throws on a timeout or dropped connection. */
@@ -94,7 +95,7 @@ function sendTemplate(
     type: "template",
     ...(message.callbackData ? { biz_opaque_callback_data: message.callbackData } : {}),
     template: {
-      name: config.template,
+      name: `${config.template}_${message.params.eventsKey}`,
       language: { code: config.language },
       components: [
         { type: "header", parameters: [{ type: "image", image: { link: message.image } }] },
@@ -102,7 +103,7 @@ function sendTemplate(
           type: "body",
           parameters: [
             { type: "text", parameter_name: "display_name", text: message.params.displayName },
-            { type: "text", parameter_name: "events", text: message.params.events },
+            { type: "text", parameter_name: "password", text: config.password },
             { type: "text", parameter_name: "reply_by", text: message.params.replyBy },
           ],
         },
@@ -204,17 +205,20 @@ export const checkAdmin = internalQuery({
 
 const testImage = () => process.env.WHATSAPP_INVITE_IMAGE_URL ?? `${siteUrl()}/og-cover.jpg`;
 
-async function testParamsFor(ctx: QueryCtx, partyId: Id<"parties">) {
+async function partyFor(ctx: QueryCtx, partyId: Id<"parties">) {
   await requireAdmin(ctx);
   const party = await ctx.db.get(partyId);
   if (!party) throw new ConvexError("That party no longer exists");
-  return whatsAppInviteParams(party, await guestsOf(ctx, partyId), { test: true });
+  return { party, guests: await guestsOf(ctx, partyId) };
 }
 
 export const testParams = internalQuery({
   args: { partyId: v.id("parties") },
   returns: params,
-  handler: (ctx, { partyId }) => testParamsFor(ctx, partyId),
+  handler: async (ctx, { partyId }) => {
+    const { party, guests } = await partyFor(ctx, partyId);
+    return whatsAppInviteParams(party, guests, { test: true });
+  },
 });
 
 /** Leaves out the button's link, which holds the token. */
@@ -222,13 +226,14 @@ export const preview = query({
   args: { partyId: v.id("parties") },
   returns: v.object({
     displayName: v.string(),
-    events: v.string(),
+    events: v.array(v.string()),
     replyBy: v.string(),
     imageUrl: v.string(),
   }),
   handler: async (ctx, { partyId }) => {
-    const { displayName, events, replyBy } = await testParamsFor(ctx, partyId);
-    return { displayName, events, replyBy, imageUrl: testImage() };
+    const { party, guests } = await partyFor(ctx, partyId);
+    const { displayName, replyBy } = whatsAppInviteParams(party, guests);
+    return { displayName, events: invitedEventLines(party, guests), replyBy, imageUrl: testImage() };
   },
 });
 

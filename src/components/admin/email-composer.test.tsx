@@ -119,7 +119,7 @@ describe("EmailComposerDialog", () => {
           ? undefined
           : {
               displayName: "Rae & Cherif",
-              events: "the wedding on Saturday 17 July 2027",
+              events: ["the Wedding on Saturday 17 July 2027"],
               replyBy: "Please reply when you can.",
               imageUrl: "https://example.com/invite.jpg",
             };

@@ -107,7 +107,7 @@ describe("numberCount and displayPhone", () => {
 describe("WHATSAPP_BODY", () => {
   it("is the approved template, word for word", () => {
     expect(WHATSAPP_BODY).toBe(
-      "Dear {{display_name}},\n\nWe are getting married in Lebanon, and we would love you to be there.\n\nYou are invited to {{events}}.\n\nVenues and times will be on the site soon. {{reply_by}}\n\nWith love, Laura & Lucien",
+      "Dear {{display_name}},\n\nWe are getting married in Lebanon, and we would love you to be there.\n\nYou are invited to:\n{{events}}\n\nEverything is on our site, lauralucien.com. To open it, enter your first and last name and the password {{password}}\n\n{{reply_by}}\n\nWith love, Laura & Lucien",
     );
   });
 });
@@ -115,7 +115,7 @@ describe("WHATSAPP_BODY", () => {
 describe("WhatsAppPreview", () => {
   const message = {
     displayName: "Rae & Cherif",
-    events: "the wedding on Saturday 17 July 2027",
+    events: ["the Pre-wedding on Thursday 15 July 2027", "the Wedding on Saturday 17 July 2027"],
     replyBy: "Please reply by 1 March 2027.",
     imageUrl: "https://example.com/invite.jpg",
   };
@@ -126,8 +126,12 @@ describe("WhatsAppPreview", () => {
     const figure = screen.getByRole("figure", { name: "WhatsApp message" });
     expect(screen.getByRole("img", { name: "The invitation picture" })).toHaveAttribute("src", message.imageUrl);
     expect(figure).toHaveTextContent("Dear Rae & Cherif,");
-    expect(figure).toHaveTextContent("You are invited to the wedding on Saturday 17 July 2027.");
-    expect(figure).toHaveTextContent("Venues and times will be on the site soon. Please reply by 1 March 2027.");
+    expect(figure).toHaveTextContent(
+      "You are invited to: • the Pre-wedding on Thursday 15 July 2027 • the Wedding on Saturday 17 July 2027",
+    );
+    expect(figure).toHaveTextContent(
+      "enter your first and last name and the password •••••• Please reply by 1 March 2027.",
+    );
     expect(figure).toHaveTextContent("With love, Laura & Lucien");
     expect(figure).not.toHaveTextContent("{{");
     expect(figure).toHaveTextContent("Reply to our invitation");
