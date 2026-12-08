@@ -1335,7 +1335,7 @@ async function startRun(
     throw new ConvexError(
       channel === "email"
         ? "Nobody in this selection can be sent this email."
-        : "Nobody in this selection can be sent this invitation on WhatsApp.",
+        : `Nobody in this selection can be sent this ${kind === "reminder" ? "reminder" : "invitation"} on WhatsApp.`,
     );
   }
 
@@ -1449,6 +1449,7 @@ export const resendWhatsApp = mutation({
       sendId,
       to: send.to,
       params: whatsAppInviteParams(party, guests, { sendId }),
+      kind: send.kind === "reminder" ? "reminder" : "invite",
     });
     return null;
   },
