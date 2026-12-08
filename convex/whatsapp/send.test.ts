@@ -463,7 +463,7 @@ describe("preview", () => {
 
     expect(message).toEqual({
       displayName: "Rae & Cherif",
-      events: "the wedding on Saturday 17 July 2027",
+      events: "the Wedding on Saturday 17 July 2027",
       replyBy: expect.stringMatching(/^Please reply/),
       imageUrl: ENV.WHATSAPP_INVITE_IMAGE_URL,
     });
