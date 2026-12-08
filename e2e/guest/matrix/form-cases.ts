@@ -105,7 +105,7 @@ function attendance(c: FormCase, seat: number): EventKey[] | null {
 export async function runFormCase(page: Page, c: FormCase) {
   await visit(page, `/rsvp/${c.token}`);
   await expectReplyForm(page);
-  await expect(page.getByText(`Your invitation is for ${c.headCount}. Leave a card blank`)).toBeVisible();
+  await expect(page.getByText(`Your invitation is for ${c.headCount}. Leave a place blank`)).toBeVisible();
   await expect(seatCards(page)).toHaveCount(c.headCount);
   await expect(page.getByText("YOUR PLUS ONE")).toHaveCount(c.plusOneAllowed ? 1 : 0);
   await expect(page.getByRole("button", { name: "+ Add a plus one" })).toHaveCount(c.plusOneAllowed ? 1 : 0);

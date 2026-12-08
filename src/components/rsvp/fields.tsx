@@ -3,10 +3,18 @@ import type { ReactNode } from "react";
 /**
  * The form controls, in the wedding's own typography rather than the admin's.
  *
- * Inputs are 46px and text is 15px+ so iOS does not zoom the viewport on focus.
- * Almost every guest arrives on a phone from WhatsApp, and a form that jumps when
- * you tap it reads as broken.
+ * Text is 16px+ so iOS does not zoom the viewport on focus. Almost every guest
+ * arrives on a phone from WhatsApp, and a form that jumps when you tap it reads
+ * as broken.
  */
+
+/** A boxed field, for what sits outside the reply card. */
+export const BOX_FIELD_CLASS =
+  "w-full rounded-[2px] border border-[#E2D3BC] bg-[#FFFCF7] px-3.5 font-display text-[17px] text-bark outline-none placeholder:text-[#B0A091] focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15 disabled:opacity-60";
+
+/** A line to write on, for what sits inside the reply card. */
+export const LINE_FIELD_CLASS =
+  "w-full rounded-none border-b border-[#CDB89C] bg-transparent px-0 font-display text-[18px] text-bark outline-none transition-colors placeholder:text-[#B0A091] focus-visible:border-ink disabled:opacity-60 aria-invalid:border-ink";
 export function TextField({
   label,
   value,
@@ -29,7 +37,7 @@ export function TextField({
   id: string;
 }) {
   return (
-    <div className="flex flex-1 basis-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-1 basis-0 flex-col">
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
@@ -42,9 +50,7 @@ export function TextField({
         disabled={disabled}
         aria-invalid={invalid || undefined}
         onChange={(event) => onChange(event.target.value)}
-        className={`h-[46px] w-full rounded-[3px] border bg-[#FFFCF7] px-3.5 font-display text-[15px] text-bark outline-none placeholder:text-[#B0A091] focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15 disabled:opacity-60 ${
-          invalid ? "border-ink" : "border-[#E7D9C4]"
-        }`}
+        className={`h-11 ${LINE_FIELD_CLASS}`}
       />
     </div>
   );
@@ -53,12 +59,14 @@ export function TextField({
 /** A labelled field with room for a hint underneath, for the full-width inputs. */
 export function LabelledField({
   label,
+  optional,
   hint,
   error,
   children,
   htmlFor,
 }: {
   label: string;
+  optional?: boolean;
   hint?: ReactNode;
   error?: string;
   children: ReactNode;
@@ -66,8 +74,17 @@ export function LabelledField({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={htmlFor} className="font-display text-[15px] leading-[18px] text-bark">
+      <label
+        htmlFor={htmlFor}
+        className="font-display text-[12px] leading-4 font-semibold tracking-[0.22em] text-faded uppercase"
+      >
         {label}
+        {optional ? (
+          <>
+            {" "}
+            <span className="text-[14px] font-normal tracking-normal normal-case italic">(optional)</span>
+          </>
+        ) : null}
       </label>
       {children}
       {error ? (
@@ -105,7 +122,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="flex h-14 w-full items-center justify-center rounded-[3px] bg-ink font-display text-[16px] font-semibold tracking-[0.14em] text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+      className="flex h-14 w-full items-center justify-center rounded-[3px] bg-ink font-display text-[16px] font-semibold tracking-[0.18em] text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
     >
       {children}
     </button>

@@ -28,8 +28,6 @@ async function fillGuest(
   await page.getByLabel(`First name, guest ${index + 1}`).fill(first);
   await page.getByLabel(`Last name, guest ${index + 1}`).fill(last);
 
-  // The input is visually hidden and toggled by the label covering it, which is
-  // what a guest taps; Playwright sees that label as an interceptor.
   for (const day of days) {
     await group.getByRole("checkbox", { name: day, exact: true }).check({ force: true });
   }

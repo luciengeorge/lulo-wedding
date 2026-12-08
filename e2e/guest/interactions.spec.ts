@@ -1,6 +1,6 @@
 import type { Page, Request, Route } from "@playwright/test";
 
-import { backend, enterAsGuest, expect, party, test, visit, waitForEmail } from "../fixtures";
+import { backend, enterAsGuest, expect, party, test, visit, waitForEmail, waitForHydration } from "../fixtures";
 import {
   card,
   chip,
@@ -180,6 +180,8 @@ test.describe("moving around", () => {
     await fillRae(page);
 
     await page.reload();
+    // Typing before hydration is lost when React takes over the inputs.
+    await waitForHydration(page);
     await expect(sendButton(page)).toBeVisible();
     await expect(page.getByLabel("First name, guest 1")).toHaveValue("");
     expect((await backend.replyFor(TOKEN))?.respondedAt).toBeUndefined();
