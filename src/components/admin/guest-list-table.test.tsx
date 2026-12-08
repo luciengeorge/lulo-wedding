@@ -40,7 +40,8 @@ const base: PartyRow = {
   rsvp: { state: "awaiting", attending: 0, guestCount: 0, seatsNamed: 0 },
   invitedTo: { preWedding: false, wedding: true, brunch: false },
   visitCount: 0,
-  emailBounced: false,
+  invitationArrived: false,
+  inviteFailed: false,
   guestPhones: [],
 };
 
@@ -145,12 +146,6 @@ function Harness({
       </button>
       <button type="button" onClick={() => table.getColumn("invitedTo")?.setFilterValue(["brunch", "none"])}>
         Brunch or uninvited
-      </button>
-      <button type="button" onClick={() => table.getColumn("lastSeen")?.setFilterValue(["seenNotReplied"])}>
-        Seen, not replied
-      </button>
-      <button type="button" onClick={() => table.getColumn("invitedVia")?.setFilterValue(["bounced"])}>
-        Bounced
       </button>
       <output aria-label="Filtered count">{table.getFilteredRowModel().rows.length}</output>
       <output aria-label="Rendered count">{rowWindow.visibleCount}</output>
@@ -284,11 +279,11 @@ describe("GuestListTable rendering", () => {
     expect(screen.getByTitle("Brunch")).toBeInTheDocument();
   });
 
-  it("says how a party was invited, and flags a bounce beside it", () => {
+  it("says how a party was invited", () => {
     render(
       <Harness
         rows={[
-          party({ invitedVia: "both", emailBounced: true }, "p1"),
+          party({ invitedVia: "both" }, "p1"),
           party({ displayName: "Marc", invitedVia: "whatsapp" }, "p2"),
           party({ displayName: "Sami" }, "p3"),
         ]}
@@ -297,7 +292,6 @@ describe("GuestListTable rendering", () => {
     expect(screen.getByText("Email + WhatsApp")).toBeInTheDocument();
     expect(screen.getByText("WhatsApp")).toBeInTheDocument();
     expect(screen.getByText("Not yet")).toBeInTheDocument();
-    expect(screen.getAllByTitle(/bounced/)).toHaveLength(1);
   });
 
   it("shows when a party last opened their link, exact time on hover", () => {
@@ -420,26 +414,6 @@ describe("GuestListTable search, filter and sort", () => {
     fireEvent.click(screen.getByRole("button", { name: "Only friends" }));
     expect(partyNames()).toHaveLength(1);
     expect(partyNames()[0]).toContain("Marc");
-  });
-
-  it("narrows to parties who opened their link but have not replied", () => {
-    render(
-      <Harness
-        rows={[
-          party({ displayName: "Seen", lastVisitAt: 10 }, "p1"),
-          party({ displayName: "Replied", lastVisitAt: 10, respondedAt: 20 }, "p2"),
-          party({ displayName: "Silent" }, "p3"),
-        ]}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Seen, not replied" }));
-    expect(partyNames()).toEqual([expect.stringContaining("Seen")]);
-  });
-
-  it("narrows to parties whose email bounced", () => {
-    render(<Harness rows={[party({ emailBounced: true, invitedVia: "email" }, "p1"), party({}, "p2")]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Bounced" }));
-    expect(filteredCount()).toBe(1);
   });
 
   it("sorts LAST SEEN most recent first, with the never-seen last", () => {

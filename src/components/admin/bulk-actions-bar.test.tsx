@@ -36,7 +36,8 @@ const rows: PartyRow[] = Array.from({ length: 240 }, (_, index) => ({
   },
   invitedTo: { preWedding: false, wedding: true, brunch: false },
   visitCount: 0,
-  emailBounced: false,
+  invitationArrived: false,
+  inviteFailed: false,
   guestPhones: [],
 }));
 

@@ -74,7 +74,7 @@ export async function loadSuppression(ctx: QueryCtx): Promise<Suppression> {
 }
 
 /** An invitation that actually reached the party: not stopped, failed, bounced or reported as spam. */
-const reachedThem = (send: Doc<"sends">) =>
+export const reachedThem = (send: Doc<"sends">) =>
   send.status !== "failed" && send.status !== "cancelled" && send.status !== "bounced" && send.status !== "complained";
 
 /** A party is reminded at most once a week, on either channel. */

@@ -77,9 +77,9 @@ function harness(rows: Doc<"parties">[] = [base], replies: Doc<"guests">[] = [])
       guests.delete(id as Doc<"guests">["_id"]);
     }),
     query: vi.fn((table: string) => {
-      expect(["parties", "guests", "sends", "visits"]).toContain(table);
+      expect(["parties", "guests", "sends", "visits", "campaigns"]).toContain(table);
       // No tracking rows in these fixtures; convex/tracking.test.ts covers them.
-      if (table === "sends" || table === "visits") {
+      if (table === "sends" || table === "visits" || table === "campaigns") {
         return { collect: async () => [], withIndex: () => ({ collect: async () => [] }) };
       }
       return {

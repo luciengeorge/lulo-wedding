@@ -5,14 +5,7 @@ import { toast } from "sonner";
 
 import type { GuestListTableInstance } from "@/components/admin/guest-list-table";
 import type { PartyRow } from "@/components/admin/party-row";
-import type {
-  InvitedToFilter,
-  InvitedViaFilter,
-  LinkFilter,
-  SeenFilter,
-  WaveFilter,
-  WhoFilter,
-} from "@/lib/party-filters";
+import type { InvitedToFilter, InvitedViaFilter, LinkFilter, WaveFilter, WhoFilter } from "@/lib/party-filters";
 
 import { api } from "@/../convex/_generated/api";
 import { AdminMultiSelect } from "@/components/admin/admin-multi-select";
@@ -69,23 +62,7 @@ const INVITED_VIA_OPTIONS: readonly { value: InvitedViaFilter; label: string }[]
   { value: "email", label: "Email" },
   { value: "whatsapp", label: "WhatsApp" },
   { value: "none", label: "Not sent yet" },
-  { value: "bounced", label: "Email bounced" },
 ];
-
-const SEEN_OPTIONS: readonly { value: SeenFilter; label: string }[] = [
-  { value: "seenNotReplied", label: "Seen, not replied" },
-  { value: "seen", label: "Seen" },
-  { value: "notSeen", label: "Never seen" },
-];
-
-/**
- * The two lists the couple chase from. Each is one value in one column filter,
- * so the preset and its dropdown are the same state and cannot disagree.
- */
-const PRESETS = [
-  { label: "Seen, not replied", columnId: "lastSeen", value: "seenNotReplied" },
-  { label: "Bounced", columnId: "invitedVia", value: "bounced" },
-] as const;
 
 /**
  * Reads a column's filter out of table state rather than mirroring it in React
@@ -256,34 +233,6 @@ function GuestListPage() {
             unitLabel="selected"
             aria-label="Invited via"
           />
-          <AdminMultiSelect
-            value={columnFilterValues<SeenFilter>(table, "lastSeen")}
-            onChange={(values) => setColumnFilterValues(table, "lastSeen", values)}
-            options={SEEN_OPTIONS}
-            emptyLabel="Seen or not"
-            unitLabel="selected"
-            aria-label="Last seen"
-          />
-          {PRESETS.map((preset) => {
-            const values = columnFilterValues<string>(table, preset.columnId);
-            const active = values.length === 1 && values[0] === preset.value;
-            return (
-              <button
-                key={preset.label}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setColumnFilterValues(table, preset.columnId, active ? [] : [preset.value])}
-                className={cn(
-                  "h-8 rounded-full border px-3 text-[12.5px] whitespace-nowrap transition-colors",
-                  active
-                    ? "border-[#18181B] bg-[#18181B] text-[#FFFFFF]"
-                    : "border-dashed border-[#D4D4D8] text-[#52525B] hover:bg-[#F4F4F5]",
-                )}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
           {table.state.columnFilters.length > 0 || (table.state.globalFilter ?? "") !== "" ? (
             <button
               type="button"

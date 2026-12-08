@@ -87,32 +87,49 @@ export function matchesInvitedTo(party: FilterableParty, selected: readonly Invi
   return selected.length === 0 || selected.some((option) => isInvitedTo(party, option));
 }
 
-/** The tracking dropdowns. "seenNotReplied" is the one the couple chase people from. */
-export type SeenFilter = "seenNotReplied" | "seen" | "notSeen";
-export type InvitedViaFilter = "email" | "whatsapp" | "none" | "bounced";
+export type InvitedViaFilter = "email" | "whatsapp" | "none";
+
+export type Channel = "email" | "whatsapp";
+
+/**
+ * The invitation the row talks about: the one that got furthest, or when none
+ * went out, the failed attempt to fix (an email first, since "Try email
+ * instead" is no help once the email bounced). Built by `admin.listParties`.
+ */
+export type LatestInvite = {
+  channel: Channel;
+  status: "queued" | "sent" | "delivered" | "delivery_delayed" | "read" | "bounced" | "complained" | "failed";
+  /** When it went, or when it will go while it waits for a later slot. */
+  at: number;
+  /** Email only: opened or clicked. */
+  opened?: boolean;
+  handMarked?: boolean;
+  error?: string;
+  /** Who started the run, as the row names them. Absent on one marked by hand. */
+  sentBy?: string;
+  /** The other channel failed and never got through, so the row can say so. */
+  otherFailed?: boolean;
+};
+
+/** The newest reminder that went out, queued ones included, as the 7-day rule counts them. */
+export type LatestReminder = { channel: Channel; at: number; sentBy?: string };
 
 export type TrackedParty = {
   lastVisitAt?: number;
   respondedAt?: number;
   earlyDecline: boolean;
   invitedVia?: "email" | "whatsapp" | "both";
-  emailBounced: boolean;
+  /** An invitation went out on either channel: the composer's `reachedThem`, so a queued or hand-marked one counts. */
+  invitationArrived: boolean;
+  /** None went out, and at least one bounced, was reported as spam or failed. */
+  inviteFailed: boolean;
+  latestInvite?: LatestInvite;
+  latestReminder?: LatestReminder;
 };
 
 /** The sheet's early "No" is an answer too, the same as `admin.funnel` counts it. */
 export function hasReplied(party: Pick<TrackedParty, "respondedAt" | "earlyDecline">): boolean {
   return party.respondedAt !== undefined || party.earlyDecline;
-}
-
-function isSeen(party: TrackedParty, option: SeenFilter): boolean {
-  const seen = party.lastVisitAt !== undefined;
-  if (option === "notSeen") return !seen;
-  if (option === "seen") return seen;
-  return seen && !hasReplied(party);
-}
-
-export function matchesSeen(party: TrackedParty, selected: readonly SeenFilter[]): boolean {
-  return selected.length === 0 || selected.some((option) => isSeen(party, option));
 }
 
 /** "both" counts as email and as WhatsApp, so either option finds it. */
@@ -124,13 +141,132 @@ function isInvitedVia(party: TrackedParty, option: InvitedViaFilter): boolean {
       return party.invitedVia === "whatsapp" || party.invitedVia === "both";
     case "none":
       return party.invitedVia === undefined;
-    case "bounced":
-      return party.emailBounced;
   }
 }
 
 export function matchesInvitedVia(party: TrackedParty, selected: readonly InvitedViaFilter[]): boolean {
   return selected.length === 0 || selected.some((option) => isInvitedVia(party, option));
+}
+
+/**
+ * The guest list's tabs. Every party sits in exactly one, so the four counts
+ * add up to Everyone. A party can visit the site without an invitation (the
+ * password and a name lookup), so a visit alone never moves them on.
+ */
+export type GuestTab = "needInviting" | "waiting" | "problems" | "replied";
+
+export function tabOf(party: TrackedParty): GuestTab {
+  if (hasReplied(party)) return "replied";
+  if (party.invitationArrived) return "waiting";
+  return party.inviteFailed ? "problems" : "needInviting";
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The composer's `remindedRecently` rule: one reminder a week, on either channel. */
+export const REMIND_EVERY_MS = 7 * DAY_MS;
+
+export type StatusKey =
+  | "replied"
+  | "emailBounced"
+  | "whatsAppFailed"
+  | "notSent"
+  | "reminded"
+  | "visited"
+  | "read"
+  | "arrived"
+  | "notArrived"
+  | "sending";
+
+export type StatusTone = "green" | "amber" | "grey" | "red";
+
+/** What the row's button does for that one party. */
+export type NextStep =
+  | { kind: "none" }
+  | { kind: "remindFrom"; at: number }
+  | { kind: "sendInvitation" }
+  | { kind: "sendReminder" }
+  | { kind: "checkContact"; channel: Channel }
+  | { kind: "fixEmail" }
+  | { kind: "tryEmail" };
+
+/** Sent, Arrived, Seen, Replied. "pending" is a step on its way that needs nothing from anyone. */
+export type DotState = "done" | "waiting" | "pending" | "notYet" | "failed";
+export type Dots = [DotState, DotState, DotState, DotState];
+
+export type PartyStatus = { key: StatusKey; tone: StatusTone; label: string; next: NextStep; dots: Dots };
+
+export const STATUS_LABEL: Record<StatusKey, string> = {
+  replied: "Replied",
+  emailBounced: "Didn't arrive (email bounced)",
+  whatsAppFailed: "Couldn't send on WhatsApp",
+  notSent: "Not sent yet",
+  reminded: "Reminded, no reply yet",
+  visited: "Opened the website, no reply yet",
+  read: "Read it, no reply yet",
+  arrived: "Arrived, not read yet",
+  notArrived: "Sent, not arrived yet",
+  sending: "Sending now",
+};
+
+const STATUS_TONE: Record<StatusKey, StatusTone> = {
+  replied: "green",
+  emailBounced: "red",
+  whatsAppFailed: "red",
+  notSent: "grey",
+  reminded: "amber",
+  visited: "amber",
+  read: "amber",
+  arrived: "amber",
+  notArrived: "grey",
+  sending: "grey",
+};
+
+function status(key: StatusKey, next: NextStep, dots: Dots): PartyStatus {
+  return { key, tone: STATUS_TONE[key], label: STATUS_LABEL[key], next, dots };
+}
+
+/** Done up to where it got, amber on the first step still to come, grey after it. */
+function progressDots(arrived: boolean, seen: boolean): Dots {
+  const steps = [true, arrived, seen, false];
+  const waiting = steps.indexOf(false);
+  return steps.map((done, index) => (done ? "done" : index === waiting ? "waiting" : "notYet")) as Dots;
+}
+
+/**
+ * The one status a row shows, first match wins, with its button and dots.
+ * `now` comes in so "Sending now" turns into "Sent, not arrived yet" a day on,
+ * and the tests need no clock.
+ */
+export function statusOf(party: TrackedParty, now: number): PartyStatus {
+  if (hasReplied(party)) return status("replied", { kind: "none" }, ["done", "done", "done", "done"]);
+
+  const invite = party.latestInvite;
+  if (!party.invitationArrived || !invite) {
+    if (party.inviteFailed && invite?.channel === "email") {
+      return status("emailBounced", { kind: "fixEmail" }, ["done", "failed", "notYet", "notYet"]);
+    }
+    if (party.inviteFailed && invite?.channel === "whatsapp") {
+      return status("whatsAppFailed", { kind: "tryEmail" }, ["done", "failed", "notYet", "notYet"]);
+    }
+    return status("notSent", { kind: "sendInvitation" }, ["notYet", "notYet", "notYet", "notYet"]);
+  }
+
+  const visited = party.lastVisitAt !== undefined;
+  const seen = visited || invite.status === "read" || invite.opened === true;
+  const arrived = seen || invite.status === "delivered" || invite.handMarked === true;
+  const dots = progressDots(arrived, seen);
+
+  const reminder = party.latestReminder;
+  if (reminder && reminder.at > now - REMIND_EVERY_MS) {
+    return status("reminded", { kind: "remindFrom", at: reminder.at + REMIND_EVERY_MS }, dots);
+  }
+  if (visited) return status("visited", { kind: "sendReminder" }, dots);
+  if (seen) return status("read", { kind: "sendReminder" }, dots);
+  if (arrived) return status("arrived", { kind: "sendReminder" }, dots);
+  if (invite.status !== "queued" && now - invite.at >= DAY_MS) {
+    return status("notArrived", { kind: "checkContact", channel: invite.channel }, dots);
+  }
+  return status("sending", { kind: "none" }, ["pending", "notYet", "notYet", "notYet"]);
 }
 
 export type RsvpState = "attending" | "declined" | "awaiting" | "notInvited";

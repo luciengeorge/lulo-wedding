@@ -4,10 +4,10 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 import { buildDashboard } from "../src/lib/dashboard";
-import { MAX_CAMPAIGN, SEND_SPACING_MS } from "../src/lib/email-campaign";
+import { MAX_CAMPAIGN, SEND_SPACING_MS, senderName } from "../src/lib/email-campaign";
 import { buildImportKey } from "../src/lib/guest-csv";
 import { MAX_BULK } from "../src/lib/party-bulk";
-import { deriveRsvp, type RsvpState } from "../src/lib/party-filters";
+import { deriveRsvp, type LatestInvite, type LatestReminder, type RsvpState } from "../src/lib/party-filters";
 import { partyPhones } from "../src/lib/phones";
 import { replyOutcome } from "../src/lib/pipeline";
 import { effectiveInvite, type EventFlags, partyFlags, partyInvitedTo } from "../src/lib/rsvp-rules";
@@ -22,6 +22,7 @@ import {
   invitationMessage,
   numberSkipReason,
   planSlots,
+  reachedThem,
   sendsOf,
   skipReason,
   type SkipReason,
@@ -105,6 +106,27 @@ const sendStatus = v.union(
   v.literal("cancelled"),
 );
 
+const channel = v.union(v.literal("email"), v.literal("whatsapp"));
+const latestInvite = v.object({
+  channel,
+  status: v.union(
+    v.literal("queued"),
+    v.literal("sent"),
+    v.literal("delivered"),
+    v.literal("delivery_delayed"),
+    v.literal("read"),
+    v.literal("bounced"),
+    v.literal("complained"),
+    v.literal("failed"),
+  ),
+  at: v.number(),
+  opened: v.optional(v.boolean()),
+  handMarked: v.optional(v.boolean()),
+  error: v.optional(v.string()),
+  sentBy: v.optional(v.string()),
+  otherFailed: v.optional(v.boolean()),
+});
+
 const rsvpSummary = v.object({
   state: v.union(v.literal("attending"), v.literal("declined"), v.literal("awaiting"), v.literal("notInvited")),
   attending: v.number(),
@@ -144,8 +166,11 @@ const partyRow = v.object({
   invitedTo: eventFlags,
   lastVisitAt: v.optional(v.number()),
   visitCount: v.number(),
-  emailBounced: v.boolean(),
   invitedVia: v.optional(invitedVia),
+  invitationArrived: v.boolean(),
+  inviteFailed: v.boolean(),
+  latestInvite: v.optional(latestInvite),
+  latestReminder: v.optional(v.object({ channel, at: v.number(), sentBy: v.optional(v.string()) })),
   /** Guests with a phone of their own, for the agency's export. */
   guestPhones: v.array(v.object({ name: v.string(), phone: v.string() })),
 });
@@ -156,8 +181,11 @@ export type PartyRow = {
   invitedTo: EventFlags;
   lastVisitAt?: number;
   visitCount: number;
-  emailBounced: boolean;
   invitedVia?: "email" | "whatsapp" | "both";
+  invitationArrived: boolean;
+  inviteFailed: boolean;
+  latestInvite?: LatestInvite;
+  latestReminder?: LatestReminder;
   guestPhones: { name: string; phone: string }[];
 } & Omit<Doc<"parties">, "_id" | "_creationTime">;
 
@@ -189,6 +217,7 @@ async function loadAll(ctx: QueryCtx) {
     parties,
     guestsByParty: bucketByParty(guests),
     sendsByParty: bucketByParty(sends.filter(reachedParty)),
+    allSendsByParty: bucketByParty(sends),
     visitsByParty: bucketByParty(visits),
   };
 }
@@ -212,12 +241,10 @@ function engagementOf(sends: readonly Doc<"sends">[], visits: readonly Doc<"visi
   const invites = sends.filter((send) => send.kind === "invite");
   const viaEmail = invites.some((send) => send.channel === "email");
   const viaWhatsApp = invites.some((send) => send.channel === "whatsapp");
-  const emails = sends.filter((send) => send.channel === "email").sort((a, b) => b.sentAt - a.sentAt);
 
   return {
     lastVisitAt: visits.length > 0 ? Math.max(...visits.map((visit) => visit.at)) : undefined,
     visitCount: visits.length,
-    emailBounced: emails.some((send) => send.status === "bounced"),
     invitedVia:
       viaEmail && viaWhatsApp
         ? ("both" as const)
@@ -229,20 +256,89 @@ function engagementOf(sends: readonly Doc<"sends">[], visits: readonly Doc<"visi
   };
 }
 
+/** How far an invitation got, for picking the one a row talks about. */
+function progress(send: Doc<"sends">): number {
+  if (send.status === "read" || send.openCount > 0 || send.clickCount > 0) return 3;
+  if (send.status === "delivered" || isHandMarked(send)) return 2;
+  return send.status === "queued" ? 0 : 1;
+}
+
+const newest = (sends: readonly Doc<"sends">[]) =>
+  sends.reduce<Doc<"sends"> | undefined>((best, send) => (!best || send.sentAt > best.sentAt ? send : best), undefined);
+
+/**
+ * What the guest list's tabs and status column read, from every send the party
+ * has, failed and queued ones included. Uses the composer's own `reachedThem`,
+ * so a tab never offers a reminder the composer would skip as never invited.
+ */
+function invitationOf(sends: readonly Doc<"sends">[], sentBy: (send: Doc<"sends">) => string | undefined) {
+  const invites = sends.filter((send) => send.kind === "invite" && send.status !== "cancelled");
+  const arrived = invites.filter(reachedThem);
+  const failed = invites.filter((send) => !reachedThem(send));
+  const reminder = newest(sends.filter((send) => send.kind === "reminder" && reachedThem(send)));
+
+  const best = arrived.reduce<Doc<"sends"> | undefined>(
+    (top, send) =>
+      !top || progress(send) > progress(top) || (progress(send) === progress(top) && send.sentAt > top.sentAt)
+        ? send
+        : top,
+    undefined,
+  );
+  const shown =
+    best ??
+    newest(failed.filter((send) => send.channel === "email")) ??
+    newest(failed.filter((send) => send.channel === "whatsapp"));
+  const other = shown && (shown.channel === "email" ? "whatsapp" : "email");
+  const otherFailed =
+    other !== undefined &&
+    failed.some((send) => send.channel === other) &&
+    !arrived.some((send) => send.channel === other);
+
+  return {
+    invitationArrived: best !== undefined,
+    inviteFailed: best === undefined && failed.length > 0,
+    latestInvite:
+      shown && shown.status !== "cancelled"
+        ? {
+            channel: shown.channel,
+            status: shown.status,
+            at: shown.sentAt,
+            ...(shown.channel === "email" && (shown.openCount > 0 || shown.clickCount > 0) ? { opened: true } : {}),
+            ...(isHandMarked(shown) ? { handMarked: true } : {}),
+            ...(shown.error || shown.bounceReason ? { error: shown.error ?? shown.bounceReason } : {}),
+            ...(sentBy(shown) ? { sentBy: sentBy(shown) } : {}),
+            ...(otherFailed ? { otherFailed: true } : {}),
+          }
+        : undefined,
+    latestReminder: reminder
+      ? { channel: reminder.channel, at: reminder.sentAt, ...(sentBy(reminder) ? { sentBy: sentBy(reminder) } : {}) }
+      : undefined,
+  };
+}
+
 const stillDeclinedEarly = (party: PartyRow) => party.earlyDecline && party.respondedAt === undefined;
 
 /** Loads every party with its RSVP summary and engagement attached. */
 async function loadParties(ctx: QueryCtx): Promise<PartyRow[]> {
-  const { parties, guestsByParty, sendsByParty, visitsByParty } = await loadAll(ctx);
+  const [{ parties, guestsByParty, sendsByParty, allSendsByParty, visitsByParty }, campaigns] = await Promise.all([
+    loadAll(ctx),
+    ctx.db.query("campaigns").collect(),
+  ]);
+  const senders = new Map(
+    campaigns.map((campaign) => [campaign._id, senderName(campaign.createdByName, campaign.createdBy)]),
+  );
+  const sentBy = (send: Doc<"sends">) => (send.campaignId ? senders.get(send.campaignId) : undefined);
 
   return parties.map(({ _creationTime: _ignored, ...party }) => {
     const guests = guestsByParty.get(party._id) ?? [];
     const engagement = engagementOf(sendsByParty.get(party._id) ?? [], visitsByParty.get(party._id) ?? []);
+    const invitation = invitationOf(allSendsByParty.get(party._id) ?? [], sentBy);
     return {
       ...party,
       rsvp: deriveRsvp(party, guests),
       invitedTo: partyInvitedTo(party, guests),
       ...engagement,
+      ...invitation,
       guestPhones: guests.flatMap((guest) =>
         guest.phone ? [{ name: `${guest.firstName} ${guest.lastName}`.trim(), phone: guest.phone }] : [],
       ),
@@ -1314,7 +1410,7 @@ export const startArgs = { ...campaignArgs, clientRequestId: v.string() };
  */
 async function startRun(
   ctx: MutationCtx,
-  createdBy: string,
+  createdBy: { email: string; name?: string },
   { kind, partyIds, includeAlreadySent, clientRequestId }: ObjectType<typeof startArgs>,
   channel: Channel,
   limit?: number,
@@ -1343,7 +1439,8 @@ async function startRun(
   const campaignId = await ctx.db.insert("campaigns", {
     kind,
     createdAt: now,
-    createdBy,
+    createdBy: createdBy.email,
+    ...(createdBy.name?.trim() ? { createdByName: createdBy.name.trim() } : {}),
     total: recipients.length,
     status: "sending",
     clientRequestId,
@@ -1390,7 +1487,7 @@ export const startCampaign = mutation({
   handler: async (ctx, { channel, ...args }) => {
     const admin = await requireAdmin(ctx);
     if (channel === "whatsapp") throw new ConvexError("WhatsApp runs start from the WhatsApp send.");
-    return await startRun(ctx, admin.email, args, "email");
+    return await startRun(ctx, admin, args, "email");
   },
 });
 
@@ -1400,7 +1497,7 @@ export const startWhatsAppRun = internalMutation({
   returns: startResult,
   handler: async (ctx, { limit, ...args }) => {
     const admin = await requireAdmin(ctx);
-    return await startRun(ctx, admin.email, args, "whatsapp", limit);
+    return await startRun(ctx, admin, args, "whatsapp", limit);
   },
 });
 

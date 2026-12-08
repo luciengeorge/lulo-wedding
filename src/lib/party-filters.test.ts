@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { FilterableParty, RsvpGuest, RsvpParty, TrackedParty } from "./party-filters";
+import type { FilterableParty, LatestInvite, RsvpGuest, RsvpParty, TrackedParty } from "./party-filters";
 
 import {
   deriveRsvp,
@@ -8,8 +8,9 @@ import {
   matchesAny,
   matchesInvitedTo,
   matchesInvitedVia,
-  matchesSeen,
   partySearchText,
+  statusOf,
+  tabOf,
 } from "./party-filters";
 
 const party: FilterableParty = {
@@ -163,31 +164,199 @@ describe("matchesInvitedTo with per-guest invites", () => {
   });
 });
 
-describe("tracking filters", () => {
-  const unseen: TrackedParty = { earlyDecline: false, emailBounced: false };
-  const seenWaiting: TrackedParty = { ...unseen, lastVisitAt: 10, invitedVia: "whatsapp" };
-  const seenReplied: TrackedParty = { ...seenWaiting, respondedAt: 20, invitedVia: "both" };
-  const earlyNo: TrackedParty = { ...seenWaiting, earlyDecline: true };
-  const bounced: TrackedParty = { ...unseen, invitedVia: "email", emailBounced: true };
-
-  it("finds the people who opened their link but have not answered", () => {
-    const rows = [unseen, seenWaiting, seenReplied, earlyNo];
-    expect(rows.filter((row) => matchesSeen(row, ["seenNotReplied"]))).toEqual([seenWaiting]);
-    expect(rows.filter((row) => matchesSeen(row, ["seen"]))).toHaveLength(3);
-    expect(rows.filter((row) => matchesSeen(row, ["notSeen"]))).toEqual([unseen]);
-    expect(rows.filter((row) => matchesSeen(row, []))).toHaveLength(4);
-  });
+describe("the Invited via filter", () => {
+  const none: TrackedParty = { earlyDecline: false, invitationArrived: false, inviteFailed: false };
+  const whatsApp: TrackedParty = { ...none, invitedVia: "whatsapp" };
+  const both: TrackedParty = { ...none, invitedVia: "both" };
 
   it("counts a party invited both ways under either channel", () => {
-    expect(matchesInvitedVia(seenReplied, ["email"])).toBe(true);
-    expect(matchesInvitedVia(seenReplied, ["whatsapp"])).toBe(true);
-    expect(matchesInvitedVia(seenWaiting, ["email"])).toBe(false);
+    expect(matchesInvitedVia(both, ["email"])).toBe(true);
+    expect(matchesInvitedVia(both, ["whatsapp"])).toBe(true);
+    expect(matchesInvitedVia(whatsApp, ["email"])).toBe(false);
   });
 
-  it("finds the uninvited and the bounced", () => {
-    const rows = [unseen, seenWaiting, bounced];
-    expect(rows.filter((row) => matchesInvitedVia(row, ["none"]))).toEqual([unseen]);
-    expect(rows.filter((row) => matchesInvitedVia(row, ["bounced"]))).toEqual([bounced]);
-    expect(rows.filter((row) => matchesInvitedVia(row, ["none", "bounced"]))).toEqual([unseen, bounced]);
+  it("finds the uninvited", () => {
+    expect([none, whatsApp, both].filter((row) => matchesInvitedVia(row, ["none"]))).toEqual([none]);
+  });
+});
+
+const NOW = Date.UTC(2026, 11, 8, 12);
+const DAY = 24 * 60 * 60 * 1000;
+
+const notInvited: TrackedParty = { earlyDecline: false, invitationArrived: false, inviteFailed: false };
+
+function invitedWith(invite: Partial<LatestInvite>, extra: Partial<TrackedParty> = {}): TrackedParty {
+  return {
+    ...notInvited,
+    invitationArrived: true,
+    latestInvite: { channel: "whatsapp", status: "sent", at: NOW - 2 * DAY, sentBy: "Sam", ...invite },
+    ...extra,
+  };
+}
+
+function failedWith(invite: Partial<LatestInvite>): TrackedParty {
+  return {
+    ...notInvited,
+    inviteFailed: true,
+    latestInvite: { channel: "email", status: "bounced", at: NOW - DAY, ...invite },
+  };
+}
+
+describe("tabOf", () => {
+  const rows: TrackedParty[] = [
+    notInvited,
+    { ...notInvited, lastVisitAt: NOW },
+    failedWith({}),
+    invitedWith({}),
+    invitedWith({ status: "read" }, { lastVisitAt: NOW }),
+    { ...notInvited, respondedAt: NOW },
+    { ...invitedWith({}), earlyDecline: true },
+  ];
+
+  it("puts every party in exactly one of the four tabs, so the counts add up to Everyone", () => {
+    const counts = { needInviting: 0, waiting: 0, problems: 0, replied: 0 };
+    for (const row of rows) counts[tabOf(row)]++;
+    expect(counts).toEqual({ needInviting: 2, waiting: 2, problems: 1, replied: 2 });
+    expect(Object.values(counts).reduce((sum, count) => sum + count, 0)).toBe(rows.length);
+  });
+
+  it("leaves a party who visited without an invitation in Need inviting", () => {
+    expect(tabOf({ ...notInvited, lastVisitAt: NOW })).toBe("needInviting");
+  });
+
+  it("clears Problems once a resend goes out", () => {
+    const bounced = failedWith({});
+    expect(tabOf(bounced)).toBe("problems");
+    expect(tabOf({ ...bounced, invitationArrived: true, inviteFailed: false })).toBe("waiting");
+  });
+
+  it("puts a bounced email with a WhatsApp that went out in Waiting, not Problems", () => {
+    expect(tabOf(invitedWith({ otherFailed: true }))).toBe("waiting");
+  });
+
+  it("counts the sheet's early No as replied", () => {
+    expect(tabOf({ ...notInvited, earlyDecline: true })).toBe("replied");
+  });
+});
+
+describe("statusOf", () => {
+  const cases: [string, TrackedParty, string, string, string[]][] = [
+    ["replied", invitedWith({}, { respondedAt: NOW }), "Replied", "none", ["done", "done", "done", "done"]],
+    [
+      "email bounced",
+      failedWith({ channel: "email", status: "bounced" }),
+      "Didn't arrive (email bounced)",
+      "fixEmail",
+      ["done", "failed", "notYet", "notYet"],
+    ],
+    [
+      "WhatsApp failed",
+      failedWith({ channel: "whatsapp", status: "failed" }),
+      "Couldn't send on WhatsApp",
+      "tryEmail",
+      ["done", "failed", "notYet", "notYet"],
+    ],
+    ["not sent", notInvited, "Not sent yet", "sendInvitation", ["notYet", "notYet", "notYet", "notYet"]],
+    [
+      "reminded",
+      invitedWith({ status: "read" }, { latestReminder: { channel: "whatsapp", at: NOW - 2 * DAY } }),
+      "Reminded, no reply yet",
+      "remindFrom",
+      ["done", "done", "done", "waiting"],
+    ],
+    [
+      "opened the website",
+      invitedWith({ status: "sent" }, { lastVisitAt: NOW - DAY }),
+      "Opened the website, no reply yet",
+      "sendReminder",
+      ["done", "done", "done", "waiting"],
+    ],
+    [
+      "read on WhatsApp",
+      invitedWith({ status: "read" }),
+      "Read it, no reply yet",
+      "sendReminder",
+      ["done", "done", "done", "waiting"],
+    ],
+    [
+      "opened the email",
+      invitedWith({ channel: "email", status: "delivered", opened: true }),
+      "Read it, no reply yet",
+      "sendReminder",
+      ["done", "done", "done", "waiting"],
+    ],
+    [
+      "delivered",
+      invitedWith({ status: "delivered" }),
+      "Arrived, not read yet",
+      "sendReminder",
+      ["done", "done", "waiting", "notYet"],
+    ],
+    [
+      "marked sent by hand",
+      invitedWith({ handMarked: true }),
+      "Arrived, not read yet",
+      "sendReminder",
+      ["done", "done", "waiting", "notYet"],
+    ],
+    [
+      "sent days ago",
+      invitedWith({ status: "sent" }),
+      "Sent, not arrived yet",
+      "checkContact",
+      ["done", "waiting", "notYet", "notYet"],
+    ],
+    [
+      "sent an hour ago",
+      invitedWith({ at: NOW - 60 * 60 * 1000 }),
+      "Sending now",
+      "none",
+      ["pending", "notYet", "notYet", "notYet"],
+    ],
+    [
+      "queued for a later slot",
+      invitedWith({ status: "queued", at: NOW + DAY }),
+      "Sending now",
+      "none",
+      ["pending", "notYet", "notYet", "notYet"],
+    ],
+  ];
+
+  it.each(cases)("%s: says %s, with its button and dots", (_name, party, label, next, dots) => {
+    const status = statusOf(party, NOW);
+    expect(status.label).toBe(label);
+    expect(status.next.kind).toBe(next);
+    expect(status.dots).toEqual(dots);
+  });
+
+  it("keeps the tab and the colour in step", () => {
+    const tones = { replied: "green", problems: "red", needInviting: "grey", waiting: "" };
+    for (const [, party] of cases) {
+      const tone = statusOf(party, NOW).tone;
+      const expected = tones[tabOf(party)];
+      if (expected) expect(tone).toBe(expected);
+      else expect(["amber", "grey"]).toContain(tone);
+    }
+  });
+
+  it("checks the email address, not a number, for an email that never arrived", () => {
+    expect(statusOf(invitedWith({ channel: "email" }), NOW).next).toEqual({ kind: "checkContact", channel: "email" });
+  });
+
+  it("turns Sending now into Sent, not arrived yet a day after it went", () => {
+    const party = invitedWith({ at: NOW - DAY + 1000 });
+    expect(statusOf(party, NOW).key).toBe("sending");
+    expect(statusOf(party, NOW + 1000).key).toBe("notArrived");
+  });
+
+  it("says when they can be reminded again: 7 days after the last reminder", () => {
+    const at = NOW - 2 * DAY;
+    const party = invitedWith({ status: "delivered" }, { latestReminder: { channel: "email", at } });
+    expect(statusOf(party, NOW).next).toEqual({ kind: "remindFrom", at: at + 7 * DAY });
+    expect(statusOf(party, at + 7 * DAY + 1).key).toBe("arrived");
+  });
+
+  it("puts a bounced email first when both channels failed", () => {
+    expect(statusOf(failedWith({ channel: "email", otherFailed: true }), NOW).key).toBe("emailBounced");
   });
 });

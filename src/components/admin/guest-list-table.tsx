@@ -14,7 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import type { InvitedToFilter, InvitedViaFilter, RsvpState, SeenFilter } from "@/lib/party-filters";
+import type { InvitedToFilter, InvitedViaFilter, RsvpState } from "@/lib/party-filters";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,7 +23,6 @@ import {
   matchesAny,
   matchesInvitedTo,
   matchesInvitedVia,
-  matchesSeen,
   partySearchText,
   RSVP_LABEL,
 } from "@/lib/party-filters";
@@ -89,9 +88,6 @@ const filterByWave: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId, val
 
 const filterByInvitedTo: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId, value) =>
   matchesInvitedTo(row.original, selectedValues(value) as InvitedToFilter[]);
-
-const filterBySeen: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId, value) =>
-  matchesSeen(row.original, selectedValues(value) as SeenFilter[]);
 
 const filterByInvitedVia: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId, value) =>
   matchesInvitedVia(row.original, selectedValues(value) as InvitedViaFilter[]);
@@ -287,11 +283,6 @@ const columns = helper.columns([
         ) : (
           <span className="text-[#C4C4C8]">Not yet</span>
         )}
-        {row.original.emailBounced ? (
-          <span title="An email to this party bounced. Check the address." className="text-[12px] text-[#9F1239]">
-            Email bounced
-          </span>
-        ) : null}
       </div>
     ),
   }),
@@ -303,7 +294,7 @@ const columns = helper.columns([
     header: "Last seen",
     meta: { width: 120 },
     sortDescFirst: true,
-    filterFn: filterBySeen,
+    enableColumnFilter: false,
     enableGlobalFilter: false,
     cell: ({ row }) =>
       row.original.lastVisitAt === undefined ? (
