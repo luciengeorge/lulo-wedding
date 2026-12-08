@@ -194,7 +194,8 @@ export type CapturedWhatsApp = { displayName: string; eventsKey: string; replyBy
 export const backend = {
   reset: () => convexRun<{ parties: number; guests: number; emails: number }>("e2e:reset"),
   resetRateLimits: () => convexRun<null>("e2e:resetRateLimits"),
-  seed: (parties: SeedParty[]) => convexRun<{ displayName: string; token: string }[]>("e2e:seedParties", { parties }),
+  seed: (parties: SeedParty[], options: { drawCards?: boolean } = {}) =>
+    convexRun<{ displayName: string; token: string }[]>("e2e:seedParties", { parties, ...options }),
   latestEmail: (to: string) => convexRun<CapturedEmail | null>("e2e:latestEmail", { to }),
   replyFor: (token: string) => convexRun<ReplyForToken | null>("e2e:replyFor", { token }),
   seedGuests: (token: string, guests: SeedGuest[]) => convexRun<null>("e2e:seedGuests", { token, guests }),
@@ -234,7 +235,7 @@ export const backend = {
   clearCard: (token: string) => convexRun<null>("e2e:clearCard", { token }),
 };
 
-/** Waits until every party's invitation card is drawn; seeding schedules them, and they land a little later. */
+/** Waits until every party's invitation card is drawn; `seed(…, { drawCards: true })` schedules them, and they land a little later. */
 export async function waitForCards(timeoutMs = 20_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {

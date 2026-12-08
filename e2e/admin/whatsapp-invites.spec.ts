@@ -16,7 +16,7 @@ const DAY_AND_MARGIN_MS = 24 * 60 * 60 * 1000 + 5 * 60 * 1000;
 
 /** Seeds parties and waits for their invitation cards, since a run refuses to start without them. */
 async function seed(parties: Parameters<typeof backend.seed>[0]) {
-  const created = await backend.seed(parties);
+  const created = await backend.seed(parties, { drawCards: true });
   await waitForCards();
   return created;
 }

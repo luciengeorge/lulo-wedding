@@ -146,11 +146,13 @@ export const reset = internalMutation({
 /**
  * Inserts parties and returns their tokens keyed by display name, so a spec can
  * navigate straight to `/rsvp/<token>` without scraping the admin table for it.
+ * Cards are drawn only when asked: only WhatsApp runs need them, and drawing a
+ * card per party keeps the local backend busy enough to slow other specs.
  */
 export const seedParties = internalMutation({
-  args: { parties: v.array(v.object(partyFields)) },
+  args: { parties: v.array(v.object(partyFields)), drawCards: v.optional(v.boolean()) },
   returns: v.array(v.object({ displayName: v.string(), token: v.string() })),
-  handler: async (ctx, { parties }) => {
+  handler: async (ctx, { parties, drawCards = false }) => {
     assertTestDeployment();
     const created: { displayName: string; token: string }[] = [];
 
@@ -162,7 +164,7 @@ export const seedParties = internalMutation({
         importKey: `${party.displayName.toLowerCase()}|${party.surname.toLowerCase()}`,
         saveTheDateSent: false,
       });
-      await scheduleCard(ctx, partyId);
+      if (drawCards) await scheduleCard(ctx, partyId);
       created.push({ displayName: party.displayName, token });
     }
 
