@@ -5,26 +5,19 @@ import { useMemo, useState } from "react";
 import z from "zod";
 
 import type { GuestDraft } from "@/components/rsvp/guest-card";
-import type { ReplyGuest, ReplyIssue, RsvpEventKey } from "@/lib/rsvp-rules";
+import type { ReplyGuest, ReplyIssue } from "@/lib/rsvp-rules";
 
 import { api } from "@/../convex/_generated/api";
-import { OutlineButton, PrimaryButton } from "@/components/rsvp/fields";
-import { LabelledField } from "@/components/rsvp/fields";
+import { EVENT_DATE } from "@/components/rsvp/event-chips";
+import { BOX_FIELD_CLASS, LabelledField, OutlineButton, PrimaryButton } from "@/components/rsvp/fields";
 import { emptyGuest, GuestCard } from "@/components/rsvp/guest-card";
-import { CardLabel, RsvpCard, RsvpHeader, RsvpShell } from "@/components/rsvp/rsvp-shell";
+import { CardLabel, RsvpCard, RsvpHeader, RsvpIntro, RsvpShell } from "@/components/rsvp/rsvp-shell";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { FEATURES } from "@/lib/flags";
 import { isGuestUnlocked, requireGuestUnlocked, unlockWithToken } from "@/lib/functions/guest-gate";
 import { getRsvp, submitRsvp, VisitViaSchema } from "@/lib/functions/rsvp";
 import { invitedEvents, isBlankCard, RSVP_EVENTS, validateReply } from "@/lib/rsvp-rules";
 import { seo } from "@/lib/seo";
-
-/** Fixed even though the venues and times are not settled yet. */
-const EVENT_DATE: Record<RsvpEventKey, string> = {
-  preWedding: "Thu 15 July",
-  wedding: "Sat 17 July",
-  brunch: "Sun 18 July",
-};
 
 /**
  * `s` is the send an email link came from; `via` is how a guest without a link
@@ -293,62 +286,68 @@ function ReplyForm({
   }
 
   return (
-    <RsvpShell>
-      <RsvpHeader title={party.displayName} subtitle="Tick the days each of you is coming to." script />
-
+    <RsvpShell
+      aside={
+        <RsvpIntro
+          title={party.displayName}
+          subtitle="Tick the days each of you is coming to."
+          events={invitedEvents(party)}
+        />
+      }
+    >
       <form onSubmit={onSubmit}>
-        {drafts.map((guest, index) => (
-          <GuestCard
-            key={guest.guestId ?? index}
-            guest={guest}
-            index={index}
-            label={guest.guestId && guest.firstName ? "" : `GUEST ${index + 1}`}
-            disabled={busy}
-            errors={byGuest.get(index) ?? {}}
-            onChange={(next) => editDrafts(drafts.map((current, i) => (i === index ? next : current)))}
-          />
-        ))}
+        <RsvpCard className="mt-0 gap-0 divide-y divide-rule lg:px-10 lg:py-10">
+          {drafts.map((guest, index) => (
+            <GuestCard
+              key={guest.guestId ?? index}
+              guest={guest}
+              index={index}
+              label={guest.guestId && guest.firstName ? "" : `GUEST ${index + 1}`}
+              disabled={busy}
+              errors={byGuest.get(index) ?? {}}
+              onChange={(next) => editDrafts(drafts.map((current, i) => (i === index ? next : current)))}
+            />
+          ))}
+          {plusOne ? (
+            <GuestCard
+              guest={plusOne}
+              index={drafts.length}
+              label="PLUS ONE"
+              heading="YOUR PLUS ONE"
+              disabled={busy}
+              errors={byGuest.get(drafts.length) ?? {}}
+              onChange={editPlusOne}
+              // Named by the couple: like any seat they named, it can be marked not coming but not removed.
+              onRemove={plusOne.addedByCouple ? undefined : () => editPlusOne(null)}
+            />
+          ) : null}
+        </RsvpCard>
 
         {drafts.some((guest) => !guest.guestId) ? (
-          <p className="mt-4 font-display text-[14px] leading-5 text-faded italic">
+          <p className="mt-3.5 px-3 text-center font-display text-[15px] leading-[22px] text-faded italic">
             Your invitation is for {party.headCount}. Leave a card blank if that place is not being used.
           </p>
         ) : null}
 
-        {party.plusOneAllowed || plusOne ? (
-          <RsvpCard dashed>
+        {party.plusOneAllowed && !plusOne ? (
+          <section className="mt-7 flex flex-col items-center gap-2.5 border-y border-rule px-6 py-6 text-center">
             <CardLabel>YOUR PLUS ONE</CardLabel>
-            {plusOne ? null : (
-              <p className="font-display text-[15px] leading-[22px] text-bark">
-                You are welcome to bring a guest. Tell us their name and we will set a place.
-              </p>
-            )}
-            {plusOne ? (
-              <GuestCard
-                guest={plusOne}
-                index={drafts.length}
-                label="PLUS ONE"
-                disabled={busy}
-                errors={byGuest.get(drafts.length) ?? {}}
-                onChange={editPlusOne}
-                // Named by the couple: like any seat they named, it can be marked not coming but not removed.
-                onRemove={plusOne.addedByCouple ? undefined : () => editPlusOne(null)}
-              />
-            ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => editPlusOne(emptyGuest(party.defaultInvitedTo, true))}
-                className="flex h-11 w-full items-center justify-center rounded-[3px] border border-[#E7D9C4] bg-[#FFFCF7] font-display text-[15px] text-ink"
-              >
-                + Add a plus one
-              </button>
-            )}
-          </RsvpCard>
+            <p className="font-display text-[17px] leading-6 text-bark">
+              You are welcome to bring a guest. Tell us their name and we will set a place.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => editPlusOne(emptyGuest(party.defaultInvitedTo, true))}
+              className="mt-1 flex h-10 items-center rounded-full border border-ink px-[22px] font-display text-[16px] text-ink transition-colors hover:bg-ink/5 disabled:opacity-45"
+            >
+              + Add a plus one
+            </button>
+          </section>
         ) : null}
 
-        <div className="mt-6 flex flex-col gap-5">
-          <LabelledField label="A note for us (optional)" htmlFor="rsvp-note">
+        <div className="mt-8 flex flex-col gap-6">
+          <LabelledField label="A note for us" optional htmlFor="rsvp-note">
             <textarea
               id="rsvp-note"
               rows={3}
@@ -356,7 +355,7 @@ function ReplyForm({
               disabled={busy}
               onChange={(event) => setNote(event.target.value)}
               placeholder="Read by nobody but us."
-              className="w-full resize-y rounded-[3px] border border-[#E7D9C4] bg-[#FFFCF7] px-3.5 py-3 font-display text-[15px] text-bark outline-none placeholder:text-[#B0A091] focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15"
+              className={`${BOX_FIELD_CLASS} resize-y py-3 leading-6`}
             />
           </LabelledField>
           <EmailField id="rsvp-contact-email" value={contactEmail} disabled={busy} onChange={setContactEmail} />
@@ -379,14 +378,14 @@ function ReplyForm({
           </div>
         ) : null}
 
-        <div className="mt-6">
+        <div className="mt-8">
           <PrimaryButton type="submit" disabled={busy}>
             {busy ? "SENDING" : confirmingDecline ? "YES, SEND" : voice(party).send}
           </PrimaryButton>
         </div>
       </form>
 
-      <p className="mt-5 text-center font-display text-[14px] leading-5 text-faded">
+      <p className="mt-3.5 text-center font-display text-[15px] leading-[22px] text-faded">
         You can change your reply any time before replies close.
       </p>
     </RsvpShell>
@@ -416,7 +415,7 @@ function EmailField({
   onChange: (value: string) => void;
 }) {
   return (
-    <LabelledField label="Email me a copy (optional)" htmlFor={id} hint="Only if you want your reply sent to you.">
+    <LabelledField label="Email me a copy" optional htmlFor={id} hint="Only if you want your reply sent to you.">
       <input
         id={id}
         type="email"
@@ -425,7 +424,7 @@ function EmailField({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         placeholder="you@example.com"
-        className="h-12 w-full rounded-[3px] border border-[#E7D9C4] bg-[#FFFCF7] px-3.5 font-display text-[15px] text-bark outline-none placeholder:text-[#B0A091] focus-visible:border-ink/50 focus-visible:ring-2 focus-visible:ring-ink/15"
+        className={`h-[50px] ${BOX_FIELD_CLASS}`}
       />
     </LabelledField>
   );
