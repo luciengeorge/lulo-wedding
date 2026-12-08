@@ -1,20 +1,21 @@
 import { ConvexError, type Infer, v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
-import type { WhatsAppInviteParams } from "../campaigns";
+import type { CampaignKind, WhatsAppInviteParams } from "../campaigns";
 
 import { createLogger } from "../../src/lib/logger";
 import { maskPhone, parsePhones } from "../../src/lib/phones";
 import { internal } from "../_generated/api";
 import { action, internalAction, internalMutation, internalQuery, query, type QueryCtx } from "../_generated/server";
 import { startArgs, startResult } from "../admin";
-import { guestsOf, invitedEventLines, siteUrl, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
+import { campaignKind, guestsOf, invitedEventLines, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
+import { cardUrl, STAND_IN } from "../cards/store";
 import { requireAdmin } from "../lib/adminAuth";
 import { whatsAppError } from "../sends";
 
 /**
- * Meta's WhatsApp Cloud API: the invitation template, the test send, the
- * account read, replies to guests and the files guests send. Statuses and
+ * Meta's WhatsApp Cloud API: the invitation and reminder templates, the test
+ * send, the account read, replies to guests and the files guests send. Statuses and
  * guests' messages come in through convex/whatsapp/inbox.ts.
  */
 
@@ -26,6 +27,9 @@ const TRIES = 3;
 /** Meta's pair limit: about one message every 6 s to the same number, which two parties may share. */
 const PAIR_LIMIT = 131056;
 const PAIR_WAIT_MS = 7_000;
+/** Two waits are long enough for "Draw cards" to get through every party (4 a second). */
+const CARD_WAITS = 2;
+const CARD_WAIT_MS = 60_000;
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 const retryDelay = (errorCode: number | undefined, attempt: number) =>
   errorCode === PAIR_LIMIT ? PAIR_WAIT_MS : 1000 * 2 ** (attempt - 1);
@@ -58,9 +62,10 @@ function credentials(): Credentials | null {
   return token && phoneNumberId ? { token, phoneNumberId } : null;
 }
 
-function setup(): Setup | null {
+/** An invitation's template is a base name, given an events suffix per party; a reminder's is used as is. */
+function setup(kind: CampaignKind = "invite"): Setup | null {
   const base = credentials();
-  const template = process.env.WHATSAPP_INVITE_TEMPLATE;
+  const template = kind === "invite" ? process.env.WHATSAPP_INVITE_TEMPLATE : process.env.WHATSAPP_REMINDER_TEMPLATE;
   const language = process.env.WHATSAPP_TEMPLATE_LANGUAGE;
   const password = process.env.GUEST_PASSWORD;
   return base && template && language && password ? { ...base, template, language, password } : null;
@@ -84,9 +89,16 @@ async function graph(config: Credentials, path: string, init: RequestInit = {}) 
   }
 }
 
+/**
+ * An invitation carries the party's card as its header and names the events in
+ * its template; a reminder has neither and shares the body params and button.
+ */
 function sendTemplate(
   config: Setup,
-  message: { to: string; params: WhatsAppInviteParams; image: string; callbackData?: string },
+  message: { to: string; params: WhatsAppInviteParams; callbackData?: string } & (
+    | { kind: "invite"; image: string }
+    | { kind: "reminder" }
+  ),
 ): Promise<Outcome> {
   return sendMessage(config, {
     messaging_product: "whatsapp",
@@ -95,10 +107,12 @@ function sendTemplate(
     type: "template",
     ...(message.callbackData ? { biz_opaque_callback_data: message.callbackData } : {}),
     template: {
-      name: `${config.template}_${message.params.eventsKey}`,
+      name: message.kind === "invite" ? `${config.template}_${message.params.eventsKey}` : config.template,
       language: { code: config.language },
       components: [
-        { type: "header", parameters: [{ type: "image", image: { link: message.image } }] },
+        ...(message.kind === "invite"
+          ? [{ type: "header", parameters: [{ type: "image", image: { link: message.image } }] }]
+          : []),
         {
           type: "body",
           parameters: [
@@ -203,8 +217,6 @@ export const checkAdmin = internalQuery({
   },
 });
 
-const testImage = () => process.env.WHATSAPP_INVITE_IMAGE_URL ?? `${siteUrl()}/og-cover.jpg`;
-
 async function partyFor(ctx: QueryCtx, partyId: Id<"parties">) {
   await requireAdmin(ctx);
   const party = await ctx.db.get(partyId);
@@ -228,24 +240,40 @@ export const preview = query({
     displayName: v.string(),
     events: v.array(v.string()),
     replyBy: v.string(),
-    imageUrl: v.string(),
+    imageUrl: v.union(v.string(), v.null()),
+    standIn: v.boolean(),
   }),
   handler: async (ctx, { partyId }) => {
     const { party, guests } = await partyFor(ctx, partyId);
     const { displayName, replyBy } = whatsAppInviteParams(party, guests);
-    return { displayName, events: invitedEventLines(party, guests), replyBy, imageUrl: testImage() };
+    return {
+      displayName,
+      events: invitedEventLines(party, guests),
+      replyBy,
+      imageUrl: await cardUrl(ctx, party),
+      standIn: STAND_IN,
+    };
   },
 });
 
 /**
- * One message of a run, handed over by `campaigns.dispatch`. Looks at the row
+ * One message of a run, invitation or reminder, handed over by `campaigns.dispatch`. Looks at the row
  * once more first: Stop may have landed since. A rate limit is tried again as
- * a new job, so that look comes before every try; three tries in all.
+ * a new job, so that look comes before every try; three tries in all. A card
+ * still being drawn gets two waits of its own; after them, a card from older
+ * art still goes.
  */
 export const sendInvite = internalAction({
-  args: { sendId: v.id("sends"), to: v.string(), params, tries: v.optional(v.number()) },
+  args: {
+    sendId: v.id("sends"),
+    to: v.string(),
+    params,
+    kind: v.optional(campaignKind),
+    tries: v.optional(v.number()),
+    cardWaits: v.optional(v.number()),
+  },
   returns: v.null(),
-  handler: async (ctx, { sendId, to, params: values, tries = 1 }): Promise<null> => {
+  handler: async (ctx, { sendId, to, params: values, kind = "invite", tries = 1, cardWaits = 0 }): Promise<null> => {
     if (!(await ctx.runQuery(internal.whatsapp.send.stillQueued, { sendId }))) return null;
 
     if (capturing()) {
@@ -254,28 +282,40 @@ export const sendInvite = internalAction({
       return null;
     }
 
-    const config = setup();
-    const image = process.env.WHATSAPP_INVITE_IMAGE_URL;
-    if (!config || !image) {
+    const config = setup(kind);
+    if (!config) {
       await ctx.runMutation(internal.sends.markFailed, { sendId, error: "WhatsApp is not set up" });
       return null;
     }
+    const again = (delay: number, counts: { tries: number; cardWaits: number }) =>
+      ctx.scheduler.runAfter(delay, internal.whatsapp.send.sendInvite, { sendId, to, params: values, kind, ...counts });
 
-    const outcome = await sendTemplate(config, { to, params: values, image, callbackData: sendId });
+    let message: Parameters<typeof sendTemplate>[1];
+    if (kind === "reminder") {
+      message = { kind, to, params: values, callbackData: sendId };
+    } else {
+      const card = await ctx.runQuery(internal.cards.store.cardForSend, { sendId, name: values.displayName });
+      if (card && !(card.url && card.current) && cardWaits < CARD_WAITS) {
+        await again(CARD_WAIT_MS, { tries, cardWaits: cardWaits + 1 });
+        return null;
+      }
+      if (!card?.url) {
+        await ctx.runMutation(internal.sends.markFailed, { sendId, error: "Card not ready" });
+        return null;
+      }
+      message = { kind, to, params: values, image: card.url, callbackData: sendId };
+    }
+
+    const outcome = await sendTemplate(config, message);
     if (outcome.kind === "failed" && outcome.limited && tries < TRIES) {
-      await ctx.scheduler.runAfter(retryDelay(outcome.errorCode, tries), internal.whatsapp.send.sendInvite, {
-        sendId,
-        to,
-        params: values,
-        tries: tries + 1,
-      });
+      await again(retryDelay(outcome.errorCode, tries), { tries: tries + 1, cardWaits });
     } else if (outcome.kind === "sent") {
       await ctx.runMutation(internal.sends.markSent, { sendId, waMessageId: outcome.waMessageId });
     } else if (outcome.kind === "failed") {
-      logger.warn("meta refused an invitation", { to: maskPhone(to), errorCode: outcome.errorCode });
+      logger.warn("meta refused a template message", { kind, to: maskPhone(to), errorCode: outcome.errorCode });
       await ctx.runMutation(internal.sends.markFailed, { sendId, error: outcome.reason, errorCode: outcome.errorCode });
     } else {
-      logger.warn("no answer from meta for an invitation", { to: maskPhone(to) });
+      logger.warn("no answer from meta for a template message", { kind, to: maskPhone(to) });
       await ctx.runMutation(internal.sends.markSent, { sendId, uncertain: true });
     }
     return null;
@@ -351,13 +391,14 @@ export const fetchMedia = internalAction({
 });
 
 /**
- * One party's invitation to a number the admin types, with a `test=1` link.
- * No `sends` row. Works before the real picture is set, with the site's cover.
+ * One party's invitation or reminder to a number the admin types, with a `test=1`
+ * link. No `sends` row. An invitation draws the party's card first if it has none,
+ * so the test shows it.
  */
 export const sendTestWhatsApp = action({
-  args: { partyId: v.id("parties"), to: v.string() },
+  args: { partyId: v.id("parties"), to: v.string(), kind: v.optional(campaignKind) },
   returns: v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), reason: v.string() })),
-  handler: async (ctx, { partyId, to }) => {
+  handler: async (ctx, { partyId, to, kind = "invite" }) => {
     const values = await ctx.runQuery(internal.whatsapp.send.testParams, { partyId });
     const { numbers, unreadable } = parsePhones(to);
     if (numbers.length !== 1 || unreadable.length > 0) {
@@ -369,18 +410,32 @@ export const sendTestWhatsApp = action({
       await ctx.runMutation(internal.whatsapp.send.capture, { to: number, params: values });
       return { ok: true as const };
     }
-    const config = setup();
-    if (!config) return { ok: false as const, reason: "WhatsApp is not set up on this deployment." };
+    const config = setup(kind);
+    if (!config) {
+      const reason =
+        kind === "reminder"
+          ? "Reminders on WhatsApp are not set up yet: Meta has to approve the reminder message first."
+          : "WhatsApp is not set up on this deployment.";
+      return { ok: false as const, reason };
+    }
 
-    const image = testImage();
-    let outcome = await sendTemplate(config, { to: number, params: values, image });
+    let message: Parameters<typeof sendTemplate>[1];
+    if (kind === "reminder") {
+      message = { kind, to: number, params: values };
+    } else {
+      await ctx.runAction(internal.cards.render.renderCard, { partyId });
+      const image = await ctx.runQuery(internal.cards.store.cardUrlFor, { partyId, name: values.displayName });
+      if (!image) return { ok: false as const, reason: "Card not ready. Try again in a moment." };
+      message = { kind, to: number, params: values, image };
+    }
+    let outcome = await sendTemplate(config, message);
     for (
       let attempt = 1;
       outcome.kind === "failed" && outcome.limited && outcome.errorCode !== PAIR_LIMIT && attempt < TRIES;
       attempt++
     ) {
       await wait(retryDelay(outcome.errorCode, attempt));
-      outcome = await sendTemplate(config, { to: number, params: values, image });
+      outcome = await sendTemplate(config, message);
     }
     if (outcome.kind === "sent") return { ok: true as const };
     if (outcome.kind === "failed") return { ok: false as const, reason: outcome.reason };

@@ -70,6 +70,12 @@ export default defineSchema({
     declined: v.optional(v.boolean()),
     /** What the guest typed on the decline screen. `note` is the couple's own. */
     guestNote: v.optional(v.string()),
+    /**
+     * The WhatsApp invite card drawn for this party (convex/cards). Current only
+     * while `name` matches the display name and `art` the deployed art, so a
+     * rename or new art never sends a card with the old name on it.
+     */
+    card: v.optional(v.object({ storageId: v.id("_storage"), name: v.string(), art: v.string() })),
   })
     .index("by_import_key", ["importKey"])
     .index("by_token", ["token"])

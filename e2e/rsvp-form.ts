@@ -6,10 +6,9 @@ import { expect } from "./fixtures";
  * Driving the RSVP form, shared by the specs that walk many shapes of it.
  *
  * Cards are found by their legend, not by position: position would pick up the
- * nested "Coming to" fieldsets. A seat nobody has named yet is "GUEST 3" (or
- * "PLUS ONE"); someone already on the list is their first name. The day chips are
- * real checkboxes under a covering label, which Playwright sees as an
- * interceptor, hence `force`.
+ * nested fieldsets of days. A seat nobody has named yet is "GUEST 3" (or
+ * "PLUS ONE"); someone already on the list is their first name. The days are
+ * real, visible checkboxes; the `force` on older checks is harmless.
  */
 
 export type EventKey = "preWedding" | "wedding" | "brunch";

@@ -216,8 +216,8 @@ const DEPLOYMENT_ENV = {
   SITE_URL: "http://127.0.0.1:3100",
   BETTER_AUTH_SECRET: "e2e-better-auth-secret-not-used-anywhere-real",
   E2E_CAPTURE_EMAILS: "1",
-  // WhatsApp runs refuse to start without it. Capture mode never fetches it.
-  WHATSAPP_INVITE_IMAGE_URL: "http://127.0.0.1:3100/og-cover.jpg",
+  // WhatsApp reminder runs refuse to start without it. Capture mode never sends it.
+  WHATSAPP_REMINDER_TEMPLATE: "e2e_reminder",
   // Svix-format signing secret for the Resend webhook, fresh each run so nothing
   // secret-shaped lives in the repo. e2e/fixtures.ts reads it from WEBHOOK_SECRET_FILE
   // to sign the events it posts to /resend-webhook.

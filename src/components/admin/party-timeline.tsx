@@ -198,6 +198,7 @@ export function PartyTimelineSheet({
 function TimelineBody({ partyId, displayName }: { partyId: Id<"parties">; displayName: string }) {
   const items = useQuery(api.admin.partyActivity, { partyId });
   const phones = useQuery(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId });
+  const card = useQuery(api.whatsapp.send.preview, { partyId });
 
   return (
     <>
@@ -223,6 +224,22 @@ function TimelineBody({ partyId, displayName }: { partyId: Id<"parties">; displa
             <Conversation phone={phone} className="max-h-[28rem]" />
           </section>
         ))}
+        {card ? (
+          <section className="mt-6 flex flex-col gap-2 border-t border-[#E4E4E7] pt-4">
+            <h3 className="text-[13px] font-medium">
+              {card.standIn ? "Invitation card (stand-in)" : "Invitation card"}
+            </h3>
+            {card.imageUrl ? (
+              <img
+                src={card.imageUrl}
+                alt="The invitation card"
+                className="aspect-[4/5] w-48 rounded-md border border-[#E4E4E7]"
+              />
+            ) : (
+              <p className="text-[12.5px] text-[#71717A]">Not drawn yet. Press Draw cards in the WhatsApp composer.</p>
+            )}
+          </section>
+        ) : null}
       </div>
     </>
   );

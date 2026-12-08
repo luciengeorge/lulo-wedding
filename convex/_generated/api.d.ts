@@ -17,6 +17,9 @@ import type * as billing_stripe from "../billing/stripe.js";
 import type * as billing_types from "../billing/types.js";
 import type * as billing_userInfo from "../billing/userInfo.js";
 import type * as campaigns from "../campaigns.js";
+import type * as cards_font from "../cards/font.js";
+import type * as cards_render from "../cards/render.js";
+import type * as cards_store from "../cards/store.js";
 import type * as crons from "../crons.js";
 import type * as e2e from "../e2e.js";
 import type * as email_captured from "../email/captured.js";
@@ -38,7 +41,6 @@ import type * as email_templates_rsvpConfirmation from "../email/templates/rsvpC
 import type * as email_templates_verify from "../email/templates/verify.js";
 import type * as email_templates_welcome from "../email/templates/welcome.js";
 import type * as email_templates_whatsappAlert from "../email/templates/whatsappAlert.js";
-import type * as guests from "../guests.js";
 import type * as http from "../http.js";
 import type * as lib_adminAuth from "../lib/adminAuth.js";
 import type * as lib_plans from "../lib/plans.js";
@@ -76,6 +78,9 @@ declare const fullApi: ApiFromModules<{
   "billing/types": typeof billing_types;
   "billing/userInfo": typeof billing_userInfo;
   campaigns: typeof campaigns;
+  "cards/font": typeof cards_font;
+  "cards/render": typeof cards_render;
+  "cards/store": typeof cards_store;
   crons: typeof crons;
   e2e: typeof e2e;
   "email/captured": typeof email_captured;
@@ -97,7 +102,6 @@ declare const fullApi: ApiFromModules<{
   "email/templates/verify": typeof email_templates_verify;
   "email/templates/welcome": typeof email_templates_welcome;
   "email/templates/whatsappAlert": typeof email_templates_whatsappAlert;
-  guests: typeof guests;
   http: typeof http;
   "lib/adminAuth": typeof lib_adminAuth;
   "lib/plans": typeof lib_plans;

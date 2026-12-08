@@ -32,6 +32,7 @@ import {
   whatsAppReached,
   whatsAppSendsTo,
 } from "./campaigns";
+import { deleteCardFile, isCardCurrent, scheduleCard } from "./cards/store";
 import { requireAdmin } from "./lib/adminAuth";
 import { generateToken } from "./parties";
 
@@ -138,6 +139,7 @@ const partyRow = v.object({
   guestNote: v.optional(v.string()),
   rsvp: rsvpSummary,
   editedInAdminAt: v.optional(v.number()),
+  card: v.optional(v.object({ storageId: v.id("_storage"), name: v.string(), art: v.string() })),
   /** The flags above OR any couple-named guest's own invite. What "invited to" filters on. */
   invitedTo: eventFlags,
   lastVisitAt: v.optional(v.number()),
@@ -375,12 +377,14 @@ export const createParty = mutation({
       );
     }
 
-    return await ctx.db.insert("parties", {
+    const partyId = await ctx.db.insert("parties", {
       ...fields,
       importKey,
       token: await mintToken(ctx),
       earlyDecline: fields.earlyDecline,
     });
+    await scheduleCard(ctx, partyId);
+    return partyId;
   },
 });
 
@@ -398,6 +402,7 @@ export const updateParty = mutation({
     // magic link already sent to the family keeps working.
     // Marks this party as admin-owned so importParties stops overwriting it.
     await ctx.db.patch(partyId, { ...fields, editedInAdminAt: Date.now() });
+    if (fields.displayName !== party.displayName) await scheduleCard(ctx, partyId);
     return null;
   },
 });
@@ -412,6 +417,7 @@ export const deleteParty = mutation({
     if (!party) throw new ConvexError("That party no longer exists");
 
     const deletedGuests = await deleteDependents(ctx, partyId);
+    await deleteCardFile(ctx, party);
     await ctx.db.delete(partyId);
     return { deletedGuests };
   },
@@ -466,11 +472,13 @@ export const bulkDeleteParties = mutation({
     let deletedGuests = 0;
     let missing = 0;
     for (const partyId of new Set(partyIds)) {
-      if (!(await ctx.db.get(partyId))) {
+      const party = await ctx.db.get(partyId);
+      if (!party) {
         missing++;
         continue;
       }
       deletedGuests += await deleteDependents(ctx, partyId);
+      await deleteCardFile(ctx, party);
       await ctx.db.delete(partyId);
       deletedParties++;
     }
@@ -1162,7 +1170,7 @@ async function sortRecipients(
       for (const raw of unreadable) skipped.push({ party, reason: "unreadablePhone", number: raw });
       for (const number of numbers) {
         const sent = await whatsAppSendsTo(ctx, number.e164);
-        const why = numberSkipReason(number, party._id, sent, { includeAlreadySent });
+        const why = numberSkipReason(kind, number, party._id, sent, { includeAlreadySent });
         if (why) skipped.push({ party, reason: why, number: number.e164 });
         else recipients.push({ party, number: number.e164 });
       }
@@ -1174,18 +1182,25 @@ async function sortRecipients(
 const campaignArgs = {
   kind: campaignKind,
   partyIds: v.array(v.id("parties")),
-  /** Invitations only: send to parties that already had one. */
+  /** Send to parties that already had this invitation, or a reminder in the last 7 days. */
   includeAlreadySent: v.optional(v.boolean()),
 };
 
-/** Why a WhatsApp run to this many numbers cannot start, or undefined when it can. */
-function whatsAppRefusal(kind: CampaignKind, numbers: number): string | undefined {
-  if (kind !== "invite") return "Only invitations go out on WhatsApp.";
-  if (numbers > MAX_CAMPAIGN) {
-    return `That is ${numbers} numbers, and one run sends to ${MAX_CAMPAIGN} at most. Choose fewer parties.`;
+/** How many parties in a WhatsApp run have no current invitation card. */
+const cardsNotReady = (recipients: { party: Doc<"parties"> }[]) =>
+  new Set(recipients.filter(({ party }) => !isCardCurrent(party)).map(({ party }) => party._id)).size;
+
+/** Why a WhatsApp run to these numbers cannot start, or undefined when it can. */
+function whatsAppRefusal(kind: CampaignKind, recipients: { party: Doc<"parties"> }[]): string | undefined {
+  if (kind === "reminder" && !process.env.WHATSAPP_REMINDER_TEMPLATE) {
+    return "Reminders on WhatsApp are not set up yet: Meta has to approve the reminder message first.";
   }
-  if (!process.env.WHATSAPP_INVITE_IMAGE_URL) {
-    return "The invitation picture is not set up yet (WHATSAPP_INVITE_IMAGE_URL), so WhatsApp invitations cannot go out. Test sends still work.";
+  if (recipients.length > MAX_CAMPAIGN) {
+    return `That is ${recipients.length} numbers, and one run sends to ${MAX_CAMPAIGN} at most. Choose fewer parties.`;
+  }
+  const notReady = kind === "invite" ? cardsNotReady(recipients) : 0;
+  if (notReady > 0) {
+    return `${notReady} ${notReady === 1 ? "card" : "cards"} not ready. Press Draw cards, then try again in a minute. Test sends still work.`;
   }
   return undefined;
 }
@@ -1220,6 +1235,7 @@ export const prepareCampaign = query({
     ),
     missing: v.number(),
     refusal: v.optional(v.string()),
+    cardsNotReady: v.optional(v.number()),
     split: v.optional(
       v.object({
         now: v.number(),
@@ -1276,8 +1292,9 @@ export const prepareCampaign = query({
             firstLaterAt: slots[goNow],
             lastAt: slots[slots.length - 1],
           };
-    const refusal = whatsAppRefusal(kind, recipients.length);
-    return { ...result, split, ...(refusal ? { refusal } : {}) };
+    const refusal = whatsAppRefusal(kind, recipients);
+    const notReady = kind === "invite" ? cardsNotReady(recipients) : 0;
+    return { ...result, split, ...(refusal ? { refusal } : {}), ...(notReady > 0 ? { cardsNotReady: notReady } : {}) };
   },
 });
 
@@ -1312,13 +1329,13 @@ async function startRun(
   if (existing) return { campaignId: existing._id, total: existing.total, duplicate: true };
 
   const { recipients } = await sortRecipients(ctx, kind, partyIds, includeAlreadySent === true, channel);
-  const refusal = channel === "whatsapp" ? whatsAppRefusal(kind, recipients.length) : undefined;
+  const refusal = channel === "whatsapp" ? whatsAppRefusal(kind, recipients) : undefined;
   if (refusal) throw new ConvexError(refusal);
   if (recipients.length === 0) {
     throw new ConvexError(
       channel === "email"
         ? "Nobody in this selection can be sent this email."
-        : "Nobody in this selection can be sent this invitation on WhatsApp.",
+        : `Nobody in this selection can be sent this ${kind === "reminder" ? "reminder" : "invitation"} on WhatsApp.`,
     );
   }
 
@@ -1330,7 +1347,7 @@ async function startRun(
     total: recipients.length,
     status: "sending",
     clientRequestId,
-    ...(kind === "invite" && includeAlreadySent ? { includeAlreadySent: true } : {}),
+    ...(includeAlreadySent ? { includeAlreadySent: true } : {}),
     ...(channel === "whatsapp" ? { channel } : {}),
   });
 
@@ -1432,6 +1449,7 @@ export const resendWhatsApp = mutation({
       sendId,
       to: send.to,
       params: whatsAppInviteParams(party, guests, { sendId }),
+      kind: send.kind === "reminder" ? "reminder" : "invite",
     });
     return null;
   },

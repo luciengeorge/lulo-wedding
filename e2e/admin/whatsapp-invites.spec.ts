@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { ADMIN_STATE, backend, expect, openAdmin, party, showLane, test } from "../fixtures";
+import { ADMIN_STATE, backend, expect, openAdmin, party, showLane, test, waitForCards } from "../fixtures";
 
 const ZONE = "Asia/Beirut";
 test.use({ storageState: ADMIN_STATE, timezoneId: ZONE });
@@ -13,6 +13,13 @@ test.use({ storageState: ADMIN_STATE, timezoneId: ZONE });
  */
 
 const DAY_AND_MARGIN_MS = 24 * 60 * 60 * 1000 + 5 * 60 * 1000;
+
+/** Seeds parties and waits for their invitation cards, since a run refuses to start without them. */
+async function seed(parties: Parameters<typeof backend.seed>[0]) {
+  const created = await backend.seed(parties, { drawCards: true });
+  await waitForCards();
+  return created;
+}
 
 async function select(page: Page, name: string) {
   await page.getByRole("checkbox", { name: `Select ${name}` }).click();
@@ -39,7 +46,7 @@ async function fitsWidth(locator: Locator) {
 
 test.describe("inviting on WhatsApp", () => {
   test("shows who gets it, who is left out and why, and the message itself", async ({ page }) => {
-    await backend.seed([
+    await seed([
       party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101, +14165550102" }),
       party({
         token: "e2e-bassam",
@@ -55,7 +62,9 @@ test.describe("inviting on WhatsApp", () => {
     const dialog = await openComposer(page);
 
     await expect(dialog.getByText("Number quality not known yet · up to 250 people a day")).toBeVisible();
-    await expect(dialog.getByText("WhatsApp sends the invitation only.")).toBeVisible();
+    await expect(
+      dialog.getByRole("radiogroup", { name: "Message" }).getByRole("radio", { name: "Invitation" }),
+    ).toHaveAttribute("aria-checked", "true");
     const recipients = dialog.getByRole("region", { name: "Recipients" });
     await expect(recipients).toContainText("3 numbers in 2 parties will get the invitation");
     await recipients.getByText("Who gets it").click();
@@ -69,7 +78,7 @@ test.describe("inviting on WhatsApp", () => {
     const bubble = dialog.getByRole("figure", { name: "WhatsApp message" });
     await expect(bubble).toContainText("Dear Amal,");
     await expect(bubble).toContainText("Reply to our invitation");
-    await expect(bubble.getByRole("img", { name: "The invitation picture" })).toBeVisible();
+    await expect(bubble.getByRole("img", { name: "The invitation card" })).toBeVisible();
 
     await dialog.getByRole("combobox", { name: "Preview for" }).click();
     await page.getByRole("option", { name: "Bassam Aoun" }).click();
@@ -77,9 +86,7 @@ test.describe("inviting on WhatsApp", () => {
   });
 
   test("sends a test to a typed number only, and remembers the number", async ({ page }) => {
-    await backend.seed([
-      party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101" }),
-    ]);
+    await seed([party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101" })]);
 
     await openAdmin(page);
     await select(page, "Amal Khalil");
@@ -99,8 +106,46 @@ test.describe("inviting on WhatsApp", () => {
     await expect(dialog.getByLabel("Test number")).toHaveValue("+14165550109");
   });
 
+  test("reminds an invited party on WhatsApp, and leaves out one reminded in the last 7 days", async ({ page }) => {
+    await seed([
+      party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101" }),
+      party({ token: "e2e-bassam", displayName: "Bassam", surname: "Aoun", contactPhone: "+14165550103" }),
+    ]);
+    for (const [token, to] of [
+      ["e2e-amal", "+14165550101"],
+      ["e2e-bassam", "+14165550103"],
+    ]) {
+      await backend.seedSend({ token, channel: "whatsapp", kind: "invite", to, status: "delivered" });
+    }
+    await backend.seedSend({ token: "e2e-bassam", channel: "email", kind: "reminder", status: "delivered" });
+
+    await openAdmin(page);
+    await select(page, "Amal Khalil");
+    await select(page, "Bassam Aoun");
+    const dialog = await openComposer(page);
+    await dialog.getByRole("radiogroup", { name: "Message" }).getByRole("radio", { name: "Reminder" }).click();
+
+    const recipients = dialog.getByRole("region", { name: "Recipients" });
+    await expect(recipients).toContainText("1 number in 1 party will get the reminder");
+    await expect(recipients).toContainText("Reminded in the last 7 days");
+    const bubble = dialog.getByRole("figure", { name: "WhatsApp message" });
+    await expect(bubble).toContainText("a gentle nudge from Laura & Lucien");
+    await expect(bubble.getByRole("img")).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: "Send to 1 number" }).click();
+    await dialog.getByRole("group", { name: "Confirm" }).getByRole("button", { name: "Yes, send to 1 number" }).click();
+    await expect(
+      dialog.getByRole("region", { name: "Progress" }).getByRole("heading", { name: "All sent" }),
+    ).toBeVisible({ timeout: 20_000 });
+    expect(await backend.whatsAppCount("+14165550101")).toBe(1);
+    expect(await backend.whatsAppCount("+14165550103")).toBe(0);
+    expect((await backend.activity("e2e-amal")).sends).toContainEqual(
+      expect.objectContaining({ channel: "whatsapp", kind: "reminder", to: "+14165550101" }),
+    );
+  });
+
   test("sends each number its own message, and Recent sends says WhatsApp", async ({ page }) => {
-    await backend.seed([
+    await seed([
       party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101, +14165550102" }),
       party({ token: "e2e-bassam", displayName: "Bassam", surname: "Aoun", contactPhone: "+14165550103" }),
     ]);
@@ -136,7 +181,7 @@ test.describe("inviting on WhatsApp", () => {
       { token: "e2e-dina", displayName: "Dina", surname: "Saab", number: "+14165550112" },
       { token: "e2e-elie", displayName: "Elie", surname: "Nassar", number: "+14165550113" },
     ];
-    await backend.seed(people.map(({ number, ...rest }) => party({ ...rest, contactPhone: number })));
+    await seed(people.map(({ number, ...rest }) => party({ ...rest, contactPhone: number })));
     // 238 reached a minute ago, against a cap of 240 (250 less the margin): two go now, the third a day later.
     const filledAt = Date.now() - 60_000;
     await backend.fillWhatsAppWindow(238, filledAt);
@@ -183,9 +228,7 @@ test.describe("inviting on WhatsApp", () => {
   });
 
   test("the drawer ticks delivered, then read, as Meta reports them", async ({ page }) => {
-    await backend.seed([
-      party({ token: "e2e-farah", displayName: "Farah", surname: "Haddad", contactPhone: "+14165550121" }),
-    ]);
+    await seed([party({ token: "e2e-farah", displayName: "Farah", surname: "Haddad", contactPhone: "+14165550121" })]);
     const sentAt = Date.now() - 120_000;
     const sendId = await backend.seedSend({
       token: "e2e-farah",
@@ -233,9 +276,7 @@ test.describe("inviting on WhatsApp", () => {
   });
 
   test("a message that may not have gone can be sent again from the drawer", async ({ page }) => {
-    await backend.seed([
-      party({ token: "e2e-ghada", displayName: "Ghada", surname: "Rizk", contactPhone: "+14165550131" }),
-    ]);
+    await seed([party({ token: "e2e-ghada", displayName: "Ghada", surname: "Rizk", contactPhone: "+14165550131" })]);
     const sendId = await backend.seedSend({
       token: "e2e-ghada",
       channel: "whatsapp",
@@ -258,22 +299,25 @@ test.describe("inviting on WhatsApp", () => {
     await expect(sheet.getByRole("button", { name: "Send again" })).toHaveCount(0);
   });
 
-  test("without the invitation picture, Send is off but a test still goes", async ({ page, deploymentEnv }) => {
-    await backend.seed([
-      party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101" }),
-    ]);
-    await deploymentEnv.remove("WHATSAPP_INVITE_IMAGE_URL");
+  test("with a card not drawn, Send is off until Draw cards draws it, and a test still goes", async ({ page }) => {
+    await seed([party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101" })]);
+    await backend.clearCard("e2e-amal");
 
     await openAdmin(page);
     await select(page, "Amal Khalil");
     const dialog = await openComposer(page);
-    await expect(dialog.getByRole("note")).toContainText("The invitation picture is not set up yet");
-    await expect(dialog.getByRole("button", { name: "Send to 1 number" })).toBeDisabled();
+    await expect(dialog.getByRole("note")).toContainText("1 card not ready");
+    const send = dialog.getByRole("button", { name: "Send to 1 number" });
+    await expect(send).toBeDisabled();
 
     await dialog.getByLabel("Test number").fill("+14165550109");
     await dialog.getByRole("button", { name: "Send test" }).click();
     await expect(page.getByText("Test sent to the number ending 0109")).toBeVisible();
     await expect.poll(() => backend.whatsAppCount("+14165550109")).toBe(1);
+
+    await dialog.getByRole("button", { name: "Draw cards" }).click();
+    await expect(send).toBeEnabled({ timeout: 20_000 });
+    await expect(dialog.getByRole("button", { name: "Draw cards" })).toHaveCount(0);
   });
 });
 
@@ -281,7 +325,7 @@ test.describe("on a 390 px phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("the composer and the drawer fit without scrolling sideways", async ({ page }) => {
-    await backend.seed([
+    await seed([
       party({
         token: "e2e-amal",
         displayName: "Amal",

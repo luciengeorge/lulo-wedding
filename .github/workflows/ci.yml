@@ -102,7 +102,14 @@ jobs:
       # Convex backend in .e2e/app (see scripts/e2e/backend.mjs). No deploy key,
       # no real deployment. The run's commit and snapshot hash are printed at the
       # start and recorded in the report's metadata.
-      - run: pnpm e2e
+      # The backend moves the card renderer's wasm package (convex.json
+      # externalPackages) from its temp folder into .e2e with a rename, which
+      # fails across mounts. /tmp and $RUNNER_TEMP are each their own mount in
+      # this container, so the temp folder lives in the workspace.
+      - run: |
+          export TMPDIR="$GITHUB_WORKSPACE/.e2e/tmp" CONVEX_TMPDIR="$GITHUB_WORKSPACE/.e2e/tmp"
+          mkdir -p "$TMPDIR"
+          pnpm e2e
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 

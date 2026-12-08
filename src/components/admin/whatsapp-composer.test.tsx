@@ -12,6 +12,7 @@ import {
   slotText,
   splitText,
   WHATSAPP_BODY,
+  WHATSAPP_REMINDER_BODY,
   WhatsAppPreview,
   WhatsAppTest,
 } from "./whatsapp-composer";
@@ -112,19 +113,29 @@ describe("WHATSAPP_BODY", () => {
   });
 });
 
+describe("WHATSAPP_REMINDER_BODY", () => {
+  it("is the reminder template as sent to Meta, word for word", () => {
+    expect(WHATSAPP_REMINDER_BODY).toBe(
+      "Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} The password for the site is {{password}}.",
+    );
+  });
+});
+
 describe("WhatsAppPreview", () => {
   const message = {
     displayName: "Rae & Cherif",
     events: ["the Pre-wedding on Thursday 15 July 2027", "the Wedding on Saturday 17 July 2027"],
     replyBy: "Please reply by 1 March 2027.",
-    imageUrl: "https://example.com/invite.jpg",
+    imageUrl: "https://example.com/invite.png",
+    standIn: false,
   };
 
-  it("draws the picture, the filled words and the reply button", () => {
+  it("draws the card, the filled words and the reply button", () => {
     render(<WhatsAppPreview message={message} />);
 
     const figure = screen.getByRole("figure", { name: "WhatsApp message" });
-    expect(screen.getByRole("img", { name: "The invitation picture" })).toHaveAttribute("src", message.imageUrl);
+    expect(screen.getByRole("img", { name: "The invitation card" })).toHaveAttribute("src", message.imageUrl);
+    expect(figure).not.toHaveTextContent("Stand-in card");
     expect(figure).toHaveTextContent("Dear Rae & Cherif,");
     expect(figure).toHaveTextContent(
       "You are invited to: • the Pre-wedding on Thursday 15 July 2027 • the Wedding on Saturday 17 July 2027",
@@ -140,6 +151,15 @@ describe("WhatsAppPreview", () => {
   it("keeps a dollar sign in a name as typed", () => {
     render(<WhatsAppPreview message={{ ...message, displayName: "Rae $& Cherif $1" }} />);
     expect(screen.getByRole("figure", { name: "WhatsApp message" })).toHaveTextContent("Dear Rae $& Cherif $1,");
+  });
+
+  it("labels the stand-in card and says when no card is drawn", () => {
+    const { rerender } = render(<WhatsAppPreview message={{ ...message, standIn: true }} />);
+    expect(screen.getByText("Stand-in card")).toBeInTheDocument();
+
+    rerender(<WhatsAppPreview message={{ ...message, imageUrl: null }} />);
+    expect(screen.queryByRole("img", { name: "The invitation card" })).not.toBeInTheDocument();
+    expect(screen.getByText("Card not drawn yet")).toBeInTheDocument();
   });
 });
 
@@ -200,7 +220,7 @@ describe("WhatsAppTest", () => {
     fireEvent.change(input(), { target: { value: `  ${NUMBER} ` } });
     fireEvent.click(button());
 
-    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER }));
+    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER, kind: "invite" }));
     expect(localStorage.getItem(KEY)).toBe(NUMBER);
 
     unmount();
@@ -264,7 +284,7 @@ describe("WhatsAppTest", () => {
     fireEvent.change(input(), { target: { value: NUMBER } });
     fireEvent.click(button());
 
-    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER }));
+    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER, kind: "invite" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
   });
 });

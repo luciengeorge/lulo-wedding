@@ -16,7 +16,14 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
 type PartyId = Id<"parties">;
-export type WhatsAppMessage = { displayName: string; events: string[]; replyBy: string; imageUrl: string };
+type Kind = "invite" | "reminder";
+export type WhatsAppMessage = {
+  displayName: string;
+  events: string[];
+  replyBy: string;
+  imageUrl: string | null;
+  standIn: boolean;
+};
 
 /**
  * The approved templates' body, as Meta holds them. Each template writes its own bullets where
@@ -24,6 +31,9 @@ export type WhatsAppMessage = { displayName: string; events: string[]; replyBy: 
  */
 export const WHATSAPP_BODY =
   "Dear {{display_name}},\n\nWe are getting married in Lebanon, and we would love you to be there.\n\nYou are invited to:\n{{events}}\n\nEverything is on our site, lauralucien.com. To open it, enter your first and last name and the password {{password}}\n\n{{reply_by}}\n\nWith love, Laura & Lucien";
+/** The reminder template's body. {{reply_by}} is a whole sentence ("Please reply by …"). */
+export const WHATSAPP_REMINDER_BODY =
+  "Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} The password for the site is {{password}}.";
 /** The preview never holds the real password. */
 const PASSWORD_MASK = "••••••";
 const WHATSAPP_BUTTON = "Reply to our invitation";
@@ -72,8 +82,9 @@ export function splitText(
   return split.now === 0 ? later : `${go(split.now)} now. ${later}`;
 }
 
-function fillBody({ displayName, events, replyBy }: WhatsAppMessage) {
-  return WHATSAPP_BODY.replace("{{display_name}}", () => displayName)
+function fillBody({ displayName, events, replyBy }: WhatsAppMessage, kind: Kind) {
+  return (kind === "reminder" ? WHATSAPP_REMINDER_BODY : WHATSAPP_BODY)
+    .replace("{{display_name}}", () => displayName)
     .replace("{{events}}", () => events.map((line) => `• ${line}`).join("\n"))
     .replace("{{password}}", () => PASSWORD_MASK)
     .replace("{{reply_by}}", () => replyBy);
@@ -104,18 +115,12 @@ export function WhatsAppTick({ status }: { status: "sent" | "delivered" | "read"
   );
 }
 
-export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
+export function WhatsAppPreview({ message, kind = "invite" }: { message: WhatsAppMessage; kind?: Kind }) {
   return (
     <div className="flex justify-center rounded-md bg-whatsapp-chat px-3 py-5 sm:px-6 sm:py-8">
       <WhatsAppBubble aria-label="WhatsApp message" className="w-full max-w-[340px]">
-        <div className="p-1 pb-0">
-          <img
-            src={message.imageUrl}
-            alt="The invitation picture"
-            className="aspect-[1200/630] w-full rounded-md object-cover"
-          />
-        </div>
-        <p className="px-2.5 pt-1.5 pb-2.5 text-[14px] leading-[19px] whitespace-pre-line">{fillBody(message)}</p>
+        {kind === "invite" ? <CardHeader message={message} /> : null}
+        <p className="px-2.5 pt-1.5 pb-2.5 text-[14px] leading-[19px] whitespace-pre-line">{fillBody(message, kind)}</p>
         <div className="flex h-10 items-center justify-center gap-1.5 border-t border-border text-[14px] font-medium text-whatsapp-link">
           <HugeiconsIcon icon={LinkSquare02Icon} size={15} strokeWidth={1.75} aria-hidden />
           {WHATSAPP_BUTTON}
@@ -125,10 +130,29 @@ export function WhatsAppPreview({ message }: { message: WhatsAppMessage }) {
   );
 }
 
-export function WhatsAppPartyPreview({ partyId }: { partyId: PartyId | undefined }) {
+function CardHeader({ message }: { message: WhatsAppMessage }) {
+  return (
+    <div className="relative p-1 pb-0">
+      {message.imageUrl ? (
+        <img src={message.imageUrl} alt="The invitation card" className="aspect-[4/5] w-full rounded-md object-cover" />
+      ) : (
+        <div className="flex aspect-[4/5] w-full items-center justify-center rounded-md bg-muted text-[13px] text-muted-foreground">
+          Card not drawn yet
+        </div>
+      )}
+      {message.standIn ? (
+        <span className="absolute top-3 left-3 rounded bg-background/90 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          Stand-in card
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function WhatsAppPartyPreview({ partyId, kind = "invite" }: { partyId: PartyId | undefined; kind?: Kind }) {
   const message = useQuery(api.whatsapp.send.preview, partyId ? { partyId } : "skip");
-  if (!message) return <Skeleton className="h-[460px] w-full" />;
-  return <WhatsAppPreview message={message} />;
+  if (!message) return <Skeleton className="h-[720px] w-full" />;
+  return <WhatsAppPreview message={message} kind={kind} />;
 }
 
 export function useWhatsAppAccount(enabled: boolean) {
@@ -180,7 +204,7 @@ function saveTestNumber(number: string) {
   }
 }
 
-export function WhatsAppTest({ partyId }: { partyId: PartyId | undefined }) {
+export function WhatsAppTest({ partyId, kind = "invite" }: { partyId: PartyId | undefined; kind?: Kind }) {
   const sendTest = useAction(api.whatsapp.send.sendTestWhatsApp);
   const [to, setTo] = useState(readTestNumber);
   const [sending, setSending] = useState(false);
@@ -191,7 +215,7 @@ export function WhatsAppTest({ partyId }: { partyId: PartyId | undefined }) {
     saveTestNumber(number);
     setSending(true);
     try {
-      const result = await sendTest({ partyId, to: number });
+      const result = await sendTest({ partyId, to: number, kind });
       if (result.ok) {
         toast.success(`Test sent to the number ending ${number.replace(/\D/g, "").slice(-4)}`, {
           description: "Only that number gets it. The party does not.",

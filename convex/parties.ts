@@ -4,6 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 
 import { buildImportKey } from "../src/lib/guest-csv";
 import { internalMutation, type MutationCtx, mutation } from "./_generated/server";
+import { scheduleCard } from "./cards/store";
 import { requireAdmin } from "./lib/adminAuth";
 
 /**
@@ -242,6 +243,7 @@ export const importParties = mutation({
               invitedToWedding: true,
               invitedToBrunch: false,
             });
+        if (partyId) await scheduleCard(ctx, partyId);
         created++;
         seated = { ...fields, _id: partyId };
       } else {
@@ -267,7 +269,10 @@ export const importParties = mutation({
           }
           seated = existing;
         } else {
-          if (!dryRun) await ctx.db.patch(existing._id, patch);
+          if (!dryRun) {
+            await ctx.db.patch(existing._id, patch);
+            if (patch.displayName !== undefined) await scheduleCard(ctx, existing._id);
+          }
           updated++;
           seated = { ...existing, ...patch };
         }
@@ -336,6 +341,7 @@ export const renameToMatchSheet = internalMutation({
     }
 
     await ctx.db.patch(party._id, { displayName: displayName.trim(), surname: surname.trim(), importKey: next });
+    await scheduleCard(ctx, party._id);
     return next;
   },
 });
