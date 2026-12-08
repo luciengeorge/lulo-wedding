@@ -197,7 +197,7 @@ async function loadAll(ctx: QueryCtx) {
  * by Meta: a WhatsApp row counts once Meta has it. Each still shows on the
  * party's timeline.
  */
-const reachedParty = (send: Doc<"sends">) =>
+export const reachedParty = (send: Doc<"sends">) =>
   send.channel === "whatsapp"
     ? send.status === "sent" || send.status === "delivered" || send.status === "read"
     : send.status !== "cancelled";

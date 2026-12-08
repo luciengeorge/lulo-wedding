@@ -27,7 +27,7 @@ http.route({
   handler: httpAction((ctx, req) => resend.handleResendEventWebhook(ctx, req)),
 });
 
-// WhatsApp (Meta Cloud API) message statuses and number alerts. In the Meta app →
+// WhatsApp (Meta Cloud API) message statuses, guests' messages and number alerts. In the Meta app →
 // WhatsApp → Configuration, set the callback URL to
 //   https://<your-deployment>.convex.site/whatsapp-webhook
 // with WHATSAPP_VERIFY_TOKEN as the verify token, and subscribe to `messages`,

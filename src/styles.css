@@ -113,6 +113,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
   --color-whatsapp-chat: var(--whatsapp-chat);
   --color-whatsapp-bubble: var(--whatsapp-bubble);
+  --color-whatsapp-mine: var(--whatsapp-mine);
   --color-whatsapp-read: var(--whatsapp-read);
   --color-whatsapp-link: var(--whatsapp-link);
 }
@@ -172,6 +173,7 @@
   /* WhatsApp's own chat colours. */
   --whatsapp-chat: #efeae2;
   --whatsapp-bubble: #ffffff;
+  --whatsapp-mine: #d9fdd3;
   --whatsapp-read: #53bdeb;
   --whatsapp-link: #027eb5;
 }
@@ -224,6 +226,7 @@
   --viz-warn: #d97706;
   --whatsapp-chat: #0b141a;
   --whatsapp-bubble: #1f2c34;
+  --whatsapp-mine: #005c4b;
   --whatsapp-read: #53bdeb;
   --whatsapp-link: #53bdeb;
 }

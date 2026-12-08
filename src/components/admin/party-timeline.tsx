@@ -1,7 +1,5 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { Tick02Icon, TickDouble02Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -16,8 +14,9 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { SEND_STATUS_LABEL, SEND_STATUS_PROBLEM } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
+import { Conversation } from "./conversation";
 import { RelativeTime } from "./relative-time";
-import { displayPhone, slotText } from "./whatsapp-composer";
+import { displayPhone, slotText, WhatsAppTick } from "./whatsapp-composer";
 
 export type ActivityItem = FunctionReturnType<typeof api.admin.partyActivity>[number];
 type SendItem = Extract<ActivityItem, { type: "send" }>;
@@ -160,15 +159,7 @@ export function PartyTimeline({ items }: { items: ActivityItem[] }) {
                     key={detail.text}
                     className={cn("text-[12px]", detail.problem ? "text-[#9F1239]" : "text-[#52525B]")}
                   >
-                    {detail.tick ? (
-                      <HugeiconsIcon
-                        icon={detail.tick === "sent" ? Tick02Icon : TickDouble02Icon}
-                        size={14}
-                        strokeWidth={1.75}
-                        aria-hidden
-                        className={cn("mr-1 inline-block align-[-3px]", detail.tick === "read" && "text-whatsapp-read")}
-                      />
-                    ) : null}
+                    {detail.tick ? <WhatsAppTick status={detail.tick} /> : null}
                     {detail.text}
                     {detail.at !== undefined ? (
                       <>
@@ -206,6 +197,7 @@ export function PartyTimelineSheet({
 
 function TimelineBody({ partyId, displayName }: { partyId: Id<"parties">; displayName: string }) {
   const items = useQuery(api.admin.partyActivity, { partyId });
+  const phones = useQuery(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId });
 
   return (
     <>
@@ -225,6 +217,12 @@ function TimelineBody({ partyId, displayName }: { partyId: Id<"parties">; displa
         ) : (
           <PartyTimeline items={items} />
         )}
+        {phones?.map((phone) => (
+          <section key={phone} className="mt-6 flex flex-col gap-2 border-t border-[#E4E4E7] pt-4">
+            <h3 className="text-[13px] font-medium">WhatsApp with {displayPhone(phone)}</h3>
+            <Conversation phone={phone} className="max-h-[28rem]" />
+          </section>
+        ))}
       </div>
     </>
   );

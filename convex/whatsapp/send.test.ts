@@ -40,6 +40,8 @@ const ENV = {
   WHATSAPP_INVITE_IMAGE_URL: "https://example.com/invite.jpg",
 };
 const KEYS = [...Object.keys(ENV), "E2E_CAPTURE_EMAILS", "SITE_URL"];
+const PHONE = "+14165550123";
+const MEDIA_LIMIT = 20 * 1024 * 1024;
 
 let saved: Record<string, string | undefined> = {};
 const fetchMock = vi.fn();
@@ -569,5 +571,280 @@ describe("the account read and starting a run", () => {
       t.action(api.whatsapp.send.startWhatsAppCampaign, { kind: "invite", partyIds: ids, clientRequestId: "start-2" }),
     ).rejects.toThrow(/WHATSAPP_INVITE_IMAGE_URL/);
     expect(await t.run((ctx) => ctx.db.query("sends").collect())).toHaveLength(0);
+  });
+});
+
+const insertMessage = (t: T, overrides: Partial<Doc<"whatsappMessages">> = {}) =>
+  t.run((ctx) =>
+    ctx.db.insert("whatsappMessages", {
+      phone: PHONE,
+      direction: "in",
+      kind: "image",
+      at: NOW,
+      waMessageId: "wamid.IN1",
+      ...overrides,
+    }),
+  );
+const readMessage = (t: T, id: Id<"whatsappMessages">) => t.run((ctx) => ctx.db.get(id));
+
+describe("fetchMedia", () => {
+  const mediaInfo = (fileSize = 4) =>
+    reply(200, { url: "https://lookaside.example/media-1", mime_type: "image/jpeg", file_size: fileSize });
+  const bytes = () =>
+    new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { "content-type": "image/jpeg" } });
+  const fetchMedia = (t: T, messageId: Id<"whatsappMessages">) =>
+    t.action(internal.whatsapp.send.fetchMedia, { messageId, mediaId: "media-1" });
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  const expectQuietWarning = () => {
+    expect(warn.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/4165550123|Private caption/);
+  };
+
+  it("asks Meta for the file, downloads it and stores it on the row", async () => {
+    const t = setup();
+    const id = await insertMessage(t, { body: "Private caption" });
+    fetchMock.mockResolvedValueOnce(mediaInfo()).mockResolvedValueOnce(bytes());
+
+    await fetchMedia(t, id);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [infoUrl, infoInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(infoUrl).toBe("https://graph.facebook.com/v27.0/media-1");
+    expect(infoInit.method ?? "GET").toBe("GET");
+    expect((infoInit.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+    const [fileUrl, fileInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(fileUrl).toBe("https://lookaside.example/media-1");
+    expect((fileInit.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+
+    const row = await readMessage(t, id);
+    expect(row?.mediaStorageId).toBeDefined();
+    const size = await t.run(async (ctx) => (await ctx.storage.get(row!.mediaStorageId!))?.size);
+    expect(size).toBe(4);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("skips a file whose size Meta does not give, without downloading", async () => {
+    const t = setup();
+    const id = await insertMessage(t);
+    fetchMock.mockResolvedValueOnce(reply(200, { url: "https://lookaside.example/media-1", mime_type: "image/jpeg" }));
+
+    await fetchMedia(t, id);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await readMessage(t, id))?.mediaStorageId).toBeUndefined();
+  });
+
+  it("takes a file of exactly 20 MB, and skips one over it without downloading", async () => {
+    const t = setup();
+    const ok = await insertMessage(t);
+    const big = await insertMessage(t, { waMessageId: "wamid.IN2" });
+
+    fetchMock.mockResolvedValueOnce(mediaInfo(MEDIA_LIMIT)).mockResolvedValueOnce(bytes());
+    await fetchMedia(t, ok);
+    expect((await readMessage(t, ok))?.mediaStorageId).toBeDefined();
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(mediaInfo(MEDIA_LIMIT + 1));
+    await fetchMedia(t, big);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await readMessage(t, big))?.mediaStorageId).toBeUndefined();
+    expectQuietWarning();
+  });
+
+  it.each([
+    ["Meta refuses the lookup", () => fetchMock.mockResolvedValueOnce(refused(400, 100))],
+    ["the lookup throws", () => fetchMock.mockRejectedValueOnce(new Error("offline"))],
+    ["the lookup has no url", () => fetchMock.mockResolvedValueOnce(reply(200, { mime_type: "image/jpeg" }))],
+    ["the download fails", () => fetchMock.mockResolvedValueOnce(mediaInfo()).mockResolvedValueOnce(reply(404, {}))],
+    [
+      "the download throws",
+      () => fetchMock.mockResolvedValueOnce(mediaInfo()).mockRejectedValueOnce(new Error("socket hang up")),
+    ],
+  ])("leaves the row as it was, without throwing, when %s", async (_name, arrange) => {
+    const t = setup();
+    const id = await insertMessage(t, { body: "Private caption" });
+    arrange();
+
+    await expect(fetchMedia(t, id)).resolves.toBeNull();
+
+    expect((await readMessage(t, id))?.mediaStorageId).toBeUndefined();
+    expectQuietWarning();
+  });
+
+  it("does nothing without credentials", async () => {
+    const t = setup();
+    const id = await insertMessage(t);
+    delete process.env.WHATSAPP_TOKEN;
+
+    await fetchMedia(t, id);
+    delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    process.env.WHATSAPP_TOKEN = "test-token";
+    await fetchMedia(t, id);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await readMessage(t, id))?.mediaStorageId).toBeUndefined();
+  });
+
+  it("does not call Meta in capture mode", async () => {
+    process.env.E2E_CAPTURE_EMAILS = "1";
+    const t = setup();
+    const id = await insertMessage(t);
+
+    await fetchMedia(t, id);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await readMessage(t, id))?.mediaStorageId).toBeUndefined();
+  });
+});
+
+describe("sendReply", () => {
+  const insertReply = (t: T, overrides: Partial<Doc<"whatsappMessages">> = {}) =>
+    insertMessage(t, {
+      direction: "out",
+      kind: "text",
+      body: "Thanks!",
+      status: "queued",
+      sentBy: "laura@example.com",
+      waMessageId: undefined,
+      ...overrides,
+    });
+  async function sendReply(t: T, messageId: Id<"whatsappMessages">, wait = 10_000) {
+    const done = t.action(internal.whatsapp.send.sendReply, { messageId, to: PHONE, text: "Thanks!" });
+    await vi.advanceTimersByTimeAsync(wait);
+    await done;
+  }
+
+  it("posts the text and records Meta's message id", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+    fetchMock.mockResolvedValueOnce(accepted("wamid.R1"));
+
+    await sendReply(t, id);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://graph.facebook.com/v27.0/123456/messages");
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+    expect(JSON.parse(init.body as string)).toEqual({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: PHONE,
+      type: "text",
+      text: { body: "Thanks!", preview_url: false },
+      biz_opaque_callback_data: id,
+    });
+    const row = await readMessage(t, id);
+    expect(row).toMatchObject({ status: "sent", waMessageId: "wamid.R1" });
+    expect(row?.uncertain).toBeUndefined();
+  });
+
+  it("tries the pair limit (131056) again over 6 s later, and the row waits as queued", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+    fetchMock.mockResolvedValueOnce(refused(400, 131056)).mockResolvedValueOnce(accepted("wamid.PAIR"));
+
+    await sendReply(t, id, 1_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await readMessage(t, id)).toMatchObject({ status: "queued" });
+    const [job] = (await jobs(t)).filter((row) => row.name === "whatsapp/send:sendReply");
+    expect(job?.scheduledTime).toBeGreaterThan(NOW + 6_000);
+    expect(job?.args).toMatchObject([{ messageId: id, tries: 2 }]);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await readMessage(t, id)).toMatchObject({ status: "sent", waMessageId: "wamid.PAIR" });
+  });
+
+  it("settles as sent without a call in capture mode, even without credentials", async () => {
+    process.env.E2E_CAPTURE_EMAILS = "1";
+    const t = setup();
+    const id = await insertReply(t);
+    for (const key of Object.keys(ENV)) delete process.env[key];
+
+    await sendReply(t, id);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    const row = await readMessage(t, id);
+    expect(row).toMatchObject({ status: "sent" });
+    expect(row?.uncertain).toBeUndefined();
+  });
+
+  it.each(["WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"])(
+    "fails with a plain line when %s is not set, without calling Meta",
+    async (key) => {
+      const t = setup();
+      const id = await insertReply(t);
+      delete process.env[key];
+
+      await sendReply(t, id);
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await readMessage(t, id)).toMatchObject({
+        status: "failed",
+        error: "WhatsApp is not set up on this deployment.",
+      });
+    },
+  );
+
+  it("fails with Meta's reason and code when it refuses", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+    fetchMock.mockResolvedValueOnce(refused(400, 131026));
+
+    await sendReply(t, id);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await readMessage(t, id)).toMatchObject({
+      status: "failed",
+      errorCode: 131026,
+      error: "This number is not on WhatsApp, or cannot get messages.",
+    });
+  });
+
+  it("calls a dropped connection uncertain: sent, but not known to have gone", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+    fetchMock.mockRejectedValueOnce(new Error("socket hang up"));
+
+    await sendReply(t, id);
+
+    const row = await readMessage(t, id);
+    expect(row).toMatchObject({ status: "sent", uncertain: true });
+    expect(row?.waMessageId).toBeUndefined();
+  });
+
+  it("calls a call that is given up after 15 seconds uncertain", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+    fetchMock.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+
+    await sendReply(t, id, 15_001);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await readMessage(t, id)).toMatchObject({ status: "sent", uncertain: true });
+  });
+
+  it("only moves a row that is still queued", async () => {
+    const t = setup();
+    const id = await insertReply(t, { status: "delivered", waMessageId: "wamid.EARLY", deliveredAt: NOW });
+    fetchMock.mockResolvedValueOnce(accepted("wamid.R1"));
+
+    await sendReply(t, id);
+
+    expect(await readMessage(t, id)).toMatchObject({ status: "delivered", waMessageId: "wamid.EARLY" });
   });
 });

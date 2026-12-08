@@ -1,12 +1,11 @@
 import { ConvexError, type Infer, v } from "convex/values";
 
+import type { Id } from "../_generated/dataModel";
 import type { WhatsAppInviteParams } from "../campaigns";
 
 import { createLogger } from "../../src/lib/logger";
-import { parsePhones } from "../../src/lib/phones";
+import { maskPhone, parsePhones } from "../../src/lib/phones";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
-
 import { action, internalAction, internalMutation, internalQuery, query, type QueryCtx } from "../_generated/server";
 import { startArgs, startResult } from "../admin";
 import { guestsOf, siteUrl, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
@@ -14,8 +13,9 @@ import { requireAdmin } from "../lib/adminAuth";
 import { whatsAppError } from "../sends";
 
 /**
- * Meta's WhatsApp Cloud API: the invitation template, the test send and the
- * account read. Statuses come back through convex/whatsapp/inbox.ts.
+ * Meta's WhatsApp Cloud API: the invitation template, the test send, the
+ * account read, replies to guests and the files guests send. Statuses and
+ * guests' messages come in through convex/whatsapp/inbox.ts.
  */
 
 const GRAPH_VERSION = "v27.0";
@@ -26,6 +26,7 @@ const TRIES = 3;
 /** Meta's pair limit: about one message every 6 s to the same number, which two parties may share. */
 const PAIR_LIMIT = 131056;
 const PAIR_WAIT_MS = 7_000;
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 const retryDelay = (errorCode: number | undefined, attempt: number) =>
   errorCode === PAIR_LIMIT ? PAIR_WAIT_MS : 1000 * 2 ** (attempt - 1);
 
@@ -33,7 +34,8 @@ const logger = createLogger("whatsapp.send");
 
 const params = v.object({ displayName: v.string(), events: v.string(), replyBy: v.string(), button: v.string() });
 
-type Setup = { token: string; phoneNumberId: string; template: string; language: string };
+type Credentials = { token: string; phoneNumberId: string };
+type Setup = Credentials & { template: string; language: string };
 type Outcome =
   | { kind: "sent"; waMessageId: string }
   | { kind: "failed"; errorCode?: number; reason: string; limited?: true }
@@ -43,22 +45,28 @@ type GraphReply = {
   error?: { code?: number; message?: string };
   whatsapp_business_manager_messaging_limit?: string;
   quality_rating?: string;
+  url?: string;
+  file_size?: number;
 };
 
 const capturing = () => process.env.E2E_CAPTURE_EMAILS === "1";
-const maskPhone = (e164: string) => `…${e164.slice(-3)}`;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function setup(): Setup | null {
+function credentials(): Credentials | null {
   const token = process.env.WHATSAPP_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  return token && phoneNumberId ? { token, phoneNumberId } : null;
+}
+
+function setup(): Setup | null {
+  const base = credentials();
   const template = process.env.WHATSAPP_INVITE_TEMPLATE;
   const language = process.env.WHATSAPP_TEMPLATE_LANGUAGE;
-  return token && phoneNumberId && template && language ? { token, phoneNumberId, template, language } : null;
+  return base && template && language ? { ...base, template, language } : null;
 }
 
 /** Throws on a timeout or dropped connection. */
-async function graph(config: Setup, path: string, init: RequestInit = {}) {
+async function graph(config: Credentials, path: string, init: RequestInit = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -75,17 +83,11 @@ async function graph(config: Setup, path: string, init: RequestInit = {}) {
   }
 }
 
-/**
- * One POST of the invitation template. A refusal for a rate limit says
- * `limited`, so the caller may try again; any other refusal is final. No
- * answer, or an answer without Meta's message id, is uncertain: Meta may have
- * it, so it is never tried again.
- */
-async function sendTemplate(
+function sendTemplate(
   config: Setup,
   message: { to: string; params: WhatsAppInviteParams; image: string; callbackData?: string },
 ): Promise<Outcome> {
-  const body = JSON.stringify({
+  return sendMessage(config, {
     messaging_product: "whatsapp",
     recipient_type: "individual",
     to: message.to,
@@ -108,7 +110,16 @@ async function sendTemplate(
       ],
     },
   });
+}
 
+/**
+ * One POST of a message. A refusal for a rate limit says `limited`, so the
+ * caller may try again; any other refusal is final. No answer, or an answer
+ * without Meta's message id, is uncertain: Meta may have it, so it is never
+ * tried again.
+ */
+async function sendMessage(config: Credentials, message: object): Promise<Outcome> {
+  const body = JSON.stringify(message);
   let reply: Awaited<ReturnType<typeof graph>>;
   try {
     reply = await graph(config, `${config.phoneNumberId}/messages`, { method: "POST", body });
@@ -261,6 +272,74 @@ export const sendInvite = internalAction({
     } else {
       logger.warn("no answer from meta for an invitation", { to: maskPhone(to) });
       await ctx.runMutation(internal.sends.markSent, { sendId, uncertain: true });
+    }
+    return null;
+  },
+});
+
+export const sendReply = internalAction({
+  args: { messageId: v.id("whatsappMessages"), to: v.string(), text: v.string(), tries: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { messageId, to, text, tries = 1 }): Promise<null> => {
+    const settle = (result: { waMessageId?: string; uncertain?: boolean; error?: string; errorCode?: number }) =>
+      ctx.runMutation(internal.whatsapp.inbox.settleReply, { messageId, ...result });
+    if (capturing()) return await settle({});
+    const config = credentials();
+    if (!config) return await settle({ error: "WhatsApp is not set up on this deployment." });
+
+    const outcome = await sendMessage(config, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "text",
+      text: { body: text, preview_url: false },
+      biz_opaque_callback_data: messageId,
+    });
+    if (outcome.kind === "sent") return await settle({ waMessageId: outcome.waMessageId });
+    if (outcome.kind === "failed" && outcome.limited && tries < TRIES) {
+      await ctx.scheduler.runAfter(retryDelay(outcome.errorCode, tries), internal.whatsapp.send.sendReply, {
+        messageId,
+        to,
+        text,
+        tries: tries + 1,
+      });
+      return null;
+    }
+    if (outcome.kind === "failed") {
+      logger.warn("meta refused a reply", { to: maskPhone(to), errorCode: outcome.errorCode });
+      return await settle({ error: outcome.reason, errorCode: outcome.errorCode });
+    }
+    logger.warn("no answer from meta for a reply", { to: maskPhone(to) });
+    return await settle({ uncertain: true });
+  },
+});
+
+/**
+ * Copies a file a guest sent from Meta into storage. One try: a file that is not
+ * saved says so in its bubble.
+ */
+export const fetchMedia = internalAction({
+  args: { messageId: v.id("whatsappMessages"), mediaId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { messageId, mediaId }): Promise<null> => {
+    const config = credentials();
+    if (capturing() || !config) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const { body } = await graph(config, mediaId);
+      if (!body?.url || (body.file_size ?? Infinity) > MAX_MEDIA_BYTES) throw new Error("no file to fetch");
+      const file = await fetch(body.url, {
+        headers: { Authorization: `Bearer ${config.token}` },
+        signal: controller.signal,
+      });
+      if (!file.ok) throw new Error(`status ${file.status}`);
+      const storageId = await ctx.storage.store(await file.blob());
+      await ctx.runMutation(internal.whatsapp.inbox.attachMedia, { messageId, storageId });
+    } catch {
+      logger.warn("could not save a guest's file", { messageId });
+    } finally {
+      clearTimeout(timer);
     }
     return null;
   },

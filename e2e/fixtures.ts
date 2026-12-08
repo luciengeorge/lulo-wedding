@@ -229,6 +229,7 @@ export const backend = {
   whatsAppCount: (to: string) => convexRun<number>("e2e:whatsAppCount", { to }),
   feedWhatsAppWebhook: (body: unknown) => convexRun<null>("e2e:feedWhatsAppWebhook", { body: JSON.stringify(body) }),
   fillWhatsAppWindow: (count: number, sentAt: number) => convexRun<null>("e2e:fillWhatsAppWindow", { count, sentAt }),
+  storeTestMedia: (messageId: string) => convexRun<null>("e2e:storeTestMedia", { messageId }),
 };
 
 /**

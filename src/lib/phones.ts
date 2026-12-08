@@ -32,3 +32,10 @@ export function parsePhones(raw: string | undefined): ParsedPhones {
 export function partyPhones(party: { contactPhone?: string }, guests: readonly { phone?: string }[]): ParsedPhones {
   return parsePhones([party.contactPhone, ...guests.map((guest) => guest.phone)].join("\n"));
 }
+
+/** WhatsApp takes a free-text reply only this long after the guest's last message, and only this many characters. */
+export const WHATSAPP_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const WHATSAPP_MAX_REPLY = 4096;
+
+/** All of a number that logs may hold, and all /admin shows of one nobody knows. */
+export const maskPhone = (e164: string) => `…${e164.slice(-3)}`;

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
 
 import { api, internal } from "../_generated/api";
+import { requireAdmin } from "../lib/adminAuth";
 import schema from "../schema";
 
 vi.mock("../lib/adminAuth", () => ({
@@ -22,6 +23,7 @@ type T = ReturnType<typeof setup>;
 
 const NOW = Date.parse("2026-10-01T10:00:00.000Z");
 const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const SECRET = "test-app-secret";
 const VERIFY_TOKEN = "test-verify-token";
 const KEYS = ["WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "SUPPORT_EMAIL", "SITE_URL"];
@@ -631,5 +633,647 @@ describe("GET /whatsapp-webhook", () => {
 
     expect((await verify(t, "hub.mode=subscribe&hub.verify_token=&hub.challenge=1")).status).toBe(403);
     expect((await verify(t, "hub.mode=subscribe&hub.verify_token=undefined&hub.challenge=1")).status).toBe(403);
+  });
+});
+
+const PHONE = "+14165550123";
+const FROM = "14165550123";
+
+const incoming = (id: string, extra: object = {}) => ({
+  from: FROM,
+  id,
+  timestamp: seconds(),
+  type: "text",
+  text: { body: "Hello" },
+  ...extra,
+});
+const inboundBody = (...messages: object[]) =>
+  payload({
+    field: "messages",
+    value: {
+      messaging_product: "whatsapp",
+      contacts: [{ profile: { name: "Rae" }, wa_id: FROM }],
+      messages,
+    },
+  });
+const messagesOf = (t: T) => t.run((ctx) => ctx.db.query("whatsappMessages").collect());
+const readMessage = (t: T, id: Id<"whatsappMessages">) => t.run((ctx) => ctx.db.get(id));
+const insertMessage = (t: T, overrides: Partial<Doc<"whatsappMessages">> = {}) =>
+  t.run((ctx) =>
+    ctx.db.insert("whatsappMessages", {
+      phone: PHONE,
+      direction: "in",
+      kind: "text",
+      body: "Hi",
+      at: NOW,
+      ...overrides,
+    }),
+  );
+const insertReply = (t: T, overrides: Partial<Doc<"whatsappMessages">> = {}) =>
+  insertMessage(t, { direction: "out", body: "Thanks!", status: "queued", sentBy: "laura@example.com", ...overrides });
+const namedParty = async (t: T, displayName: string) => {
+  const id = await insertParty(t);
+  await t.run((ctx) => ctx.db.patch(id, { displayName }));
+  return id;
+};
+const reached = (t: T, partyId: Id<"parties">, to = PHONE, overrides: Partial<Doc<"sends">> = {}) =>
+  insertSend(t, { to, status: "sent", ...overrides }, partyId);
+const jobsNamed = async (t: T, name: string) =>
+  (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).filter((job) => job.name === name);
+
+describe("receiving messages", () => {
+  it("stores a text message once and alerts once, when Meta posts it twice", async () => {
+    const t = setup();
+    const body = inboundBody(incoming("wamid.IN1", { timestamp: seconds(30) }));
+
+    await receive(t, body);
+    await receive(t, body);
+
+    const rows = await messagesOf(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      phone: PHONE,
+      direction: "in",
+      kind: "text",
+      body: "Hello",
+      waMessageId: "wamid.IN1",
+      at: NOW + 30_000,
+    });
+    expect(await alerts(t)).toHaveLength(1);
+  });
+
+  it("stores a message from a number we never sent to", async () => {
+    const t = setup();
+
+    await receive(t, inboundBody(incoming("wamid.IN2")));
+
+    expect(await messagesOf(t)).toMatchObject([{ phone: PHONE, direction: "in" }]);
+  });
+
+  it("skips a message with no id or no sender", async () => {
+    const t = setup();
+
+    await receive(t, inboundBody({ from: FROM, type: "text", text: { body: "Hello" } }));
+    await receive(t, inboundBody({ id: "wamid.IN3", type: "text", text: { body: "Hello" } }));
+
+    expect(await messagesOf(t)).toHaveLength(0);
+    expect(await alerts(t)).toHaveLength(0);
+  });
+
+  it("stores several messages of one post", async () => {
+    const t = setup();
+
+    await receive(t, inboundBody(incoming("wamid.A"), incoming("wamid.B", { text: { body: "Again" } })));
+
+    expect(await messagesOf(t)).toMatchObject([{ body: "Hello" }, { body: "Again" }]);
+  });
+
+  it.each([
+    ["image", { image: { id: "media-1", mime_type: "image/jpeg", caption: "Look" } }, "Look"],
+    ["audio", { audio: { id: "media-1", mime_type: "audio/ogg" } }, undefined],
+    ["video", { video: { id: "media-1", mime_type: "video/mp4", caption: "Clip" } }, "Clip"],
+    ["document", { document: { id: "media-1", mime_type: "application/pdf", filename: "menu.pdf" } }, "menu.pdf"],
+    ["sticker", { sticker: { id: "media-1", mime_type: "image/webp" } }, undefined],
+  ])("keeps a %s and schedules the download", async (type, extra, body) => {
+    const t = setup();
+
+    await receive(t, inboundBody(incoming("wamid.MEDIA", { type, text: undefined, ...extra })));
+
+    const [row] = await messagesOf(t);
+    expect(row).toMatchObject({ kind: type, direction: "in" });
+    expect(row.body).toBe(body);
+    expect(row.mediaStorageId).toBeUndefined();
+    const jobs = await jobsNamed(t, "whatsapp/send:fetchMedia");
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].args).toMatchObject([{ messageId: row._id, mediaId: "media-1" }]);
+  });
+
+  it("does not schedule a download for text, a reaction, a button or an unknown type", async () => {
+    const t = setup();
+
+    await receive(
+      t,
+      inboundBody(
+        incoming("wamid.T"),
+        incoming("wamid.R", {
+          type: "reaction",
+          text: undefined,
+          reaction: { message_id: "wamid.X", emoji: "\u{1F44D}" },
+        }),
+        incoming("wamid.B", { type: "button", text: undefined, button: { text: "Yes" } }),
+        incoming("wamid.L", { type: "location", text: undefined, location: { latitude: 1, longitude: 2 } }),
+      ),
+    );
+
+    expect(await messagesOf(t)).toMatchObject([
+      { kind: "text", body: "Hello" },
+      { kind: "reaction", body: "\u{1F44D}" },
+      { kind: "button", body: "Yes" },
+      { kind: "other" },
+    ]);
+    expect(await jobsNamed(t, "whatsapp/send:fetchMedia")).toHaveLength(0);
+  });
+});
+
+describe("attaching media", () => {
+  it("sets the storage id on the row", async () => {
+    const t = setup();
+    const messageId = await insertMessage(t, { kind: "image" });
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"])));
+
+    await t.mutation(internal.whatsapp.inbox.attachMedia, { messageId, storageId });
+
+    expect(await readMessage(t, messageId)).toMatchObject({ mediaStorageId: storageId });
+  });
+
+  it("does nothing when the row is gone", async () => {
+    const t = setup();
+    const messageId = await insertMessage(t, { kind: "image" });
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"])));
+    await t.run((ctx) => ctx.db.delete(messageId));
+
+    await t.mutation(internal.whatsapp.inbox.attachMedia, { messageId, storageId });
+
+    expect(await messagesOf(t)).toHaveLength(0);
+  });
+});
+
+describe("the alert for a message", () => {
+  it("sends one email with the party name and a link, and none of the message or number", async () => {
+    const t = setup();
+    await reached(t, await insertParty(t));
+
+    await receive(t, inboundBody(incoming("wamid.AL1", { text: { body: "Secret plans" } })));
+
+    const [row] = await messagesOf(t);
+    const sent = await alerts(t);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].args).toEqual([
+      {
+        to: "support@example.com",
+        subject: "New WhatsApp message from Rae & Cherif",
+        template: "whatsappAlert",
+        props: {
+          title: "New WhatsApp message from Rae & Cherif",
+          body: "Open the conversation in /admin to read it and reply. You can reply for 24 hours after their last message.",
+          actionLabel: "Open the conversation",
+          actionUrl: `https://lauralucien.com/admin/messages?c=${row._id}`,
+        },
+      },
+    ]);
+    expect(JSON.stringify(sent[0].args)).not.toMatch(/Secret plans|4165550123/);
+    expect(row.alertedAt).toBe(NOW);
+  });
+
+  it("names both parties of a shared number, and an unknown number in plain words", async () => {
+    const t = setup();
+    await reached(t, await namedParty(t, "Rae Haddad"));
+    await reached(t, await namedParty(t, "Dee Okafor"));
+
+    await receive(t, inboundBody(incoming("wamid.AL2")));
+    await receive(t, inboundBody(incoming("wamid.AL3", { from: "16475550102" })));
+
+    const [shared, unknown] = await alerts(t);
+    const { subject } = shared.args[0] as { subject: string };
+    expect(subject).toMatch(/^New WhatsApp message from (Rae Haddad and Dee Okafor|Dee Okafor and Rae Haddad)$/);
+    expect(unknown.args[0]).toMatchObject({
+      subject: "New WhatsApp message from an unknown number",
+      props: { title: "New WhatsApp message from an unknown number" },
+    });
+  });
+
+  it("alerts once an hour for a number, counting from the last alert", async () => {
+    const t = setup();
+
+    await receive(t, inboundBody(incoming("wamid.H1")));
+    vi.setSystemTime(NOW + 59 * MINUTE);
+    await receive(t, inboundBody(incoming("wamid.H2")));
+    expect(await alerts(t)).toHaveLength(1);
+
+    vi.setSystemTime(NOW + 61 * MINUTE);
+    await receive(t, inboundBody(incoming("wamid.H3")));
+    expect(await alerts(t)).toHaveLength(2);
+
+    vi.setSystemTime(NOW + 61 * MINUTE + 59 * MINUTE);
+    await receive(t, inboundBody(incoming("wamid.H4")));
+    expect(await alerts(t)).toHaveLength(2);
+    const rows = await messagesOf(t);
+    expect(rows.map((row) => row.alertedAt)).toEqual([NOW, undefined, NOW + 61 * MINUTE, undefined]);
+  });
+
+  it("alerts for another number on its own", async () => {
+    const t = setup();
+
+    await receive(t, inboundBody(incoming("wamid.N1")));
+    await receive(t, inboundBody(incoming("wamid.N2", { from: "16475550102" })));
+
+    expect(await alerts(t)).toHaveLength(2);
+  });
+
+  it("keeps the message and sends nothing while SUPPORT_EMAIL is not set", async () => {
+    const t = setup();
+    delete process.env.SUPPORT_EMAIL;
+
+    await receive(t, inboundBody(incoming("wamid.NS")));
+
+    expect(await messagesOf(t)).toHaveLength(1);
+    expect(await alerts(t)).toHaveLength(0);
+  });
+});
+
+describe("replying", () => {
+  const reply = (t: T, text: string, phone = PHONE) => t.mutation(api.whatsapp.inbox.replyWhatsApp, { phone, text });
+
+  it("queues a reply and schedules the send, inside the window", async () => {
+    const t = setup();
+    await insertMessage(t, { at: NOW - HOUR });
+
+    const id = await reply(t, "  Thanks!  ");
+
+    expect(await readMessage(t, id)).toMatchObject({
+      phone: PHONE,
+      direction: "out",
+      kind: "text",
+      body: "Thanks!",
+      status: "queued",
+      sentBy: "laura@example.com",
+      at: NOW,
+    });
+    const jobs = await jobsNamed(t, "whatsapp/send:sendReply");
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].args).toMatchObject([{ messageId: id, to: PHONE, text: "Thanks!" }]);
+  });
+
+  it("goes by the latest message from them, not the first", async () => {
+    const t = setup();
+    await insertMessage(t, { at: NOW - 30 * HOUR });
+    await insertMessage(t, { at: NOW - HOUR });
+
+    await expect(reply(t, "Hi")).resolves.toBeDefined();
+  });
+
+  it("is allowed at 23 h 59 min and refused at exactly 24 h and after", async () => {
+    const t = setup();
+    const limit = /WhatsApp only lets us reply within 24 hours of their last message\./;
+
+    await insertMessage(t, { at: NOW - 24 * HOUR + MINUTE });
+    await expect(reply(t, "Hi")).resolves.toBeDefined();
+
+    const exact = setup();
+    await insertMessage(exact, { at: NOW - 24 * HOUR });
+    await expect(reply(exact, "Hi")).rejects.toThrow(limit);
+
+    const later = setup();
+    await insertMessage(later, { at: NOW - 24 * HOUR - 1 });
+    await expect(reply(later, "Hi")).rejects.toThrow(limit);
+    expect(await messagesOf(later)).toHaveLength(1);
+  });
+
+  it("is refused when they have not written, or only we have", async () => {
+    const t = setup();
+    const limit = /WhatsApp only lets us reply within 24 hours of their last message\./;
+
+    await expect(reply(t, "Hi")).rejects.toThrow(limit);
+    await insertReply(t, { at: NOW - HOUR });
+    await expect(reply(t, "Hi")).rejects.toThrow(limit);
+    await insertMessage(t, { phone: "+16475550102", at: NOW - HOUR });
+    await expect(reply(t, "Hi")).rejects.toThrow(limit);
+  });
+
+  it("refuses an empty text, and one over 4,096 characters, but takes exactly 4,096", async () => {
+    const t = setup();
+    await insertMessage(t, { at: NOW - HOUR });
+
+    await expect(reply(t, "")).rejects.toThrow("Write a message first.");
+    await expect(reply(t, "  \n ")).rejects.toThrow("Write a message first.");
+    await expect(reply(t, "a".repeat(4097))).rejects.toThrow(
+      "That is too long for WhatsApp. Keep it under 4,096 characters.",
+    );
+    await expect(reply(t, "a".repeat(4096))).resolves.toBeDefined();
+    expect((await messagesOf(t)).filter((row) => row.direction === "out")).toHaveLength(1);
+  });
+
+  it("is refused for a non-admin, with nothing stored", async () => {
+    const t = setup();
+    await insertMessage(t, { at: NOW - HOUR });
+    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("Not authorised"));
+
+    await expect(reply(t, "Hi")).rejects.toThrow("Not authorised");
+
+    expect(await messagesOf(t)).toHaveLength(1);
+    expect(await jobsNamed(t, "whatsapp/send:sendReply")).toHaveLength(0);
+  });
+});
+
+describe("reply statuses", () => {
+  const event = (status: string, offset: number, extra: Partial<Status> = {}): Status => ({
+    id: "wamid.R1",
+    status,
+    timestamp: seconds(offset),
+    ...extra,
+  });
+
+  it("finds the reply by the id sent as callback data, and moves it on without going back", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+    const withId = (status: string, offset: number) => event(status, offset, { biz_opaque_callback_data: id });
+
+    await receive(t, statusBody(withId("sent", 1)));
+    expect(await readMessage(t, id)).toMatchObject({ status: "sent", waMessageId: "wamid.R1" });
+
+    await receive(t, statusBody(withId("delivered", 5)));
+    const once = await readMessage(t, id);
+    expect(once).toMatchObject({ status: "delivered", deliveredAt: NOW + 5000 });
+    await receive(t, statusBody(withId("delivered", 5)));
+    expect(await readMessage(t, id)).toEqual(once);
+
+    await receive(t, statusBody(withId("sent", 1)));
+    expect(await readMessage(t, id)).toMatchObject({ status: "delivered" });
+
+    await receive(t, statusBody(withId("read", 20)));
+    await receive(t, statusBody(withId("delivered", 30)));
+    expect(await readMessage(t, id)).toMatchObject({ status: "read", readAt: NOW + 20_000, deliveredAt: NOW + 5000 });
+  });
+
+  it("falls back to Meta's message id", async () => {
+    const t = setup();
+    const id = await insertReply(t, { status: "sent", waMessageId: "wamid.R1" });
+
+    await receive(t, statusBody(event("read", 9, { biz_opaque_callback_data: "junk" })));
+
+    expect(await readMessage(t, id)).toMatchObject({ status: "read", readAt: NOW + 9000, deliveredAt: NOW + 9000 });
+  });
+
+  it("records a failure with its code and a plain reason", async () => {
+    const t = setup();
+    const id = await insertReply(t);
+
+    await receive(
+      t,
+      statusBody(
+        event("failed", 0, { biz_opaque_callback_data: id, errors: [{ code: 131026, title: "Undeliverable" }] }),
+      ),
+    );
+
+    expect(await readMessage(t, id)).toMatchObject({
+      status: "failed",
+      errorCode: 131026,
+      error: "This number is not on WhatsApp, or cannot get messages.",
+    });
+  });
+
+  it("leaves the sends and the messages from guests alone", async () => {
+    const t = setup();
+    const sendId = await insertSend(t, { status: "sent", waMessageId: "wamid.S1" });
+    const before = await read(t, sendId);
+    const inboundId = await insertMessage(t, { waMessageId: "wamid.IN9" });
+    const reply = await insertReply(t);
+
+    await receive(t, statusBody(event("delivered", 5, { biz_opaque_callback_data: reply })));
+    await receive(t, statusBody({ id: "wamid.IN9", status: "read", timestamp: seconds() }));
+
+    expect(await read(t, sendId)).toEqual(before);
+    expect(await readMessage(t, inboundId)).toMatchObject({ direction: "in" });
+    expect((await readMessage(t, inboundId))?.status).toBeUndefined();
+  });
+});
+
+describe("a reply stuck in the queue", () => {
+  it("is marked sent and uncertain after ten minutes, and left alone before", async () => {
+    const t = setup();
+    const stuck = await insertReply(t, { at: NOW - 11 * MINUTE });
+    const fresh = await insertReply(t, { at: NOW - 9 * MINUTE });
+
+    await t.mutation(internal.sends.reconcileQueued, {});
+
+    expect(await readMessage(t, stuck)).toMatchObject({ status: "sent", uncertain: true });
+    expect(await readMessage(t, fresh)).toMatchObject({ status: "queued" });
+    expect((await readMessage(t, fresh))?.uncertain).toBeUndefined();
+  });
+
+  it("is settled by a late status", async () => {
+    const t = setup();
+    const stuck = await insertReply(t, { at: NOW - 11 * MINUTE });
+    await t.mutation(internal.sends.reconcileQueued, {});
+
+    await receive(
+      t,
+      statusBody({ id: "wamid.LATE", status: "delivered", timestamp: seconds(), biz_opaque_callback_data: stuck }),
+    );
+
+    const row = await readMessage(t, stuck);
+    expect(row).toMatchObject({ status: "delivered", waMessageId: "wamid.LATE" });
+    expect(row?.uncertain).toBeUndefined();
+  });
+});
+
+describe("who a number belongs to", () => {
+  const conversationOf = async (t: T, phone = PHONE) =>
+    (await t.query(api.whatsapp.inbox.conversations, {})).find((row) => row.phone === phone);
+
+  it("lists both parties of a shared number", async () => {
+    const t = setup();
+    const rae = await namedParty(t, "Rae Haddad");
+    const dee = await namedParty(t, "Dee Okafor");
+    await reached(t, rae);
+    await reached(t, dee, PHONE, { status: "delivered" });
+    await insertMessage(t);
+
+    const row = await conversationOf(t);
+
+    expect(row?.parties).toHaveLength(2);
+    expect(row?.parties).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ _id: rae, displayName: "Rae Haddad" }),
+        expect.objectContaining({ _id: dee, displayName: "Dee Okafor" }),
+      ]),
+    );
+  });
+
+  it("counts read sends too, and lists a party once however often we wrote", async () => {
+    const t = setup();
+    const rae = await namedParty(t, "Rae Haddad");
+    await reached(t, rae, PHONE, { status: "read" });
+    await reached(t, rae, PHONE, { status: "sent" });
+    await insertMessage(t);
+
+    expect((await conversationOf(t))?.parties).toMatchObject([{ _id: rae }]);
+  });
+
+  it.each([
+    ["never sent to", undefined],
+    ["only queued", { status: "queued" }],
+    ["only failed", { status: "failed", error: "No" }],
+    ["only cancelled", { status: "cancelled", cancelKind: "stopped" }],
+    ["only an email", { channel: "email", to: PHONE }],
+    ["another number", { to: "+16475550102" }],
+  ] as const)("is unknown when we %s", async (_name, overrides) => {
+    const t = setup();
+    if (overrides) await reached(t, await insertParty(t), PHONE, overrides as Partial<Doc<"sends">>);
+    await insertMessage(t);
+
+    expect((await conversationOf(t))?.parties).toEqual([]);
+  });
+
+  it("is known again once one send reached them", async () => {
+    const t = setup();
+    const rae = await namedParty(t, "Rae Haddad");
+    await reached(t, rae, PHONE, { status: "failed", error: "No" });
+    await reached(t, rae, PHONE, { status: "delivered" });
+    await insertMessage(t);
+
+    expect((await conversationOf(t))?.parties).toMatchObject([{ _id: rae }]);
+  });
+});
+
+describe("the conversation list", () => {
+  it("puts unseen first, then the newest message, with the last message and the unseen count", async () => {
+    const t = setup();
+    const A = "+14165550101";
+    const B = "+16475550102";
+    const C = "+19055550103";
+    const D = "+14165550104";
+    await insertMessage(t, { phone: A, at: NOW - 2 * HOUR, seenAt: NOW - HOUR });
+    await insertReply(t, { phone: A, at: NOW, body: "Reply" });
+    await insertMessage(t, { phone: B, at: NOW - HOUR, body: "Older" });
+    await insertMessage(t, { phone: B, at: NOW - 90 * MINUTE, body: "Older still" });
+    await insertMessage(t, { phone: B, at: NOW - 2 * HOUR, body: "Oldest" });
+    await insertMessage(t, { phone: C, at: NOW - 30 * MINUTE, body: "Newer" });
+    await insertMessage(t, { phone: C, at: NOW - 40 * MINUTE, body: "First" });
+    await insertMessage(t, { phone: D, at: NOW - 3 * HOUR, seenAt: NOW - 2 * HOUR });
+
+    const rows = await t.query(api.whatsapp.inbox.conversations, {});
+
+    expect(rows.map((row) => row.phone)).toEqual([C, B, A, D]);
+    expect(rows.map((row) => row.unseen)).toEqual([2, 3, 0, 0]);
+    expect(rows[0]).toMatchObject({ last: { direction: "in", kind: "text", body: "Newer", at: NOW - 30 * MINUTE } });
+    expect(rows[2]).toMatchObject({ last: { direction: "out", kind: "text", body: "Reply", at: NOW } });
+    expect(rows[0].key).toBe((await messagesOf(t)).find((row) => row.phone === C)?._id);
+  });
+
+  it("is for admins only", async () => {
+    const t = setup();
+    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("Not authorised"));
+
+    await expect(t.query(api.whatsapp.inbox.conversations, {})).rejects.toThrow("Not authorised");
+  });
+});
+
+describe("reading one conversation", () => {
+  const open = (t: T, phone: string) => t.query(api.whatsapp.inbox.conversation, { phone });
+
+  it("returns that phone's thread only, oldest first by time", async () => {
+    const t = setup();
+    await insertMessage(t, { at: NOW, body: "Second" });
+    await insertMessage(t, { at: NOW - HOUR, body: "First" });
+    await insertReply(t, { at: NOW + HOUR, body: "Third" });
+    await insertMessage(t, { phone: "+16475550102", body: "Other" });
+
+    const result = await open(t, PHONE);
+
+    expect(result.map((row) => row.body)).toEqual(["First", "Second", "Third"]);
+    expect(result.every((row) => row.phone === PHONE)).toBe(true);
+    expect(result[2]).toMatchObject({ direction: "out", status: "queued" });
+  });
+
+  it("keeps the same key when a later webhook carries an earlier time", async () => {
+    const t = setup();
+    await receive(t, inboundBody(incoming("wamid.K1")));
+    const [first] = await messagesOf(t);
+    await receive(t, inboundBody(incoming("wamid.K2", { timestamp: seconds(-3600) })));
+
+    const [row] = await t.query(api.whatsapp.inbox.conversations, {});
+
+    expect(row.key).toBe(first._id);
+    const result = await open(t, row.phone);
+    expect(result.map((message) => message.waMessageId)).toEqual(["wamid.K2", "wamid.K1"]);
+  });
+
+  it("returns an empty list for a phone with no messages", async () => {
+    const t = setup();
+
+    expect(await open(t, PHONE)).toEqual([]);
+  });
+
+  it("gives a url for stored media and null for the rest", async () => {
+    const t = setup();
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"])));
+    await insertMessage(t, { kind: "image", at: NOW - HOUR, mediaStorageId: storageId });
+    await insertMessage(t, { kind: "image", at: NOW - 30 * MINUTE });
+    await insertMessage(t, { at: NOW });
+
+    const result = await open(t, PHONE);
+
+    expect(result.map((row) => row.mediaUrl)).toEqual([expect.any(String), null, null]);
+  });
+
+  it("is for admins only", async () => {
+    const t = setup();
+    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("Not authorised"));
+
+    await expect(open(t, PHONE)).rejects.toThrow("Not authorised");
+  });
+});
+
+describe("unseen messages", () => {
+  it("counts numbers with an unseen message, and markConversationSeen clears one number", async () => {
+    const t = setup();
+    const other = "+16475550102";
+    await insertMessage(t);
+    await insertMessage(t, { at: NOW + 1 });
+    await insertMessage(t, { phone: other });
+    await insertMessage(t, { phone: "+19055550103", seenAt: NOW });
+    await insertReply(t, { phone: "+14165550104" });
+
+    expect(await t.query(api.whatsapp.inbox.unseenCount, {})).toBe(2);
+
+    expect(await t.mutation(api.whatsapp.inbox.markConversationSeen, { phone: PHONE })).toBeNull();
+
+    expect(await t.query(api.whatsapp.inbox.unseenCount, {})).toBe(1);
+    const rows = await messagesOf(t);
+    expect(rows.filter((row) => row.phone === PHONE).map((row) => row.seenAt)).toEqual([NOW, NOW]);
+    expect(rows.find((row) => row.phone === other)?.seenAt).toBeUndefined();
+  });
+
+  it("is for admins only", async () => {
+    const t = setup();
+    const id = await insertMessage(t);
+    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("Not authorised"));
+
+    await expect(t.mutation(api.whatsapp.inbox.markConversationSeen, { phone: PHONE })).rejects.toThrow(
+      "Not authorised",
+    );
+
+    expect((await readMessage(t, id))?.seenAt).toBeUndefined();
+  });
+});
+
+describe("a party's conversations", () => {
+  it("lists every number they were reached at, with or without messages, and skips the rest", async () => {
+    const t = setup();
+    const rae = await namedParty(t, "Rae Haddad");
+    const withMessages = "+14165550123";
+    const silent = "+16475550102";
+    await reached(t, rae, withMessages, { status: "delivered" });
+    await reached(t, rae, withMessages);
+    await reached(t, rae, silent, { status: "read" });
+    await reached(t, rae, "+19055550103", { status: "failed", error: "No" });
+    await reached(t, rae, "+19055550104", { status: "queued" });
+    await reached(t, rae, undefined, { to: undefined });
+    await reached(t, rae, "rae@example.com", { channel: "email", to: "rae@example.com" });
+    await reached(t, await insertParty(t), "+14165550105");
+    await insertMessage(t, { phone: withMessages });
+
+    const phones = await t.query(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId: rae });
+
+    expect([...phones].sort()).toEqual([silent, withMessages].sort());
+  });
+
+  it("is empty for a party we never reached on WhatsApp", async () => {
+    const t = setup();
+    const rae = await namedParty(t, "Rae Haddad");
+    await reached(t, rae, "+19055550103", { status: "failed", error: "No" });
+
+    expect(await t.query(api.whatsapp.inbox.partyWhatsAppNumbers, { partyId: rae })).toEqual([]);
   });
 });
