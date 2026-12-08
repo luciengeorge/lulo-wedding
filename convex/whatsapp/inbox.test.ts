@@ -351,7 +351,7 @@ describe("uncertain rows", () => {
       (row) => row.name === "whatsapp/send:sendInvite",
     );
     expect(job.args).toMatchObject([
-      { sendId, to: "+442079460123", params: { button: expect.stringMatching(`\\?s=${sendId}$`) } },
+      { sendId, to: "+442079460123", params: { button: expect.stringMatching(`\\?s=${sendId}$`) }, kind: "invite" },
     ]);
 
     await receive(
@@ -361,6 +361,20 @@ describe("uncertain rows", () => {
 
     expect(await read(t, sendId)).toMatchObject({ status: "delivered", waMessageId: "wamid.first" });
     expect(await t.run((ctx) => ctx.db.query("sends").collect())).toHaveLength(1);
+  });
+
+  it("sends a reminder again as the reminder, not the invitation", async () => {
+    const t = setup();
+    const sendId = await lostRow(t);
+    await t.run((ctx) => ctx.db.patch(sendId, { kind: "reminder" }));
+    await t.mutation(internal.sends.reconcileQueued, {});
+
+    await t.mutation(api.admin.resendWhatsApp, { sendId });
+
+    const [job] = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).filter(
+      (row) => row.name === "whatsapp/send:sendInvite",
+    );
+    expect(job.args).toMatchObject([{ sendId, kind: "reminder" }]);
   });
 
   it("refuses a number that is no longer on the party", async () => {

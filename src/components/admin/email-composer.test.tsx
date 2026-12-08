@@ -145,11 +145,11 @@ describe("EmailComposerDialog", () => {
     vi.useRealTimers();
   });
 
-  function renderComposer() {
+  function renderComposer(initialKind?: "invite" | "reminder") {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
       <QueryClientProvider client={client}>
-        <EmailComposerDialog partyIds={ids} open onOpenChange={vi.fn()} />
+        <EmailComposerDialog partyIds={ids} initialKind={initialKind} open onOpenChange={vi.fn()} />
       </QueryClientProvider>,
     );
   }
@@ -168,14 +168,13 @@ describe("EmailComposerDialog", () => {
 
     expect(within(channelGroup()).getByRole("radio", { name: "Email" })).toHaveAttribute("aria-checked", "true");
     expect(within(channelGroup()).getByRole("radio", { name: "WhatsApp" })).toHaveAttribute("aria-checked", "false");
-    const kinds = screen.getByRole("radiogroup", { name: "Email" });
+    const kinds = screen.getByRole("radiogroup", { name: "Message" });
     expect(within(kinds).getByRole("radio", { name: "Invitation" })).toHaveAttribute("aria-checked", "true");
     expect(within(kinds).getByRole("radio", { name: "Reminder" })).toHaveAttribute("aria-checked", "false");
 
     expect(recipients()).toHaveTextContent("2 parties will get the invitation");
     expect(screen.getByRole("button", { name: "Send to 2 parties" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Send me a test" })).toBeInTheDocument();
-    expect(screen.queryByText(/WhatsApp sends the invitation only/)).not.toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Send a test" })).not.toBeInTheDocument();
     expect(prepareArgs).toHaveBeenLastCalledWith({ kind: "invite", partyIds: ids, includeAlreadySent: false });
   });
@@ -192,12 +191,12 @@ describe("EmailComposerDialog", () => {
     expect(screen.getByText("No email address")).toBeInTheDocument();
   });
 
-  it("switches to WhatsApp: its own UI, no kind picker, and the account's limit sent with the plan", async () => {
+  it("switches to WhatsApp: its own UI, the same kind picker, and the account's limit sent with the plan", async () => {
     await switchToWhatsApp();
 
     expect(within(channelGroup()).getByRole("radio", { name: "WhatsApp" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByRole("radiogroup", { name: "Email" })).not.toBeInTheDocument();
-    expect(screen.getByText("WhatsApp sends the invitation only.")).toBeInTheDocument();
+    const kinds = screen.getByRole("radiogroup", { name: "Message" });
+    expect(within(kinds).getByRole("radio", { name: "Invitation" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText(/Number quality:/)).toHaveTextContent("Number quality: Green · up to 250 people a day");
     expect(screen.getByRole("heading", { name: "WhatsApp 2 parties" })).toBeInTheDocument();
     expect(screen.getByRole("form", { name: "Send a test" })).toBeInTheDocument();
@@ -213,6 +212,48 @@ describe("EmailComposerDialog", () => {
         limit: 250,
       }),
     );
+  });
+
+  it("sends a reminder on WhatsApp: the plan asks for it, the preview shows the reminder without a card, the test sends it", async () => {
+    await switchToWhatsApp();
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Message" })).getByRole("radio", { name: "Reminder" }),
+    );
+
+    await waitFor(() =>
+      expect(prepareArgs).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "reminder", channel: "whatsapp" })),
+    );
+    const bubble = screen.getByRole("figure", { name: "WhatsApp message" });
+    expect(bubble).toHaveTextContent("Hi Rae & Cherif, a gentle nudge from Laura & Lucien.");
+    expect(within(bubble).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(bubble).queryByText("Card not drawn yet")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Test number"), { target: { value: "+14165550199" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send test" }));
+    await waitFor(() =>
+      expect(mocks.actions.sendTestWhatsApp).toHaveBeenCalledWith({
+        partyId: rae,
+        to: "+14165550199",
+        kind: "reminder",
+      }),
+    );
+  });
+
+  it("offers to remind again the parties reminded in the last 7 days, on either channel", async () => {
+    prepared = plan({
+      recipients: [recipient(rae, "Rae & Cherif")],
+      skipped: [skip(amal, "Amal", "remindedRecently")],
+    });
+    renderComposer("reminder");
+
+    expect(screen.getByText("Reminded in the last 7 days")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also remind the 1 party reminded in the last 7 days" }));
+    await waitFor(() =>
+      expect(prepareArgs).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "reminder", includeAlreadySent: true }),
+      ),
+    );
+    expect(screen.queryByRole("checkbox", { name: /Send again/ })).not.toBeInTheDocument();
   });
 
   it("holds the plan back until the account has answered", async () => {
@@ -394,7 +435,7 @@ describe("EmailComposerDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send test" }));
     await waitFor(() =>
-      expect(mocks.actions.sendTestWhatsApp).toHaveBeenCalledWith({ partyId: rae, to: "+14165550199" }),
+      expect(mocks.actions.sendTestWhatsApp).toHaveBeenCalledWith({ partyId: rae, to: "+14165550199", kind: "invite" }),
     );
     expect(screen.queryByRole("button", { name: "Draw cards" })).not.toBeInTheDocument();
   });

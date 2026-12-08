@@ -50,6 +50,7 @@ const REASON_LABEL: Record<SkipReason, string> = {
   usNumber: "US number (WhatsApp invitations cannot reach these)",
   unreadablePhone: "Phone number could not be read",
   notOnWhatsApp: "Not on WhatsApp",
+  remindedRecently: "Reminded in the last 7 days",
 };
 
 function reasonLabel(reason: SkipReason, channel: Channel = "email") {
@@ -162,7 +163,7 @@ function Composer({
   const startingRef = useRef(false);
 
   const whatsApp = channel === "whatsapp";
-  const kind: EmailKind = whatsApp ? "invite" : emailKind;
+  const kind = emailKind;
   const account = useWhatsAppAccount(whatsApp);
   const prepared = useQuery(
     api.admin.prepareCampaign,
@@ -231,20 +232,16 @@ function Composer({
                       setIncludeAlreadySent(false);
                     }}
                   />
-                  {whatsApp ? (
-                    <span className="text-[12px] text-[#71717A]">WhatsApp sends the invitation only.</span>
-                  ) : (
-                    <Segmented
-                      label="Email"
-                      options={KIND_LABEL}
-                      value={kind}
-                      disabled={requestId !== null}
-                      onChange={(next) => {
-                        setKind(next);
-                        setIncludeAlreadySent(false);
-                      }}
-                    />
-                  )}
+                  <Segmented
+                    label="Message"
+                    options={KIND_LABEL}
+                    value={kind}
+                    disabled={requestId !== null}
+                    onChange={(next) => {
+                      setKind(next);
+                      setIncludeAlreadySent(false);
+                    }}
+                  />
                 </div>
                 {whatsApp && (account.data || !account.isError) ? <AccountLine account={account.data} /> : null}
               </div>
@@ -303,7 +300,7 @@ function Composer({
                     </button>
                     {whatsApp ? null : <TestButton kind={kind} partyId={previewParty?.partyId} />}
                   </div>
-                  {whatsApp ? <WhatsAppTest partyId={previewParty?.partyId} /> : null}
+                  {whatsApp ? <WhatsAppTest kind={kind} partyId={previewParty?.partyId} /> : null}
                 </div>
               )}
             </>
@@ -377,6 +374,7 @@ function Breakdown({
   const groups = new Map<SkipReason, Prepared["skipped"]>();
   for (const party of prepared.skipped) groups.set(party.reason, [...(groups.get(party.reason) ?? []), party]);
   const alreadySent = groups.get("alreadySent")?.length ?? 0;
+  const remindedRecently = new Set(groups.get("remindedRecently")?.map((skip) => skip.partyId)).size;
   const numbers = new Map<PartyId, Prepared["recipients"]>();
   for (const row of prepared.recipients) numbers.set(row.partyId, [...(numbers.get(row.partyId) ?? []), row]);
   const recipients = prepared.recipients.length;
@@ -469,6 +467,18 @@ function Breakdown({
             className="size-3.5 accent-[#18181B]"
           />
           {whatsApp ? "Send again to numbers already sent it" : "Send again to parties already emailed it"}
+        </label>
+      ) : null}
+      {kind === "reminder" && (remindedRecently > 0 || includeAlreadySent) ? (
+        <label className="flex items-center gap-2 text-[12.5px] text-[#3F3F46]">
+          <input
+            type="checkbox"
+            checked={includeAlreadySent}
+            disabled={disabled}
+            onChange={(event) => onIncludeAlreadySent(event.target.checked)}
+            className="size-3.5 accent-[#18181B]"
+          />
+          Also remind the {partyCount(remindedRecently)} reminded in the last 7 days
         </label>
       ) : null}
 
@@ -783,7 +793,7 @@ function Preview({
       </div>
       {!email ? (
         partyId || loading ? (
-          <WhatsAppPartyPreview partyId={partyId} />
+          <WhatsAppPartyPreview kind={kind} partyId={partyId} />
         ) : null
       ) : (
         <>

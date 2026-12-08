@@ -12,6 +12,7 @@ import {
   slotText,
   splitText,
   WHATSAPP_BODY,
+  WHATSAPP_REMINDER_BODY,
   WhatsAppPreview,
   WhatsAppTest,
 } from "./whatsapp-composer";
@@ -108,6 +109,14 @@ describe("WHATSAPP_BODY", () => {
   it("is the approved template, word for word", () => {
     expect(WHATSAPP_BODY).toBe(
       "Dear {{display_name}},\n\nWe are getting married in Lebanon, and we would love you to be there.\n\nYou are invited to:\n{{events}}\n\nEverything is on our site, lauralucien.com. To open it, enter your first and last name and the password {{password}}\n\n{{reply_by}}\n\nWith love, Laura & Lucien",
+    );
+  });
+});
+
+describe("WHATSAPP_REMINDER_BODY", () => {
+  it("is the reminder template as sent to Meta, word for word", () => {
+    expect(WHATSAPP_REMINDER_BODY).toBe(
+      "Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} The password for the site is {{password}}.",
     );
   });
 });
@@ -211,7 +220,7 @@ describe("WhatsAppTest", () => {
     fireEvent.change(input(), { target: { value: `  ${NUMBER} ` } });
     fireEvent.click(button());
 
-    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER }));
+    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER, kind: "invite" }));
     expect(localStorage.getItem(KEY)).toBe(NUMBER);
 
     unmount();
@@ -275,7 +284,7 @@ describe("WhatsAppTest", () => {
     fireEvent.change(input(), { target: { value: NUMBER } });
     fireEvent.click(button());
 
-    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER }));
+    await waitFor(() => expect(sendTest).toHaveBeenCalledWith({ partyId, to: NUMBER, kind: "invite" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
   });
 });

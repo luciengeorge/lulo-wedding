@@ -156,6 +156,42 @@ describe("skipReasonFor", () => {
     expect(skipReasonFor("reminder", { ...party, earlyDecline: true }, [], [sent()])).toBe("declinedEarly");
   });
 
+  describe("a reminder, on either channel", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = 100 * DAY;
+    const invited = sent({ sentAt: now - 20 * DAY });
+    const reminded = (daysAgo: number, overrides: Partial<Doc<"sends">> = {}) =>
+      sent({ kind: "reminder", sentAt: now - daysAgo * DAY, ...overrides });
+    const ask = (sends: Doc<"sends">[], options: { channel?: "whatsapp"; includeAlreadySent?: boolean } = {}) =>
+      skipReasonFor("reminder", party, [], sends, { now, ...options });
+
+    it("needs an invitation that reached them first; one marked by hand counts", () => {
+      expect(ask([], { channel: "whatsapp" })).toBe("notInvited");
+      expect(ask([sent({ status: "bounced" })], { channel: "whatsapp" })).toBe("notInvited");
+      expect(ask([sent({ channel: "whatsapp", to: undefined })], { channel: "whatsapp" })).toBeNull();
+      expect(ask([invited], { channel: "whatsapp" })).toBeNull();
+    });
+
+    it("waits 7 days after any reminder that reached them, whichever channel it went on", () => {
+      expect(ask([invited, reminded(3)], { channel: "whatsapp" })).toBe("remindedRecently");
+      expect(ask([invited, reminded(3, { channel: "whatsapp" })])).toBe("remindedRecently");
+      expect(ask([invited, reminded(8)], { channel: "whatsapp" })).toBeNull();
+      expect(ask([invited, reminded(8, { channel: "whatsapp" })])).toBeNull();
+    });
+
+    it("counts a reminder still queued, but not one that bounced, failed or was stopped", () => {
+      expect(ask([invited, reminded(0, { status: "queued" })], { channel: "whatsapp" })).toBe("remindedRecently");
+      for (const status of ["bounced", "failed", "cancelled"] as const) {
+        expect(ask([invited, reminded(1, { status })], { channel: "whatsapp" })).toBeNull();
+      }
+    });
+
+    it("lets the couple remind again within the 7 days", () => {
+      expect(ask([invited, reminded(1)], { includeAlreadySent: true })).toBeNull();
+      expect(ask([invited, reminded(1)], { channel: "whatsapp", includeAlreadySent: true })).toBeNull();
+    });
+  });
+
   it("does not email an invitation twice unless asked to", () => {
     expect(skipReasonFor("invite", party, [], [sent()])).toBe("alreadySent");
     expect(skipReasonFor("invite", party, [], [sent()], { includeAlreadySent: true })).toBeNull();
@@ -613,38 +649,49 @@ describe("numberSkipReason", () => {
   const party = "p1" as Id<"parties">;
 
   it("leaves out a US number but not a Canadian one", () => {
-    expect(numberSkipReason(US_NUMBER, party, [])).toBe("usNumber");
-    expect(numberSkipReason(CA_NUMBER, party, [])).toBeNull();
-    expect(numberSkipReason(GB_NUMBER, party, [])).toBeNull();
+    expect(numberSkipReason("invite", US_NUMBER, party, [])).toBe("usNumber");
+    expect(numberSkipReason("invite", CA_NUMBER, party, [])).toBeNull();
+    expect(numberSkipReason("invite", GB_NUMBER, party, [])).toBeNull();
   });
 
   it("leaves out a number Meta said is not on WhatsApp, whoever it was tried for, even when told to send again", () => {
     const failed = waRow({ partyId: "other" as Id<"parties">, status: "failed", errorCode: 131026 });
-    expect(numberSkipReason(GB_NUMBER, party, [failed])).toBe("notOnWhatsApp");
-    expect(numberSkipReason(GB_NUMBER, party, [failed], { includeAlreadySent: true })).toBe("notOnWhatsApp");
+    expect(numberSkipReason("invite", GB_NUMBER, party, [failed])).toBe("notOnWhatsApp");
+    expect(numberSkipReason("invite", GB_NUMBER, party, [failed], { includeAlreadySent: true })).toBe("notOnWhatsApp");
   });
 
   it("does not send an invitation twice to a number, unless told to", () => {
     for (const status of ["sent", "delivered", "read", "delivery_delayed", "queued"] as const) {
       const rows = [waRow({ status })];
-      expect(numberSkipReason(GB_NUMBER, party, rows)).toBe("alreadySent");
-      expect(numberSkipReason(GB_NUMBER, party, rows, { includeAlreadySent: true })).toBeNull();
+      expect(numberSkipReason("invite", GB_NUMBER, party, rows)).toBe("alreadySent");
+      expect(numberSkipReason("invite", GB_NUMBER, party, rows, { includeAlreadySent: true })).toBeNull();
     }
   });
 
   it("counts an uncertain row as reached", () => {
-    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "sent", uncertain: true })])).toBe("alreadySent");
+    expect(numberSkipReason("invite", GB_NUMBER, party, [waRow({ status: "sent", uncertain: true })])).toBe(
+      "alreadySent",
+    );
   });
 
   it("tries again a number that failed for another reason, or was cancelled", () => {
-    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "failed", errorCode: 131000 })])).toBeNull();
-    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "failed" })])).toBeNull();
-    expect(numberSkipReason(GB_NUMBER, party, [waRow({ status: "cancelled" })])).toBeNull();
+    expect(numberSkipReason("invite", GB_NUMBER, party, [waRow({ status: "failed", errorCode: 131000 })])).toBeNull();
+    expect(numberSkipReason("invite", GB_NUMBER, party, [waRow({ status: "failed" })])).toBeNull();
+    expect(numberSkipReason("invite", GB_NUMBER, party, [waRow({ status: "cancelled" })])).toBeNull();
   });
 
   it("only counts what was sent for this party, so a shared number still reaches each party", () => {
     const other = waRow({ partyId: "other" as Id<"parties"> });
-    expect(numberSkipReason(GB_NUMBER, party, [other])).toBeNull();
+    expect(numberSkipReason("invite", GB_NUMBER, party, [other])).toBeNull();
+  });
+
+  it("never calls a reminder already sent, but still leaves out US numbers and numbers not on WhatsApp", () => {
+    const rows = [waRow(), waRow({ kind: "reminder" })];
+    expect(numberSkipReason("reminder", GB_NUMBER, party, rows)).toBeNull();
+    expect(numberSkipReason("reminder", US_NUMBER, party, [])).toBe("usNumber");
+    expect(numberSkipReason("reminder", GB_NUMBER, party, [waRow({ status: "failed", errorCode: 131026 })])).toBe(
+      "notOnWhatsApp",
+    );
   });
 });
 
@@ -810,7 +857,7 @@ describe("planSlots", () => {
 });
 
 describe("WhatsApp runs", () => {
-  const KEYS = ["SUPPORT_EMAIL", "RSVP_DEADLINE"];
+  const KEYS = ["SUPPORT_EMAIL", "RSVP_DEADLINE", "WHATSAPP_REMINDER_TEMPLATE"];
   let saved: Record<string, string | undefined> = {};
 
   beforeEach(() => {
@@ -957,19 +1004,17 @@ describe("WhatsApp runs", () => {
     expect(await dispatchJobs(t)).toHaveLength(0);
   });
 
-  it("only sends invitations on WhatsApp, and email starts never take the WhatsApp channel", async () => {
+  const remindWa = (t: T, partyIds: Id<"parties">[], clientRequestId = `rem-${++runs}`) =>
+    t.mutation(internal.admin.startWhatsAppRun, { kind: "reminder", partyIds, clientRequestId, limit: 250 });
+
+  it("refuses WhatsApp reminders until the reminder template is set, and email starts never take the WhatsApp channel", async () => {
     const t = setup();
     const ids = await phoneParties(t, 1);
     await insertSend(t, ids[0], { channel: "whatsapp", to: undefined });
 
-    await expect(
-      t.mutation(internal.admin.startWhatsAppRun, {
-        kind: "reminder",
-        partyIds: ids,
-        clientRequestId: "rem",
-        limit: 250,
-      }),
-    ).rejects.toThrow(/Only invitations/);
+    delete process.env.WHATSAPP_REMINDER_TEMPLATE;
+    await expect(remindWa(t, ids)).rejects.toThrow(/Reminders on WhatsApp are not set up yet/);
+    expect((await sendsTable(t)).filter((row) => row.kind === "reminder")).toHaveLength(0);
     await expect(
       t.mutation(api.admin.startCampaign, { kind: "invite", partyIds: ids, clientRequestId: "x", channel: "whatsapp" }),
     ).rejects.toThrow(/WhatsApp/);
@@ -1022,6 +1067,43 @@ describe("WhatsApp runs", () => {
     expect(await alertJobs(t)).toHaveLength(0);
   });
 
+  it("reminds every number of an invited party, without a card, and tells the sender it is a reminder", async () => {
+    const t = setup();
+    process.env.WHATSAPP_REMINDER_TEMPLATE = "wedding_reminder";
+    const party = await insertParty(t, { contactPhone: `${num(1)}, ${num(2)}` });
+    await insertSend(t, party, { channel: "whatsapp", to: undefined });
+
+    expect((await remindWa(t, [party])).total).toBe(2);
+    const rows = (await byTime(t)).filter((row) => row.kind === "reminder");
+    // Both rows are this run's, so the first one going does not make the second "recent".
+    for (const row of rows) await t.mutation(internal.campaigns.dispatch, { sendId: row._id, limit: 250 });
+
+    const sent = await inviteJobs(t);
+    expect(sent.map((job) => job.args[0])).toEqual([
+      expect.objectContaining({ to: num(1), kind: "reminder" }),
+      expect.objectContaining({ to: num(2), kind: "reminder" }),
+    ]);
+  });
+
+  it("skips a WhatsApp reminder at send time when an email reminder reached the party since the run started", async () => {
+    const t = setup();
+    process.env.WHATSAPP_REMINDER_TEMPLATE = "wedding_reminder";
+    const party = await insertParty(t, { contactPhone: num(1) });
+    await insertSend(t, party, { channel: "whatsapp", to: undefined });
+    await remindWa(t, [party]);
+    const [row] = (await sendsTable(t)).filter((send) => send.kind === "reminder");
+
+    await insertSend(t, party, { kind: "reminder" });
+    await t.mutation(internal.campaigns.dispatch, { sendId: row._id, limit: 250 });
+
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      status: "cancelled",
+      skipReason: "remindedRecently",
+      error: "Skipped at send time: they were reminded in the last 7 days.",
+    });
+    expect(await inviteJobs(t)).toHaveLength(0);
+  });
+
   it("hands a message to Meta's sender with the party's current words and the row's own link", async () => {
     const t = setup();
     const [a] = await phoneParties(t, 1);
@@ -1045,6 +1127,7 @@ describe("WhatsApp runs", () => {
           replyBy: "Please reply when you can.",
           button: `${(await t.run((ctx) => ctx.db.get(a)))?.token}?s=${row._id}`,
         },
+        kind: "invite",
       },
     ]);
 

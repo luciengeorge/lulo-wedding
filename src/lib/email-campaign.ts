@@ -32,6 +32,7 @@ export const SKIP_REASONS = [
   "usNumber",
   "unreadablePhone",
   "notOnWhatsApp",
+  "remindedRecently",
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 

@@ -1170,7 +1170,7 @@ async function sortRecipients(
       for (const raw of unreadable) skipped.push({ party, reason: "unreadablePhone", number: raw });
       for (const number of numbers) {
         const sent = await whatsAppSendsTo(ctx, number.e164);
-        const why = numberSkipReason(number, party._id, sent, { includeAlreadySent });
+        const why = numberSkipReason(kind, number, party._id, sent, { includeAlreadySent });
         if (why) skipped.push({ party, reason: why, number: number.e164 });
         else recipients.push({ party, number: number.e164 });
       }
@@ -1182,7 +1182,7 @@ async function sortRecipients(
 const campaignArgs = {
   kind: campaignKind,
   partyIds: v.array(v.id("parties")),
-  /** Invitations only: send to parties that already had one. */
+  /** Send to parties that already had this invitation, or a reminder in the last 7 days. */
   includeAlreadySent: v.optional(v.boolean()),
 };
 
@@ -1192,11 +1192,13 @@ const cardsNotReady = (recipients: { party: Doc<"parties"> }[]) =>
 
 /** Why a WhatsApp run to these numbers cannot start, or undefined when it can. */
 function whatsAppRefusal(kind: CampaignKind, recipients: { party: Doc<"parties"> }[]): string | undefined {
-  if (kind !== "invite") return "Only invitations go out on WhatsApp.";
+  if (kind === "reminder" && !process.env.WHATSAPP_REMINDER_TEMPLATE) {
+    return "Reminders on WhatsApp are not set up yet: Meta has to approve the reminder message first.";
+  }
   if (recipients.length > MAX_CAMPAIGN) {
     return `That is ${recipients.length} numbers, and one run sends to ${MAX_CAMPAIGN} at most. Choose fewer parties.`;
   }
-  const notReady = cardsNotReady(recipients);
+  const notReady = kind === "invite" ? cardsNotReady(recipients) : 0;
   if (notReady > 0) {
     return `${notReady} ${notReady === 1 ? "card" : "cards"} not ready. Press Draw cards, then try again in a minute. Test sends still work.`;
   }
@@ -1333,7 +1335,7 @@ async function startRun(
     throw new ConvexError(
       channel === "email"
         ? "Nobody in this selection can be sent this email."
-        : "Nobody in this selection can be sent this invitation on WhatsApp.",
+        : `Nobody in this selection can be sent this ${kind === "reminder" ? "reminder" : "invitation"} on WhatsApp.`,
     );
   }
 
@@ -1345,7 +1347,7 @@ async function startRun(
     total: recipients.length,
     status: "sending",
     clientRequestId,
-    ...(kind === "invite" && includeAlreadySent ? { includeAlreadySent: true } : {}),
+    ...(includeAlreadySent ? { includeAlreadySent: true } : {}),
     ...(channel === "whatsapp" ? { channel } : {}),
   });
 
@@ -1447,6 +1449,7 @@ export const resendWhatsApp = mutation({
       sendId,
       to: send.to,
       params: whatsAppInviteParams(party, guests, { sendId }),
+      kind: send.kind === "reminder" ? "reminder" : "invite",
     });
     return null;
   },
