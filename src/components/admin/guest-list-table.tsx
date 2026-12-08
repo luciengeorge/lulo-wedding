@@ -37,7 +37,6 @@ import {
   matchesInvitedTo,
   matchesInvitedVia,
   partySearchText,
-  RSVP_LABEL,
   statusOf,
   tabOf,
 } from "@/lib/party-filters";
@@ -46,7 +45,15 @@ import { cn } from "@/lib/utils";
 
 import type { PartyRow } from "./party-row";
 
-import { LabelledDots, NextStepButton, StatusDots, StatusDotsHeader, StatusLine, StatusPill } from "./party-status";
+import {
+  LabelledDots,
+  NextStepButton,
+  rsvpText,
+  StatusDots,
+  StatusDotsHeader,
+  StatusLine,
+  StatusPill,
+} from "./party-status";
 import { RelativeTime, useNow } from "./relative-time";
 
 /**
@@ -382,24 +389,6 @@ const RSVP_CLASS: Record<RsvpState, string> = {
   awaiting: "text-[#A1A1AA]",
   notInvited: "text-[#C4C4C8]",
 };
-
-/**
- * What a party has actually told us.
- *
- * A reply can be partial: a household of four may name two people now and the
- * rest later. "2 of 4 attending" reads as finished and hides that, so a party
- * with seats still unspoken for says so outright. Two coming and two declined is
- * a different fact from two coming and two unheard of, and the couple cater
- * against them differently.
- */
-function rsvpText(party: PartyRow): string {
-  const { state, attending, seatsNamed } = party.rsvp;
-  if (state !== "attending") return RSVP_LABEL[state];
-
-  const unanswered = party.headCount - seatsNamed;
-  const coming = `${attending} coming`;
-  return unanswered > 0 ? `${coming}, ${unanswered} not yet said` : `${coming} of ${seatsNamed}`;
-}
 
 /**
  * Builds the table. Called by the page rather than by `GuestListTable` so the
@@ -827,7 +816,10 @@ function PartyCard({
           className={cn(SELECTION_CHECKBOX_CLASS, "mt-px size-[22px] rounded-md")}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[16px] leading-[21px] font-semibold">{nameOf(party)}</span>
+          <span className="text-[16px] leading-[21px] font-semibold">
+            <span>{party.displayName}</span>
+            {party.surname ? <span> {party.surname}</span> : null}
+          </span>
           <span className="text-[13px] leading-[18px] text-[#71717A]">{cardFacts(party)}</span>
         </div>
         <RowActions party={party} meta={meta} className="-mt-1 -mr-1.5" />

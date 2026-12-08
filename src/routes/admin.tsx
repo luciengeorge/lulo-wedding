@@ -95,7 +95,9 @@ function AdminLayout() {
               <Link
                 key={item.to}
                 to={item.to}
-                activeOptions={{ exact: true, includeSearch: item.to !== "/admin/messages" }}
+                // The guest list's tab and the open conversation live in the search;
+                // the page is still the same page.
+                activeOptions={{ exact: true, includeSearch: false }}
                 className="text-[13.5px] whitespace-nowrap text-[#71717A] underline-offset-4 hover:underline data-[status=active]:font-medium data-[status=active]:text-[#18181B]"
               >
                 {item.label}

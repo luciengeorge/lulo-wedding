@@ -592,7 +592,9 @@ function Previews({ prepared, kind }: { prepared: Prepared; kind: EmailKind }) {
   const party = everyone.find((entry) => entry.partyId === previewId) ?? everyone[0];
 
   return (
-    <div className="flex flex-col gap-3 px-6 pt-3">
+    // min-w-0: the dialog is a grid, and the preview's one-line subject would
+    // otherwise widen it past a phone's screen.
+    <div className="flex min-w-0 flex-col gap-3 px-6 pt-3">
       <button
         type="button"
         aria-expanded={open}

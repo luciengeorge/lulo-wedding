@@ -587,12 +587,7 @@ describe("named guests in /admin", () => {
       t.mutation(api.admin.addNamedGuest, { partyId: refused, firstName: "Sami", lastName: "Aoun", isPlusOne: true }),
     ).rejects.toThrow("not allowed a plus one");
 
-    const partyId = await insertParty(t, {
-      importKey: "lucy|",
-      displayName: "Lucy",
-      headCount: 1,
-      plusOneAllowed: true,
-    });
+    const partyId = await insertParty(t, { importKey: "lucy|", displayName: "Lucy", headCount: 1, plusOneAllowed: true });
     await t.mutation(api.admin.addNamedGuest, { partyId, firstName: "Lucy", lastName: "Haddad" });
     const plusOne = await t.mutation(api.admin.addNamedGuest, {
       partyId,
@@ -612,24 +607,8 @@ describe("named guests in /admin", () => {
       token: PARTY.token,
       declined: false,
       guests: [
-        {
-          guestId: lucy._id,
-          firstName: "Lucy",
-          lastName: "Haddad",
-          isPlusOne: false,
-          preWedding: false,
-          wedding: true,
-          brunch: false,
-        },
-        {
-          guestId: plusOne,
-          firstName: "Sami",
-          lastName: "Aoun",
-          isPlusOne: true,
-          preWedding: false,
-          wedding: true,
-          brunch: false,
-        },
+        { guestId: lucy._id, firstName: "Lucy", lastName: "Haddad", isPlusOne: false, preWedding: false, wedding: true, brunch: false },
+        { guestId: plusOne, firstName: "Sami", lastName: "Aoun", isPlusOne: true, preWedding: false, wedding: true, brunch: false },
       ],
     });
     const sami = (await guestsOf(t, partyId)).find((guest) => guest._id === plusOne);

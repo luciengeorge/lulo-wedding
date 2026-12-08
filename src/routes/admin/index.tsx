@@ -333,7 +333,7 @@ function GuestListPage() {
       )}
     >
       <div className="flex shrink-0 flex-col gap-5 px-4 pt-5 sm:px-8 sm:pt-6">
-        <NewHereGuide />
+        {view === "table" ? <NewHereGuide /> : null}
 
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
