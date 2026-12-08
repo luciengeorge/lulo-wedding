@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { ADMIN_STATE, backend, expect, openAdmin, party, test } from "../fixtures";
+import { ADMIN_STATE, backend, expect, openAdmin, pageMenu, party, rowMenu, test } from "../fixtures";
 
 test.use({ storageState: ADMIN_STATE });
 
@@ -24,7 +24,7 @@ function csvFile(...rows: string[]) {
 test.describe("the guest sheet", () => {
   test("imports a Phone column and exports it again", async ({ page }) => {
     await openAdmin(page);
-    await page.getByRole("button", { name: "Import CSV" }).click();
+    await pageMenu(page, "Import CSV");
     const dialog = page.getByRole("dialog");
     await dialog.locator("input[type=file]").setInputFiles({
       name: "guests.csv",
@@ -40,16 +40,12 @@ test.describe("the guest sheet", () => {
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(page.getByText("Showing all 2")).toBeVisible();
 
-    await page
-      .getByRole("row")
-      .filter({ has: page.getByText("Nayla & Paul", { exact: true }) })
-      .getByRole("button", { name: "Edit" })
-      .click();
+    await (await rowMenu(page, "Nayla & Paul", "Edit")).click();
     await expect(page.getByRole("dialog").locator("input[name=contactPhone]")).toHaveValue("+961 3 123 456");
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    await pageMenu(page, "Export CSV");
     const csv = await readFile(await (await download).path(), "utf8");
     const [header, ...rows] = csv.trim().split(/\r?\n/);
     const phoneColumn = header.split(",").indexOf("Phone(s)");
@@ -63,7 +59,7 @@ test.describe("the guest sheet", () => {
     await openAdmin(page);
 
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    await pageMenu(page, "Export CSV");
     const csv = await readFile(await (await download).path(), "utf8");
     expect(csv).toContain("+44 7700 900123");
     expect(csv).toContain("/rsvp/e2e-csv");
@@ -76,16 +72,16 @@ test.describe("the guest sheet", () => {
    */
   test("recovers a blank head count from the total, and refuses a row it cannot recover", async ({ page }) => {
     await openAdmin(page);
-    await page.getByRole("button", { name: "Import CSV" }).click();
+    await pageMenu(page, "Import CSV");
     const dialog = page.getByRole("dialog");
 
     await dialog.locator("input[type=file]").setInputFiles(csvFile(sheetRow("Lina", "Saad", "", "", "")));
     await expect(dialog.getByText("This file was not imported")).toBeVisible();
     await expect(dialog.getByText(/cannot be recovered/)).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByText(/^No parties$/)).toBeVisible();
+    await expect(page.getByText("Showing all 0")).toBeVisible();
 
-    await page.getByRole("button", { name: "Import CSV" }).click();
+    await pageMenu(page, "Import CSV");
     await dialog.locator("input[type=file]").setInputFiles(csvFile(sheetRow("? & Wasim", "Alexandroff", "", "", "2")));
     await dialog.getByText(/warning\(s\)/).click();
     await expect(dialog.getByText(/"Head Count" is blank — derived 2/)).toBeVisible();
@@ -93,8 +89,8 @@ test.describe("the guest sheet", () => {
     await expect(page.getByText("Imported 1 parties")).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
 
-    const row = page.getByRole("row").filter({ has: page.getByText("? & Wasim", { exact: true }) });
-    await expect(row.getByRole("cell").nth(2)).toHaveText("2");
+    await (await rowMenu(page, "? & Wasim", "Edit")).click();
+    await expect(page.getByRole("dialog").locator("input[name=headCount]")).toHaveValue("2");
   });
 
   /**
@@ -103,7 +99,7 @@ test.describe("the guest sheet", () => {
    */
   test("names a family's seats from the Guests column, so their reply shows each person", async ({ page }) => {
     await openAdmin(page);
-    await page.getByRole("button", { name: "Import CSV" }).click();
+    await pageMenu(page, "Import CSV");
     const dialog = page.getByRole("dialog");
     await dialog.locator("input[type=file]").setInputFiles({
       name: "guests.csv",
@@ -122,7 +118,7 @@ test.describe("the guest sheet", () => {
     await dialog.getByRole("button", { name: "Done" }).click();
 
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    await pageMenu(page, "Export CSV");
     const link = (await readFile(await (await download).path(), "utf8")).match(/\/rsvp\/[A-Za-z0-9_-]+/)?.[0];
     expect(link).toBeTruthy();
 

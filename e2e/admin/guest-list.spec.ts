@@ -1,6 +1,16 @@
-import type { Page } from "@playwright/test";
-
-import { ADMIN_STATE, backend, expect, openAdmin, party, test, visit } from "../fixtures";
+import {
+  ADMIN_STATE,
+  backend,
+  expect,
+  guestEntry,
+  openAdmin,
+  pageMenu,
+  party,
+  rowMenu,
+  selectionMenu,
+  test,
+  visit,
+} from "../fixtures";
 
 test.use({ storageState: ADMIN_STATE });
 
@@ -8,10 +18,6 @@ test.use({ storageState: ADMIN_STATE });
  * What the guest list says about a party's reply and its invite, where the
  * sheet and the site disagree or the couple have left something unset.
  */
-
-function row(page: Page, name: string) {
-  return page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
-}
 
 test.describe("the guest list", () => {
   test("shows an online reply over the sheet's early decline", async ({ page }) => {
@@ -28,9 +34,10 @@ test.describe("the guest list", () => {
     await backend.seedGuests("e2e-chadi", [{ firstName: "Chadi", lastName: "Mrad", wedding: "yes" }]);
     await openAdmin(page);
 
-    await expect(row(page, "Chadi")).toContainText("1 coming, 1 not yet said");
-    await expect(row(page, "Dalia")).toContainText("Declined");
+    await expect(guestEntry(page, "Chadi")).toContainText("1 coming, 1 not yet said");
+    await expect(guestEntry(page, "Dalia")).toContainText("Said no on the sheet");
 
+    await openAdmin(page, "/admin/dashboard");
     const declinedEarly = page.getByText("Declined early", { exact: true }).locator("..");
     await expect(declinedEarly).toContainText("1");
     await expect(declinedEarly).toContainText("parties · 3 guests");
@@ -43,9 +50,9 @@ test.describe("the guest list", () => {
     ]);
     await openAdmin(page);
 
-    await expect(row(page, "Nadim").getByText("No events")).toBeVisible();
-    await expect(row(page, "Rania").getByText("No events")).toHaveCount(0);
-    await expect(row(page, "Rania").getByTitle("Wedding")).toBeVisible();
+    await expect(guestEntry(page, "Nadim")).toContainText("No events");
+    await expect(guestEntry(page, "Rania")).not.toContainText("No events");
+    await expect(guestEntry(page, "Rania")).toContainText("Wedding");
   });
 
   test("previews the home page as a party sees it", async ({ page }) => {
@@ -55,7 +62,7 @@ test.describe("the guest list", () => {
     // The couple are not a party, so no name search stands in front of the preview.
     await openAdmin(page);
 
-    const preview = row(page, "Hala").getByRole("link", { name: "Preview" });
+    const preview = await rowMenu(page, "Hala", "Preview");
     await expect(preview).toHaveAttribute("target", "_blank");
     await visit(page, (await preview.getAttribute("href"))!);
 
@@ -96,5 +103,97 @@ test.describe("the guest list", () => {
     const schedule = page.getByRole("region", { name: "The weekend" });
     await expect(schedule.getByRole("heading", { name: /Pre-wedding/ })).toBeVisible();
     await expect(schedule.getByRole("heading", { name: /Brunch/ })).toBeVisible();
+  });
+});
+
+test.describe("the guest list's controls", () => {
+  test.beforeEach(async () => {
+    await backend.seed([
+      party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactEmail: "amal@example.com" }),
+      party({ token: "e2e-bassam", displayName: "Bassam", surname: "Aoun", contactEmail: "bassam@example.com" }),
+      party({ token: "e2e-chadi", displayName: "Chadi", surname: "Mrad", contactEmail: "chadi@example.com" }),
+    ]);
+    await backend.seedSend({
+      token: "e2e-chadi",
+      channel: "email",
+      kind: "invite",
+      to: "chadi@example.com",
+      status: "delivered",
+    });
+  });
+
+  test("a tab's button opens the composer for the same guests the tab counts", async ({ page }) => {
+    await openAdmin(page);
+
+    await page.getByRole("tab", { name: /^Need inviting 2\b/ }).click();
+    await expect(page).toHaveURL(/[?&]tab=needInviting/);
+    await expect(page.getByText("Showing 2 of 3")).toBeVisible();
+    await expect(guestEntry(page, "Chadi")).toHaveCount(0);
+    await page.getByRole("button", { name: "Send invitation to 2" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Send invitations to 2 guests" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Send 2 invitations" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("tab", { name: /^Waiting for a reply 1\b/ }).click();
+    await page.getByRole("button", { name: "Send reminder to 1" }).click();
+    await expect(dialog.getByRole("heading", { name: "Send a reminder to 1 guest" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Send 1 reminder" })).toBeEnabled();
+
+    // A refresh keeps the tab.
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await expect(page.getByRole("tab", { name: /^Waiting for a reply/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("the selection bar sends to the ticked guests, and its menu reaches Delete", async ({ page }) => {
+    await openAdmin(page);
+
+    await page.getByRole("checkbox", { name: "Select Amal Khalil" }).click();
+    await page.getByRole("checkbox", { name: "Select Bassam Aoun" }).click();
+    const bar = page.getByRole("group", { name: "Selection" });
+    await expect(bar).toContainText("2 selected");
+    await bar.getByRole("button", { name: "Send invitation to 2" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Send invitations to 2 guests" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await selectionMenu(page, "Delete…");
+    await expect(dialog.getByRole("heading", { name: "Delete 2 parties?" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await bar.getByRole("button", { name: "Clear selection" }).click();
+    await expect(bar).toHaveCount(0);
+  });
+
+  test("the page menu reaches Import, Export and the board", async ({ page }) => {
+    await openAdmin(page);
+
+    await pageMenu(page, "Import CSV");
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Import the guest sheet" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    const download = page.waitForEvent("download");
+    await pageMenu(page, "Export CSV");
+    expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+
+    await pageMenu(page, "Board view");
+    await expect(page).toHaveURL(/[?&]view=board/);
+    await expect(page.getByRole("region", { name: "Pipeline board" })).toBeVisible();
+    await pageMenu(page, "Table view");
+    await expect(page.getByRole("tab", { name: /^Everyone 3\b/ })).toBeVisible();
+  });
+
+  test("the colour key explains every status", async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole("button", { name: "What do these colours mean?" }).click();
+    const key = page.getByRole("dialog", { name: "What each status means" });
+    for (const label of [
+      "Arrived, not read yet",
+      "Read it, no reply yet",
+      "Not sent yet",
+      "Couldn't send on WhatsApp",
+    ]) {
+      await expect(key.getByText(label, { exact: true })).toBeVisible();
+    }
   });
 });

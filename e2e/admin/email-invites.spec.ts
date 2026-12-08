@@ -41,10 +41,19 @@ async function select(page: Page, name: string) {
 }
 
 async function openComposer(page: Page) {
-  await page.getByRole("button", { name: "Send email" }).click();
+  await page
+    .getByRole("group", { name: "Selection" })
+    .getByRole("button", { name: /^Send invitation to \d+$/ })
+    .click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: /^Email \d+ part/ })).toBeVisible();
+  await expect(
+    dialog.getByRole("heading", { name: /^Send (invitations|an invitation) to \d+ guests?$/ }),
+  ).toBeVisible();
   return dialog;
+}
+
+async function openPreviews(page: Page) {
+  await page.getByRole("dialog").getByRole("button", { name: "See exactly what they'll get" }).click();
 }
 
 function previewFrame(page: Page) {
@@ -75,11 +84,11 @@ test.describe("emailing invitations", () => {
     await page.getByRole("checkbox", { name: "Select all 3 matching parties" }).click();
     const dialog = await openComposer(page);
 
-    const recipients = dialog.getByRole("region", { name: "Recipients" });
-    await expect(recipients).toContainText("2 parties will get the invitation");
-    await recipients.getByText("No email address").click();
-    await expect(recipients.getByText("Chadi Mrad")).toBeVisible();
+    const summary = dialog.getByRole("region", { name: "What will happen" });
+    await expect(summary).toContainText("2By email");
+    await expect(summary).toContainText("Skipped: no phone or emailChadi Mrad.");
 
+    await openPreviews(page);
     const preview = previewFrame(page);
     await expect(preview.getByText("Dear Amal,")).toBeVisible();
     await expect(preview.getByText("Brunch")).toBeVisible();
@@ -111,14 +120,12 @@ test.describe("emailing invitations", () => {
     await outsider.close();
     expect((await backend.activity(BASSAM.token)).visits).toHaveLength(0);
 
-    await dialog.getByRole("button", { name: "Send to 2 parties" }).click();
-    const confirm = dialog.getByRole("group", { name: "Confirm" });
-    await expect(confirm).toContainText("Send the invitation to 2 parties?");
     // A double click starts one run, not two.
-    await confirm.getByRole("button", { name: "Yes, send to 2 parties" }).dblclick();
+    await dialog.getByRole("button", { name: "Send 2 invitations" }).dblclick();
 
     const progress = dialog.getByRole("region", { name: "Progress" });
     await expect(progress.getByRole("heading", { name: "All sent" })).toBeVisible();
+    await expect(progress).toContainText("2 of 2 out");
     await expect(progress).toContainText("2 sent");
 
     const invite = await waitForEmail(AMAL.email);
@@ -136,6 +143,8 @@ test.describe("emailing invitations", () => {
     expect((await backend.activity("e2e-chadi")).sends).toHaveLength(0);
 
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("region", { name: "Sending now" })).toHaveCount(0);
+    await openAdmin(page, "/admin/dashboard");
     await expect(page.getByRole("region", { name: "Recent sends" })).toContainText("Invitation to 2 parties");
 
     await openAdmin(page, "/admin?view=board");
@@ -173,8 +182,7 @@ test.describe("emailing invitations", () => {
     await openAdmin(page);
     await page.getByRole("checkbox", { name: `Select all ${RUN} matching parties` }).click();
     const dialog = await openComposer(page);
-    await dialog.getByRole("button", { name: `Send to ${RUN} parties` }).click();
-    await dialog.getByRole("button", { name: `Yes, send to ${RUN} parties` }).click();
+    await dialog.getByRole("button", { name: `Send ${RUN} invitations` }).click();
     await dialog.getByRole("button", { name: "Stop sending" }).click();
 
     const progress = dialog.getByRole("region", { name: "Progress" });
@@ -211,10 +219,10 @@ test.describe("emailing invitations", () => {
     await openAdmin(page);
     await page.getByRole("checkbox", { name: `Select all ${RUN} matching parties` }).click();
     const dialog = await openComposer(page);
-    await dialog.getByRole("button", { name: `Send to ${RUN} parties` }).click();
-    await dialog.getByRole("button", { name: `Yes, send to ${RUN} parties` }).click();
+    await dialog.getByRole("button", { name: `Send ${RUN} invitations` }).click();
     const progress = dialog.getByRole("region", { name: "Progress" });
-    await expect(progress.getByRole("heading", { name: "Sending the invitation" })).toBeVisible();
+    await expect(progress.getByRole("heading", { name: `Sending ${RUN} invitations` })).toBeVisible();
+    await expect(progress).toContainText("You can close this now.");
     // Once the run has started, the last in line replies (by WhatsApp, say). Its turn
     // comes about 12 s in, the same margin the Stop test needs on a slow runner.
     await backend.markReplied(`e2e-mid-${RUN - 1}`);
@@ -227,6 +235,7 @@ test.describe("emailing invitations", () => {
     expect((await backend.activity(`e2e-mid-${RUN - 1}`)).sends[0].status).toBe("cancelled");
 
     await page.keyboard.press("Escape");
+    await openAdmin(page, "/admin/dashboard");
     const recent = page.getByRole("region", { name: "Recent sends" });
     await expect(recent).toContainText(`${RUN - 1} sent · 1 skipped at send time`);
     await expect(recent.getByTitle(`Guest${RUN - 1} Mid: Already replied`)).toBeVisible();
@@ -249,10 +258,9 @@ test("leaves out an address that bounced before, and says so", async ({ page }) 
   await openAdmin(page);
   await page.getByRole("checkbox", { name: "Select all 2 matching parties" }).click();
   const dialog = await openComposer(page);
-  const recipients = dialog.getByRole("region", { name: "Recipients" });
-  await expect(recipients).toContainText("1 party will get the invitation");
-  await recipients.getByText("Email bounced before").click();
-  await expect(recipients.getByText("Bassam Aoun")).toBeVisible();
+  const summary = dialog.getByRole("region", { name: "What will happen" });
+  await expect(summary).toContainText("1By email");
+  await expect(summary).toContainText("Skipped: no phone, and their email bounced beforeBassam Aoun.");
 });
 
 test.describe("emailing reminders", () => {
@@ -276,14 +284,15 @@ test.describe("emailing reminders", () => {
     const dialog = await openComposer(page);
     await dialog.getByRole("radio", { name: "Reminder" }).click();
 
-    const recipients = dialog.getByRole("region", { name: "Recipients" });
-    await expect(recipients).toContainText("1 party will get the reminder");
-    await expect(recipients.getByText("Already replied")).toBeVisible();
-    await expect(recipients.getByText("Not invited yet")).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Send reminders to 3 guests" })).toBeVisible();
+    const summary = dialog.getByRole("region", { name: "What will happen" });
+    await expect(summary).toContainText("1By email");
+    await expect(summary).toContainText("Skipped: already replied");
+    await expect(summary).toContainText("Skipped: not invited yet");
+    await openPreviews(page);
     await expect(previewFrame(page).getByText("A small nudge in case our invitation slipped past you.")).toBeVisible();
 
-    await dialog.getByRole("button", { name: "Send to 1 party" }).click();
-    await dialog.getByRole("button", { name: "Yes, send to 1 party" }).click();
+    await dialog.getByRole("button", { name: "Send 1 reminder" }).click();
     await expect(
       dialog.getByRole("region", { name: "Progress" }).getByRole("heading", { name: "All sent" }),
     ).toBeVisible();
@@ -297,7 +306,7 @@ test.describe("emailing reminders", () => {
     expect(await backend.emailCount("chadi@example.com")).toBe(0);
 
     // The reminder counts in the email numbers; it does not make Amal invited by email.
-    await openAdmin(page, "/admin?view=board");
+    await openAdmin(page, "/admin/dashboard");
     const detail = await invitedDetail(page);
     await expect(detail).toContainText("0 by email");
     await expect(detail).toContainText("Emails: 1 sent");
@@ -317,9 +326,9 @@ test.describe("emailing reminders", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("radio", { name: "Reminder" })).toBeChecked();
-    const recipients = dialog.getByRole("region", { name: "Recipients" });
-    await expect(recipients).toContainText("1 party will get the reminder");
-    await expect(recipients.getByText("No email address")).toBeVisible();
+    const summary = dialog.getByRole("region", { name: "What will happen" });
+    await expect(summary).toContainText("1By email");
+    await expect(summary).toContainText("Skipped: no phone or emailDana Saab.");
   });
 });
 
@@ -332,13 +341,14 @@ test.describe("the composer on a phone", () => {
     await openAdmin(page);
     await select(page, "Amal Khalil");
     const dialog = await openComposer(page);
-    await expect(previewFrame(page).getByText("Dear Amal,")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Send 1 invitation" })).toBeInViewport();
 
+    await openPreviews(page);
+    await expect(previewFrame(page).getByText("Dear Amal,")).toBeVisible();
     const box = await dialog.boundingBox();
     expect(box?.x).toBeGreaterThanOrEqual(0);
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
     const overflow = await dialog.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    await expect(dialog.getByRole("button", { name: "Send to 1 party" })).toBeInViewport();
   });
 });
