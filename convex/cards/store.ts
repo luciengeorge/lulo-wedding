@@ -56,13 +56,20 @@ async function urlIfDrawnFor(ctx: QueryCtx, party: Doc<"parties"> | null, name: 
   return party?.card?.name === name ? await cardUrl(ctx, party) : null;
 }
 
-/** The card URL for a queued send, or null when the party's card is missing or no longer matches the queued name. */
-export const cardUrlForSend = internalQuery({
+/**
+ * The card for a queued send. `url` is null while the party still has the queued name but no card for it
+ * yet, and `current` is false for a card drawn from older art. Null when the party is gone or was renamed
+ * after the send was queued.
+ */
+export const cardForSend = internalQuery({
   args: { sendId: v.id("sends"), name: v.string() },
-  returns: v.union(v.string(), v.null()),
+  returns: v.union(v.null(), v.object({ url: v.union(v.string(), v.null()), current: v.boolean() })),
   handler: async (ctx, { sendId, name }) => {
     const send = await ctx.db.get(sendId);
-    return send ? await urlIfDrawnFor(ctx, await ctx.db.get(send.partyId), name) : null;
+    const party = send && (await ctx.db.get(send.partyId));
+    if (!party || inviteName(party.displayName) !== name) return null;
+    if (party.card?.name !== name) return { url: null, current: false };
+    return { url: await ctx.storage.getUrl(party.card.storageId), current: party.card.art === ART_VERSION };
   },
 });
 

@@ -509,29 +509,30 @@ function TestButton({ kind, partyId }: { kind: EmailKind; partyId: PartyId | und
 
 function DrawCardsButton() {
   const redrawCards = useMutation(api.cards.store.redrawCards);
-  const [drawing, setDrawing] = useState(false);
+  const [state, setState] = useState<"idle" | "asking" | "drawing">("idle");
 
   return (
     <button
       type="button"
       className={cn(CONTROL_CLASS, "self-start")}
-      disabled={drawing}
+      disabled={state !== "idle"}
       onClick={async () => {
-        setDrawing(true);
+        setState("asking");
         try {
           const count = await redrawCards({});
+          // Stays off: a second press would queue every card again.
+          setState("drawing");
           toast.success(`Drawing ${count} ${count === 1 ? "card" : "cards"}`, {
             description: "This takes a few seconds per card. The send button wakes up when they are done.",
           });
         } catch (error) {
+          setState("idle");
           toast.error("Could not draw the cards", { description: convexErrorMessage(error) });
-        } finally {
-          setDrawing(false);
         }
       }}
     >
-      {drawing ? <Spinner /> : null}
-      Draw cards
+      {state === "idle" ? null : <Spinner />}
+      {state === "drawing" ? "Drawing cards…" : "Draw cards"}
     </button>
   );
 }

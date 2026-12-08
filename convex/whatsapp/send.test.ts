@@ -371,22 +371,70 @@ describe("sendInvite against Meta", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "failed", error: "WhatsApp is not set up" });
   });
 
-  it("fails with Card not ready, without calling Meta, when the card is missing or drawn for another name", async () => {
+  it("fails with Card not ready at once, without calling Meta, when the party was renamed after the send was queued", async () => {
     const t = setup();
-    const missing = await insertRow(t);
     const renamed = await insertRow(t);
     await t.run(async (ctx) => {
-      const [a, b] = [await ctx.db.get(missing), await ctx.db.get(renamed)];
-      await ctx.db.patch(a!.partyId, { card: undefined });
-      await ctx.db.patch(b!.partyId, { displayName: "Rae & Sami" });
+      const row = await ctx.db.get(renamed);
+      await ctx.db.patch(row!.partyId, { displayName: "Rae & Sami" });
     });
 
-    await sendInvite(t, missing);
     await sendInvite(t, renamed);
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(await read(t, missing)).toMatchObject({ status: "failed", error: "Card not ready" });
     expect(await read(t, renamed)).toMatchObject({ status: "failed", error: "Card not ready" });
+    expect(await jobs(t)).toHaveLength(0);
+  });
+
+  it("waits for a card still being drawn, and sends once it lands", async () => {
+    const t = setup();
+    const sendId = await insertRow(t);
+    const partyId = (await read(t, sendId))!.partyId;
+    await t.run((ctx) => ctx.db.patch(partyId, { card: undefined }));
+    fetchMock.mockResolvedValueOnce(accepted("wamid.LATE"));
+
+    await sendInvite(t, sendId);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await read(t, sendId)).toMatchObject({ status: "queued" });
+    const [job] = (await jobs(t)).filter((row) => row.name === "whatsapp/send:sendInvite");
+    expect(job?.scheduledTime).toBeGreaterThanOrEqual(NOW + 60_000);
+    expect(job?.args).toMatchObject([{ sendId, tries: 2 }]);
+
+    await drawCard(t, partyId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.LATE" });
+  });
+
+  it("fails with Card not ready after three tries when the card never lands", async () => {
+    const t = setup();
+    const sendId = await insertRow(t);
+    await t.run(async (ctx) => ctx.db.patch((await ctx.db.get(sendId))!.partyId, { card: undefined }));
+
+    await sendInvite(t, sendId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await read(t, sendId)).toMatchObject({ status: "failed", error: "Card not ready" });
+  });
+
+  it("waits for a redraw after the art changes, then sends the older card rather than fail", async () => {
+    const t = setup();
+    const sendId = await insertRow(t);
+    await t.run(async (ctx) => {
+      const party = await ctx.db.get((await ctx.db.get(sendId))!.partyId);
+      await ctx.db.patch(party!._id, { card: { ...party!.card!, art: "older-art" } });
+    });
+    fetchMock.mockResolvedValueOnce(accepted("wamid.OLD"));
+
+    await sendInvite(t, sendId);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.OLD" });
   });
 
   it("does nothing for a row that Stop already cancelled", async () => {

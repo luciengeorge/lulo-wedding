@@ -412,6 +412,7 @@ describe("EmailComposerDialog", () => {
     expect(screen.getByRole("button", { name: "Send to 1 number" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Draw cards" }));
     await waitFor(() => expect(mocks.mutations.redrawCards).toHaveBeenCalledWith({}));
+    expect(await screen.findByRole("button", { name: /Drawing cards…/ })).toBeDisabled();
   });
 
   it("clears the send-again box when the channel changes", async () => {

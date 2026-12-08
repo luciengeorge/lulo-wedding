@@ -27,6 +27,8 @@ const TRIES = 3;
 /** Meta's pair limit: about one message every 6 s to the same number, which two parties may share. */
 const PAIR_LIMIT = 131056;
 const PAIR_WAIT_MS = 7_000;
+/** Long enough for "Draw cards" to get through every party (4 a second) in two waits. */
+const CARD_WAIT_MS = 60_000;
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 const retryDelay = (errorCode: number | undefined, attempt: number) =>
   errorCode === PAIR_LIMIT ? PAIR_WAIT_MS : 1000 * 2 ** (attempt - 1);
@@ -245,8 +247,9 @@ export const preview = query({
 
 /**
  * One message of a run, handed over by `campaigns.dispatch`. Looks at the row
- * once more first: Stop may have landed since. A rate limit is tried again as
- * a new job, so that look comes before every try; three tries in all.
+ * once more first: Stop may have landed since. A rate limit, or a card still
+ * being drawn, is tried again as a new job, so that look comes before every
+ * try; three tries in all. On the last try a card from older art still goes.
  */
 export const sendInvite = internalAction({
   args: { sendId: v.id("sends"), to: v.string(), params, tries: v.optional(v.number()) },
@@ -265,13 +268,22 @@ export const sendInvite = internalAction({
       await ctx.runMutation(internal.sends.markFailed, { sendId, error: "WhatsApp is not set up" });
       return null;
     }
-    const image = await ctx.runQuery(internal.cards.store.cardUrlForSend, { sendId, name: values.displayName });
-    if (!image) {
+    const card = await ctx.runQuery(internal.cards.store.cardForSend, { sendId, name: values.displayName });
+    if (card && !(card.url && card.current) && tries < TRIES) {
+      await ctx.scheduler.runAfter(CARD_WAIT_MS, internal.whatsapp.send.sendInvite, {
+        sendId,
+        to,
+        params: values,
+        tries: tries + 1,
+      });
+      return null;
+    }
+    if (!card?.url) {
       await ctx.runMutation(internal.sends.markFailed, { sendId, error: "Card not ready" });
       return null;
     }
 
-    const outcome = await sendTemplate(config, { to, params: values, image, callbackData: sendId });
+    const outcome = await sendTemplate(config, { to, params: values, image: card.url, callbackData: sendId });
     if (outcome.kind === "failed" && outcome.limited && tries < TRIES) {
       await ctx.scheduler.runAfter(retryDelay(outcome.errorCode, tries), internal.whatsapp.send.sendInvite, {
         sendId,
