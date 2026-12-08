@@ -1,5 +1,6 @@
 import type { DefaultFunctionArgs, RegisteredMutation, RegisteredQuery } from "convex/server";
 
+import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +23,11 @@ function testQuery<Args extends DefaultFunctionArgs, Result>(query: RegisteredQu
 }
 
 const submit = testMutation(registeredSubmit);
+
+/** The jobs `submit` scheduled, by function name: "rsvp:sendConfirmation", "slack:notifyReply". */
+function scheduled(scheduler: { runAfter: { mock: { calls: unknown[][] } } }, name: string) {
+  return scheduler.runAfter.mock.calls.filter(([, ref]) => getFunctionName(ref as never) === name).map(([, , args]) => args);
+}
 const getByToken = testQuery(registeredGet);
 
 const TOKEN = "kept-token";
@@ -213,7 +219,8 @@ describe("submit: a party replying for the first time", () => {
     expect(guestsOf(guestRows).map((guest) => guest.firstName)).toEqual(["Rae", "Cherif"]);
     expect(partyRows.get(party._id)).toMatchObject({ contactEmail: "rae@example.com", declined: false });
     expect(partyRows.get(party._id)?.respondedAt).toEqual(expect.any(Number));
-    expect(scheduler.runAfter).toHaveBeenCalledTimes(1);
+    expect(scheduled(scheduler, "rsvp:sendConfirmation")).toHaveLength(1);
+    expect(scheduled(scheduler, "slack:notifyReply")).toEqual([{ partyId: party._id, first: true }]);
   });
 
   it("stamps a time against the answers it recorded", async () => {
@@ -443,7 +450,7 @@ describe("submit: a party coming back to change their reply", () => {
 
     await submit._handler(ctx, { token: TOKEN, declined: false, contactEmail: "", guests: [card()] });
 
-    expect(scheduler.runAfter).not.toHaveBeenCalled();
+    expect(scheduled(scheduler, "rsvp:sendConfirmation")).toHaveLength(0);
   });
 });
 
@@ -529,7 +536,14 @@ describe("submit: declining", () => {
   it("still sends a receipt, because a decline is a reply", async () => {
     const { ctx, scheduler } = harness();
     await submit._handler(ctx, { token: TOKEN, declined: true, contactEmail: "rae@example.com", guests: [] });
-    expect(scheduler.runAfter).toHaveBeenCalledTimes(1);
+    expect(scheduled(scheduler, "rsvp:sendConfirmation")).toHaveLength(1);
+    expect(scheduled(scheduler, "slack:notifyReply")).toEqual([{ partyId: party._id, first: true }]);
+  });
+
+  it("tells Slack a second reply is a change", async () => {
+    const { ctx, scheduler } = harness([{ ...party, respondedAt: 1_000, firstRespondedAt: 1_000 }]);
+    await submit._handler(ctx, { token: TOKEN, declined: false, contactEmail: "", guests: [card()] });
+    expect(scheduled(scheduler, "slack:notifyReply")).toEqual([{ partyId: party._id, first: false }]);
   });
 
   /** Accepting and then ticking nothing is a decline too, and the counts have to know. */

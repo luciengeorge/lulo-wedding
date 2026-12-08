@@ -321,6 +321,7 @@ export const submit = mutation({
     }
 
     const now = Date.now();
+    const first = party.firstRespondedAt === undefined && party.respondedAt === undefined;
     // Left blank: no receipt this time, and the address already on file stays for the couple's invitations.
     const email = trimmed(contactEmail);
 
@@ -340,6 +341,7 @@ export const submit = mutation({
       });
 
       if (email) await ctx.scheduler.runAfter(0, internal.rsvp.sendConfirmation, { partyId: party._id });
+      await ctx.scheduler.runAfter(0, internal.slack.notifyReply, { partyId: party._id, first });
       return { ok: true as const, seatsNamed: 0, headCount: party.headCount };
     }
 
@@ -391,6 +393,7 @@ export const submit = mutation({
     });
 
     if (email) await ctx.scheduler.runAfter(0, internal.rsvp.sendConfirmation, { partyId: party._id });
+    await ctx.scheduler.runAfter(0, internal.slack.notifyReply, { partyId: party._id, first });
 
     return {
       ok: true as const,
