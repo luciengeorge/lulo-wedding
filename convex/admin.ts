@@ -206,7 +206,7 @@ function bucketByParty<T extends { partyId: Id<"parties"> }>(rows: readonly T[])
  * with a throttle on visits and a handful of messages per party they stay in the
  * low thousands for one wedding — scanning them beats 400 index reads per table.
  */
-async function loadAll(ctx: QueryCtx) {
+export async function loadAll(ctx: QueryCtx) {
   const [parties, guests, sends, visits] = await Promise.all([
     ctx.db.query("parties").collect(),
     ctx.db.query("guests").collect(),

@@ -33,7 +33,7 @@ export const WHATSAPP_BODY =
   "Dear {{display_name}},\n\nWe are getting married in Lebanon, and we would love you to be there.\n\nYou are invited to:\n{{events}}\n\nEverything is on our site, lauralucien.com. To open it, enter your first and last name and the password {{password}}\n\n{{reply_by}}\n\nWith love, Laura & Lucien";
 /** The reminder template's body. {{reply_by}} is a whole sentence ("Please reply by …"). */
 export const WHATSAPP_REMINDER_BODY =
-  "Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} The password for the site is {{password}}.";
+  "Hi {{display_name}}, a gentle nudge from Laura & Lucien. We'd love to know if you can make it. {{reply_by}} Thank you!";
 /** The preview never holds the real password. */
 const PASSWORD_MASK = "••••••";
 const WHATSAPP_BUTTON = "Reply to our invitation";

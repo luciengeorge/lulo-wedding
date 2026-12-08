@@ -67,6 +67,8 @@ test.describe("any guest", () => {
     await expect(page.getByRole("heading", { name: "Where to stay" })).toBeInViewport();
     await expect(page.locator("#stay")).toBeFocused();
     await expect(page.getByRole("heading", { name: "InterContinental Mzaar" })).toBeVisible();
+    // The hotel sketch only loads once it is in sight.
+    await expect(page.locator('#stay img[src^="/art/hotel/"]')).toBeAttached();
   });
 
   /**
@@ -95,7 +97,6 @@ test.describe("any guest", () => {
     const wedding = schedule(page).getByRole("listitem");
     await expect(wedding).toContainText("Faraya, venue to be confirmed");
     await expect(wedding).toContainText("To be confirmed");
-    await expect(page.getByText("Rate to come")).toHaveCount(3);
     await expect(page.getByText("BOOKING DETAILS TO COME")).toBeVisible();
   });
 

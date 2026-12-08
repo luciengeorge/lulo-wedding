@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
 import type { FaqBlock } from "@/lib/wedding-info";
 
+import { HotelSketch } from "@/components/wedding/hotel-sketch";
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
@@ -403,17 +404,40 @@ function Stay() {
           {ROOM_BLOCK.hotel}, with the available room categories and rates listed below.
         </p>
       </div>
+      <HotelSketch />
 
-      <ul className="mt-4 flex flex-col border-b border-rule">
-        {ROOM_BLOCK.rooms.map((room) => (
-          <li key={room.name} className="flex items-baseline gap-3 border-t border-rule py-3">
-            <span className="flex-1 font-display text-[17px] leading-6 text-bark">{room.name}</span>
-            <span className="shrink-0 text-right font-display text-[15px] leading-6">
-              {room.rate ?? <Pending>Rate to come</Pending>}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <table className="mt-4 w-full border-b border-rule">
+        <thead>
+          <tr className="font-display text-xs leading-4 font-semibold tracking-[0.18em] text-faded uppercase">
+            <th scope="col" className="pb-2 text-left font-semibold">
+              Room
+            </th>
+            <th scope="col" className="pb-2 pl-3 text-right font-semibold">
+              17 July
+            </th>
+            <th scope="col" className="pb-2 pl-3 text-right font-semibold">
+              Other nights
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {ROOM_BLOCK.rooms.map((room) => (
+            <tr key={room.name} className="border-t border-rule align-baseline">
+              <th scope="row" className="py-3 text-left font-normal">
+                <span className="block font-display text-[17px] leading-6 text-bark">{room.name}</span>
+                <span className="block font-display text-[14px] leading-5 text-faded">{room.detail}</span>
+              </th>
+              <td className="py-3 pl-3 text-right font-display text-[17px] leading-6 text-bark tabular-nums">
+                ${room.weddingNight}
+              </td>
+              <td className="py-3 pl-3 text-right font-display text-[17px] leading-6 text-bark tabular-nums">
+                ${room.otherNights}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-3 font-display text-[14px] leading-5 text-faded">{ROOM_BLOCK.terms}</p>
 
       {ROOM_BLOCK.booking ? (
         <a
@@ -431,13 +455,23 @@ function Stay() {
       <div className="mt-8 flex flex-col gap-3">
         <Subhead>Also nearby</Subhead>
         <p className={body}>
-          For those who prefer to explore other options, we’ve also put together a selection of recommended hotels in
-          the surrounding area.
+          For those who prefer to explore other options, here are a few hotels a short drive from the InterContinental.
         </p>
-        <ul className="grid grid-cols-2 gap-x-3 gap-y-2.5 pt-1 lg:grid-cols-3">
+        <ul className="flex flex-col border-b border-rule">
           {NEARBY_HOTELS.map((hotel) => (
-            <li key={hotel} className="font-display text-[17px] leading-6 text-bark">
-              {hotel}
+            <li key={hotel.name} className="flex flex-col gap-1 border-t border-rule py-3">
+              <div className="flex items-baseline gap-3">
+                <a
+                  href={hotel.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex-1 font-display text-[17px] leading-6 text-ink underline decoration-amber underline-offset-4"
+                >
+                  {hotel.name}
+                </a>
+                <span className="shrink-0 font-display text-[14px] leading-5 text-faded">{hotel.distance}</span>
+              </div>
+              <p className="font-display text-[15px] leading-[22px] text-bark">{hotel.text}</p>
             </li>
           ))}
         </ul>
