@@ -265,7 +265,7 @@ The row's button does the step for that one party: Send invitation and Send remi
 - What will happen: "8 by WhatsApp. Each gets their own card with their name on it." "3 by email. No phone number, so we use their email." "1 skipped: no phone or email" with the names and how to fix it. Every other skip reason lists the same way.
 - "See exactly what they'll get" opens today's previews.
 - One big button, "Send 11 invitations".
-- After it's pressed: "Sending 11 invitations", a progress bar ("4 of 11 out"), and a green banner: "You can close this now. Sending carries on without you. Each guest's row updates by itself when the message arrives, is read, and when they reply." Then Close and "Watch them in Waiting". (The Paper board lacks these two buttons: Paper's tool limit ran out mid-board.)
+- After it's pressed: "Sending 11 invitations", a progress bar ("4 of 11 out"), and a green banner: "You can close this now. Sending carries on without you. Each guest's row updates by itself when the message arrives, is read, and when they reply." Then Close and "Watch them in Waiting".
 
 Decided by Lucien: the composer picks the channel per guest, so one press may start two runs, one per channel, each with the composer's own confirm behind it. The channel toggle goes; the previews still show both channels.
 
