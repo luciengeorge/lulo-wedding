@@ -62,7 +62,9 @@ test.describe("inviting on WhatsApp", () => {
     const dialog = await openComposer(page);
 
     await expect(dialog.getByText("Number quality not known yet · up to 250 people a day")).toBeVisible();
-    await expect(dialog.getByText("WhatsApp sends the invitation only.")).toBeVisible();
+    await expect(
+      dialog.getByRole("radiogroup", { name: "Message" }).getByRole("radio", { name: "Invitation" }),
+    ).toHaveAttribute("aria-checked", "true");
     const recipients = dialog.getByRole("region", { name: "Recipients" });
     await expect(recipients).toContainText("3 numbers in 2 parties will get the invitation");
     await recipients.getByText("Who gets it").click();
@@ -102,6 +104,44 @@ test.describe("inviting on WhatsApp", () => {
     await expect(dialog).toBeHidden();
     dialog = await openComposer(page);
     await expect(dialog.getByLabel("Test number")).toHaveValue("+14165550109");
+  });
+
+  test("reminds an invited party on WhatsApp, and leaves out one reminded in the last 7 days", async ({ page }) => {
+    await seed([
+      party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101" }),
+      party({ token: "e2e-bassam", displayName: "Bassam", surname: "Aoun", contactPhone: "+14165550103" }),
+    ]);
+    for (const [token, to] of [
+      ["e2e-amal", "+14165550101"],
+      ["e2e-bassam", "+14165550103"],
+    ]) {
+      await backend.seedSend({ token, channel: "whatsapp", kind: "invite", to, status: "delivered" });
+    }
+    await backend.seedSend({ token: "e2e-bassam", channel: "email", kind: "reminder", status: "delivered" });
+
+    await openAdmin(page);
+    await select(page, "Amal Khalil");
+    await select(page, "Bassam Aoun");
+    const dialog = await openComposer(page);
+    await dialog.getByRole("radiogroup", { name: "Message" }).getByRole("radio", { name: "Reminder" }).click();
+
+    const recipients = dialog.getByRole("region", { name: "Recipients" });
+    await expect(recipients).toContainText("1 number in 1 party will get the reminder");
+    await expect(recipients).toContainText("Reminded in the last 7 days");
+    const bubble = dialog.getByRole("figure", { name: "WhatsApp message" });
+    await expect(bubble).toContainText("a gentle nudge from Laura & Lucien");
+    await expect(bubble.getByRole("img")).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: "Send to 1 number" }).click();
+    await dialog.getByRole("group", { name: "Confirm" }).getByRole("button", { name: "Yes, send to 1 number" }).click();
+    await expect(
+      dialog.getByRole("region", { name: "Progress" }).getByRole("heading", { name: "All sent" }),
+    ).toBeVisible({ timeout: 20_000 });
+    expect(await backend.whatsAppCount("+14165550101")).toBe(1);
+    expect(await backend.whatsAppCount("+14165550103")).toBe(0);
+    expect((await backend.activity("e2e-amal")).sends).toContainEqual(
+      expect.objectContaining({ channel: "whatsapp", kind: "reminder", to: "+14165550101" }),
+    );
   });
 
   test("sends each number its own message, and Recent sends says WhatsApp", async ({ page }) => {

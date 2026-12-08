@@ -482,8 +482,8 @@ const visitSource = v.union(v.literal("link"), v.literal("email"), v.literal("lo
 const VISIT_THROTTLE_MS = 30 * 60 * 1000;
 
 /**
- * Notes that a party opened its invitation, which is the only signal there is for
- * WhatsApp, where nothing reports a read.
+ * Notes that a party opened its invitation. WhatsApp's status webhook reports
+ * reads too, but only of the message; this is the only sign they opened the site.
  *
  * Silent in every failure: an unknown token, a `sendId` that is junk or belongs to
  * another party, or a couple testing a link from their own signed-in browser. The

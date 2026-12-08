@@ -40,7 +40,7 @@ const ENV = {
   WHATSAPP_TEMPLATE_LANGUAGE: "en_GB",
   GUEST_PASSWORD: "sample-password",
 };
-const KEYS = [...Object.keys(ENV), "E2E_CAPTURE_EMAILS", "SITE_URL"];
+const KEYS = [...Object.keys(ENV), "E2E_CAPTURE_EMAILS", "SITE_URL", "WHATSAPP_REMINDER_TEMPLATE"];
 const PHONE = "+14165550123";
 const MEDIA_LIMIT = 20 * 1024 * 1024;
 
@@ -159,8 +159,13 @@ const cardLink = (t: T, sendId: Id<"sends">) =>
 const captured = (t: T) => t.run((ctx) => ctx.db.query("capturedWhatsApp").collect());
 const jobs = (t: T) => t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
 
-async function sendInvite(t: T, sendId: Id<"sends">, wait = 10_000) {
-  const done = t.action(internal.whatsapp.send.sendInvite, { sendId, to: TO, params: PARAMS });
+async function sendInvite(t: T, sendId: Id<"sends">, wait = 10_000, kind?: "invite" | "reminder") {
+  const done = t.action(internal.whatsapp.send.sendInvite, {
+    sendId,
+    to: TO,
+    params: PARAMS,
+    ...(kind ? { kind } : {}),
+  });
   await vi.advanceTimersByTimeAsync(wait);
   await done;
 }
@@ -206,6 +211,45 @@ describe("sendInvite against Meta", () => {
     const row = await read(t, sendId);
     expect(row).toMatchObject({ status: "sent", waMessageId: "wamid.TEST1" });
     expect(row?.uncertain).toBeUndefined();
+  });
+
+  it("sends a reminder on its own template as is: no card header, no events suffix, the same body and button", async () => {
+    const t = setup();
+    process.env.WHATSAPP_REMINDER_TEMPLATE = "reminder_template";
+    const sendId = await insertRow(t, { kind: "reminder" });
+    await t.run(async (ctx) => ctx.db.patch((await ctx.db.get(sendId))!.partyId, { card: undefined }));
+    fetchMock.mockResolvedValueOnce(accepted("wamid.REMIND"));
+
+    await sendInvite(t, sendId, 10_000, "reminder");
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).template).toEqual({
+      name: "reminder_template",
+      language: { code: "en_GB" },
+      components: [
+        {
+          type: "body",
+          parameters: [
+            { type: "text", parameter_name: "display_name", text: PARAMS.displayName },
+            { type: "text", parameter_name: "password", text: ENV.GUEST_PASSWORD },
+            { type: "text", parameter_name: "reply_by", text: PARAMS.replyBy },
+          ],
+        },
+        { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: PARAMS.button }] },
+      ],
+    });
+    expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.REMIND" });
+  });
+
+  it("fails a reminder as not set up, without calling Meta, while the reminder template is missing", async () => {
+    const t = setup();
+    delete process.env.WHATSAPP_REMINDER_TEMPLATE;
+    const sendId = await insertRow(t, { kind: "reminder" });
+
+    await sendInvite(t, sendId, 10_000, "reminder");
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await read(t, sendId)).toMatchObject({ status: "failed", error: "WhatsApp is not set up" });
   });
 
   it.each([
@@ -546,6 +590,28 @@ describe("sendTestWhatsApp", () => {
       reason: "This number is not on WhatsApp, or cannot get messages.",
     });
     expect(await test(t, partyId, TO)).toMatchObject({ ok: false, reason: expect.stringMatching(/did not answer/) });
+  });
+
+  it("sends a reminder test on the reminder template, with no card drawn", async () => {
+    const t = setup();
+    process.env.WHATSAPP_REMINDER_TEMPLATE = "reminder_template";
+    const partyId = await insertParty(t);
+    fetchMock.mockResolvedValueOnce(accepted());
+
+    expect(await t.action(api.whatsapp.send.sendTestWhatsApp, { partyId, to: TO, kind: "reminder" })).toEqual({
+      ok: true,
+    });
+
+    const body = JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string);
+    expect(body.template.name).toBe("reminder_template");
+    expect(body.template.components.map((part: { type: string }) => part.type)).toEqual(["body", "button"]);
+    expect(await t.run(async (ctx) => (await ctx.db.get(partyId))?.card ?? null)).toBeNull();
+
+    delete process.env.WHATSAPP_REMINDER_TEMPLATE;
+    expect(await t.action(api.whatsapp.send.sendTestWhatsApp, { partyId, to: TO, kind: "reminder" })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/Reminders on WhatsApp are not set up yet/),
+    });
   });
 
   it("says so when WhatsApp is not set up", async () => {

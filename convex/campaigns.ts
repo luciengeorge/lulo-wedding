@@ -40,6 +40,7 @@ const SKIPPED_AT_SEND: Record<SkipReason, string> = {
   usNumber: "it is a US number",
   unreadablePhone: "the number cannot be read",
   notOnWhatsApp: "the number is not on WhatsApp",
+  remindedRecently: "they were reminded in the last 7 days",
 };
 
 function skippedAtSend(reason: SkipReason, channel: Doc<"sends">["channel"]): string {
@@ -76,6 +77,9 @@ export async function loadSuppression(ctx: QueryCtx): Promise<Suppression> {
 const reachedThem = (send: Doc<"sends">) =>
   send.status !== "failed" && send.status !== "cancelled" && send.status !== "bounced" && send.status !== "complained";
 
+/** A party is reminded at most once a week, on either channel. */
+const REMIND_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** The couple stamping an invite they sent on WhatsApp themselves: no number, no run. */
 export const isHandMarked = (send: Doc<"sends">) =>
   send.channel === "whatsapp" && send.kind === "invite" && send.to === undefined && send.campaignId === undefined;
@@ -88,8 +92,10 @@ export const isHandMarked = (send: Doc<"sends">) =>
  * A reply of any kind ends both emails: the sheet's early "No" as much as one
  * given on the form. An address that bounced or reported us as spam is never
  * mailed again, and a party that reported us is not mailed at any address. A
- * reminder only follows an invitation that reached them, on either channel, and
- * an invitation already emailed is not sent twice unless the couple say so.
+ * reminder only follows an invitation that reached them, on either channel (one
+ * marked by hand counts), and not within 7 days of another reminder on either
+ * channel. An invitation already emailed is not sent twice. The couple can lift
+ * the last two with `includeAlreadySent`.
  *
  * On WhatsApp only the party rules apply here, plus a party the couple marked as
  * invited by hand; each number then has its own rules in `numberSkipReason`.
@@ -99,7 +105,12 @@ export function skipReasonFor(
   party: Doc<"parties">,
   guests: readonly { invitedTo?: EventFlags }[],
   sends: readonly Doc<"sends">[],
-  options: { channel?: Doc<"sends">["channel"]; includeAlreadySent?: boolean; suppression?: Suppression } = {},
+  options: {
+    channel?: Doc<"sends">["channel"];
+    includeAlreadySent?: boolean;
+    suppression?: Suppression;
+    now?: number;
+  } = {},
 ): SkipReason | null {
   if (party.respondedAt !== undefined) return "replied";
   if (party.earlyDecline) return "declinedEarly";
@@ -107,6 +118,7 @@ export function skipReasonFor(
   const invited = partyInvitedTo(party, guests);
   if (!RSVP_EVENTS.some((event) => invited[event.key])) return "noEvents";
   if (options.channel === "whatsapp") {
+    if (kind === "reminder") return reminderSkipReason(sends, options);
     return sends.some(isHandMarked) && !options.includeAlreadySent ? "alreadySent" : null;
   }
   const address = party.contactEmail ? normaliseEmail(party.contactEmail) : "";
@@ -119,13 +131,21 @@ export function skipReasonFor(
   const bouncedHere = sends.some((send) => send.status === "bounced" && send.to && normaliseEmail(send.to) === address);
   if (bouncedHere || suppression?.bounced.has(address)) return "bounced";
 
-  if (kind === "invite") {
-    const emailed = sends.some((send) => send.channel === "email" && send.kind === "invite" && reachedThem(send));
-    if (emailed && !options.includeAlreadySent) return "alreadySent";
-  } else if (!sends.some((send) => send.kind === "invite" && reachedThem(send))) {
-    return "notInvited";
-  }
-  return null;
+  if (kind === "reminder") return reminderSkipReason(sends, options);
+  const emailed = sends.some((send) => send.channel === "email" && send.kind === "invite" && reachedThem(send));
+  return emailed && !options.includeAlreadySent ? "alreadySent" : null;
+}
+
+function reminderSkipReason(
+  sends: readonly Doc<"sends">[],
+  { includeAlreadySent, now = Date.now() }: { includeAlreadySent?: boolean; now?: number },
+): SkipReason | null {
+  if (!sends.some((send) => send.kind === "invite" && reachedThem(send))) return "notInvited";
+  const since = now - REMIND_EVERY_MS;
+  const reminded = sends.some(
+    (send) => send.kind === "reminder" && reachedThem(send) && (send.sentAt ?? send._creationTime) > since,
+  );
+  return reminded && !includeAlreadySent ? "remindedRecently" : null;
 }
 
 /** Meta's error for a number that has no WhatsApp account. */
@@ -137,9 +157,11 @@ export const NOT_ON_WHATSAPP = 131026;
  * from any party, without the row being decided.
  *
  * A number that failed for another reason is tried again; one a run already
- * reached (or may have: uncertain rows are "sent") is not, unless the couple say so.
+ * reached with the invitation (or may have: uncertain rows are "sent") is not,
+ * unless the couple say so. Reminders are spaced by `skipReasonFor` instead.
  */
 export function numberSkipReason(
+  kind: CampaignKind,
   number: ParsedPhone,
   partyId: Id<"parties">,
   sendsToNumber: readonly Doc<"sends">[],
@@ -147,6 +169,7 @@ export function numberSkipReason(
 ): SkipReason | null {
   if (number.country === "US") return "usNumber";
   if (sendsToNumber.some((send) => send.errorCode === NOT_ON_WHATSAPP)) return "notOnWhatsApp";
+  if (kind === "reminder") return null;
   const sentHere = sendsToNumber.some(
     (send) =>
       send.partyId === partyId && send.kind === "invite" && send.status !== "failed" && send.status !== "cancelled",
@@ -516,6 +539,7 @@ async function skipAtSend(ctx: MutationCtx, send: Doc<"sends">, reason: SkipReas
  */
 async function dispatchWhatsApp(
   ctx: MutationCtx,
+  kind: CampaignKind,
   send: Doc<"sends">,
   party: Doc<"parties">,
   guests: Doc<"guests">[],
@@ -526,8 +550,8 @@ async function dispatchWhatsApp(
   const number = partyPhones(party, guests).numbers.find((parsed) => parsed.e164 === to);
   const others = (await whatsAppSendsTo(ctx, to)).filter((row) => row._id !== send._id);
   const reason =
-    skipReasonFor("invite", party, guests, sends, { channel: "whatsapp", ...options }) ??
-    (number ? numberSkipReason(number, party._id, others, options) : "noPhone");
+    skipReasonFor(kind, party, guests, sends, { channel: "whatsapp", ...options }) ??
+    (number ? numberSkipReason(kind, number, party._id, others, options) : "noPhone");
   if (reason) return await skipAtSend(ctx, send, reason);
 
   const now = Date.now();
@@ -548,6 +572,7 @@ async function dispatchWhatsApp(
     sendId: send._id,
     to,
     params: whatsAppInviteParams(party, guests, { sendId: send._id }),
+    kind,
   });
   await ctx.db.patch(send._id, { scheduledId: undefined, sentAt: now });
 }
@@ -571,7 +596,12 @@ export const dispatch = internalMutation({
 
     const campaign = send.campaignId ? await ctx.db.get(send.campaignId) : null;
     if (campaign?.status === "cancelled") {
-      await ctx.db.patch(sendId, { status: "cancelled", cancelKind: "stopped", scheduledId: undefined, error: STOPPED });
+      await ctx.db.patch(sendId, {
+        status: "cancelled",
+        cancelKind: "stopped",
+        scheduledId: undefined,
+        error: STOPPED,
+      });
       return null;
     }
 
@@ -588,13 +618,17 @@ export const dispatch = internalMutation({
 
     // The same rules the run started with, asked again now: minutes have passed,
     // and a party may have replied or an address bounced in the meantime. This
-    // row is left out, or it would count as the invitation already sent.
+    // row is left out, or it would count as the invitation already sent. So are
+    // the run's other rows: a party with two numbers has a reminder row for
+    // each, and the first must not make the second "recent".
     const kind = send.kind === "reminder" ? "reminder" : "invite";
     const [guests, partySends] = await Promise.all([guestsOf(ctx, party._id), sendsOf(ctx, party._id)]);
-    const sends = partySends.filter((row) => row._id !== sendId);
+    const sends = partySends.filter(
+      (row) => row._id !== sendId && (send.campaignId === undefined || row.campaignId !== send.campaignId),
+    );
     const includeAlreadySent = campaign?.includeAlreadySent === true;
     if (send.channel === "whatsapp") {
-      await dispatchWhatsApp(ctx, send, party, guests, sends, { includeAlreadySent, limit });
+      await dispatchWhatsApp(ctx, kind, send, party, guests, sends, { includeAlreadySent, limit });
       return null;
     }
 
