@@ -109,6 +109,8 @@ function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: numb
     }
   }
 
+  const canSend = text.trim() !== "" && !sending;
+
   return (
     <form
       aria-label="Reply on WhatsApp"
@@ -125,9 +127,21 @@ function ReplyBox({ phone, lastInboundAt }: { phone: string; lastInboundAt: numb
         readOnly={sending}
         value={text}
         onChange={(event) => setText(event.target.value)}
+        enterKeyHint="send"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          const box = event.currentTarget;
+          if (event.metaKey || event.ctrlKey) {
+            box.setRangeText("\n", box.selectionStart, box.selectionEnd, "end");
+            setText(box.value);
+          } else if (canSend) {
+            box.form?.requestSubmit();
+          }
+        }}
         className="max-h-40 min-h-9 resize-none bg-background py-1.5 md:text-[13px]"
       />
-      <Button type="submit" size="sm" disabled={text.trim() === "" || sending}>
+      <Button type="submit" size="sm" disabled={!canSend}>
         {sending ? <Spinner /> : null}
         Send
       </Button>

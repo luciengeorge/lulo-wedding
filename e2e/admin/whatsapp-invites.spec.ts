@@ -371,9 +371,14 @@ test.describe("the WhatsApp inbox", () => {
     await expect(conversation.getByText("See you there!", { exact: true })).toBeVisible();
     await expect(badge).toHaveCount(0);
 
-    await conversation.getByRole("textbox", { name: "Your reply" }).fill("Lovely, thank you");
-    await conversation.getByRole("button", { name: "Send", exact: true }).click();
+    const box = conversation.getByRole("textbox", { name: "Your reply" });
+    await box.fill("Lovely,");
+    await box.press("ControlOrMeta+Enter");
+    await box.pressSequentially("thank you");
+    await expect(box).toHaveValue("Lovely,\nthank you");
+    await box.press("Enter");
     await expect(conversation.getByText("Lovely, thank you", { exact: true })).toBeVisible();
+    await expect(box).toHaveValue("");
     await expect(conversation.getByText("Sent", { exact: true })).toBeVisible();
 
     await openAdmin(page, "/admin?view=board");
@@ -404,12 +409,12 @@ test.describe("the WhatsApp inbox", () => {
     await expect(conversation.getByRole("textbox")).toHaveCount(0);
   });
 
-  test("a number we never messaged shows as unknown, with its last digits", async ({ page }) => {
+  test("a number we never messaged shows as its number", async ({ page }) => {
     await backend.feedWhatsAppWebhook(inbound("19055550167", "wamid.E2E3", Date.now(), text("Who is this?")));
 
     await openMessages(page);
     const row = page.getByRole("navigation", { name: "Conversations" }).getByRole("link");
-    await expect(row).toContainText("Unknown number …167");
+    await expect(row).toContainText("+1 905 555 0167");
     await expect(row).toContainText("Who is this?");
   });
 

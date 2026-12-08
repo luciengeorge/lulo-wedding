@@ -97,6 +97,29 @@ describe("Conversation: replying", () => {
     await waitFor(() => expect(box).toHaveValue(""));
   });
 
+  it("sends on Enter, and does nothing on Enter while the box is empty", async () => {
+    show([row()]);
+    const box = screen.getByRole("textbox", { name: "Your reply" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(mocks.reply).not.toHaveBeenCalled();
+
+    fireEvent.change(box, { target: { value: "Lovely" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(mocks.reply).toHaveBeenCalledWith({ phone: PHONE, text: "Lovely" }));
+  });
+
+  it.each(["metaKey", "ctrlKey"])("adds a new line at the caret on %s+Enter, without sending", (modifier) => {
+    show([row()]);
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your reply" });
+    fireEvent.change(box, { target: { value: "Hi there" } });
+    box.setSelectionRange(2, 2);
+    fireEvent.keyDown(box, { key: "Enter", [modifier]: true });
+
+    expect(box).toHaveValue("Hi\n there");
+    expect(box.selectionStart).toBe(3);
+    expect(mocks.reply).not.toHaveBeenCalled();
+  });
+
   it("shows an error and keeps the text when the send is refused", async () => {
     mocks.reply.mockRejectedValueOnce(new Error("Window closed"));
     show([row()]);
