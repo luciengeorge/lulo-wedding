@@ -1,9 +1,18 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { AdminTab } from "@/lib/schemas/admin-search";
+
+import type { GuestListTableMeta } from "./guest-list-table";
 import type { PartyRow } from "./party-row";
 
-import { GuestListTable, GuestListTableSkeleton, useGuestListTable, useRowWindow } from "./guest-list-table";
+import {
+  GuestCardList,
+  GuestListTable,
+  GuestListTableSkeleton,
+  useGuestListTable,
+  useRowWindow,
+} from "./guest-list-table";
 
 /**
  * /admin cannot be opened by hand without a signed-in allowlisted account, so
@@ -110,13 +119,19 @@ function scrollToEnd() {
 function Harness({
   rows,
   onEdit = vi.fn(),
+  onStep,
   selectionDisabled,
+  tab,
+  cards = false,
 }: {
   rows: PartyRow[];
   onEdit?: (party: PartyRow) => void;
+  onStep?: GuestListTableMeta["onStep"];
   selectionDisabled?: boolean;
+  tab?: AdminTab;
+  cards?: boolean;
 }) {
-  const table = useGuestListTable(rows, { siteUrl: "https://lauralucien.com", onEdit, selectionDisabled });
+  const table = useGuestListTable(rows, { siteUrl: "https://lauralucien.com", onEdit, onStep, selectionDisabled }, tab);
   const rowWindow = useRowWindow(table);
 
   return (
@@ -148,6 +163,9 @@ function Harness({
         Brunch or uninvited
       </button>
       <output aria-label="Filtered count">{table.getFilteredRowModel().rows.length}</output>
+      <output aria-label="Tab counts">
+        {JSON.stringify(Object.fromEntries(table.getColumn("status")?.getFacetedUniqueValues() ?? []))}
+      </output>
       <output aria-label="Rendered count">{rowWindow.visibleCount}</output>
       <output aria-label="Selected ids">
         {table
@@ -155,7 +173,11 @@ function Harness({
           .rows.map((row) => row.id)
           .join(",")}
       </output>
-      <GuestListTable table={table} rowWindow={rowWindow} />
+      {cards ? (
+        <GuestCardList table={table} rowWindow={rowWindow} />
+      ) : (
+        <GuestListTable table={table} rowWindow={rowWindow} />
+      )}
     </>
   );
 }
@@ -164,7 +186,7 @@ function filteredCount(): number {
   return Number(screen.getByLabelText("Filtered count").textContent);
 }
 
-/** The PARTY cell of each body row, in the order the table rendered them. */
+/** The GUEST cell of each body row, in the order the table rendered them. */
 function partyNames(): string[] {
   return screen
     .getAllByRole("row")
@@ -262,15 +284,15 @@ describe("GuestListTable rendering", () => {
     expect(screen.getByText("2 coming of 4")).toBeInTheDocument();
   });
 
-  it("offers preview, copy-link and edit on every row, and edit reaches the page", () => {
+  it("offers preview, copy-link and edit in every row's menu, and edit reaches the page", async () => {
     const onEdit = vi.fn();
     render(<Harness rows={[base]} onEdit={onEdit} />);
 
-    const row = screen.getAllByRole("row")[1];
+    fireEvent.click(screen.getByRole("button", { name: "More for Rae & Cherif Haddad" }));
     // By party id, never the token: the token is the guest's own link.
-    expect(within(row!).getByRole("link", { name: "Preview" })).toHaveAttribute("href", `/?as=${base._id}`);
-    expect(within(row!).getByRole("button", { name: "Copy link" })).toBeInTheDocument();
-    fireEvent.click(within(row!).getByRole("button", { name: "Edit" }));
+    expect(await screen.findByRole("menuitem", { name: "Preview" })).toHaveAttribute("href", `/?as=${base._id}`);
+    expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     expect(onEdit).toHaveBeenCalledWith(base);
   });
 
@@ -279,19 +301,32 @@ describe("GuestListTable rendering", () => {
     expect(screen.getByTitle("Brunch")).toBeInTheDocument();
   });
 
-  it("says how a party was invited", () => {
-    render(
-      <Harness
-        rows={[
-          party({ invitedVia: "both" }, "p1"),
-          party({ displayName: "Marc", invitedVia: "whatsapp" }, "p2"),
-          party({ displayName: "Sami" }, "p3"),
-        ]}
-      />,
+  it("says where each party is, how and by whom, with the row's one next step", () => {
+    const onStep = vi.fn();
+    const now = Date.now();
+    const read = party(
+      {
+        displayName: "Amal",
+        invitationArrived: true,
+        latestInvite: { channel: "whatsapp", status: "read", at: now - 4 * 24 * 60 * 60 * 1000, sentBy: "Sam" },
+      },
+      "p1",
     );
-    expect(screen.getByText("Email + WhatsApp")).toBeInTheDocument();
-    expect(screen.getByText("WhatsApp")).toBeInTheDocument();
-    expect(screen.getByText("Not yet")).toBeInTheDocument();
+    const bounced = party(
+      { displayName: "Sami", inviteFailed: true, latestInvite: { channel: "email", status: "bounced", at: now } },
+      "p2",
+    );
+    render(<Harness rows={[read, bounced]} onStep={onStep} />);
+
+    expect(screen.getByText("Read it, no reply yet")).toBeInTheDocument();
+    expect(screen.getByText(/WhatsApp · sent by Sam ·/)).toHaveTextContent("4 days ago");
+    expect(screen.getByRole("img", { name: "Sent: done, Arrived: done, Seen: done, Replied: waiting" })).toBeVisible();
+    expect(screen.getByText("Didn't arrive (email bounced)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send reminder: Amal Haddad" }));
+    expect(onStep).toHaveBeenCalledWith(read, { kind: "sendReminder" });
+    fireEvent.click(screen.getByRole("button", { name: "Fix the email: Sami Haddad" }));
+    expect(onStep).toHaveBeenLastCalledWith(bounced, { kind: "fixEmail" });
   });
 
   it("shows when a party last opened their link, exact time on hover", () => {
@@ -324,9 +359,9 @@ describe("GuestListTable search, filter and sort", () => {
     expect(third).toContain("Zeidan");
   });
 
-  it("reverses the order when the PARTY header is clicked, and never drops to unsorted", () => {
+  it("reverses the order when the GUEST header is clicked, and never drops to unsorted", () => {
     render(<Harness rows={rows} />);
-    const header = screen.getByRole("button", { name: /Party/ });
+    const header = screen.getByRole("button", { name: /^Guest/ });
 
     fireEvent.click(header);
     expect(partyNames()[0]).toContain("Zeidan");
@@ -457,6 +492,65 @@ const manyRows = Array.from({ length: 150 }, (_, index) =>
   ),
 );
 
+describe("GuestListTable tabs", () => {
+  const now = Date.now();
+  const waiting = {
+    invitationArrived: true,
+    latestInvite: { channel: "email" as const, status: "sent" as const, at: now },
+  };
+  const mixed = [
+    party({ displayName: "Uninvited", who: "laura" }, "p1"),
+    party({ displayName: "Waiting", who: "laura", ...waiting }, "p2"),
+    party({ displayName: "Lucien's", who: "lucien", ...waiting }, "p3"),
+    party({ displayName: "Done", respondedAt: now }, "p4"),
+  ];
+
+  it("shows only the tab's rows, and counts each tab under the other filters", () => {
+    render(<Harness rows={mixed} tab="waiting" />);
+    expect(partyNames().map((name) => name.replace("Haddad", ""))).toEqual(["Lucien's", "Waiting"]);
+    expect(JSON.parse(screen.getByLabelText("Tab counts").textContent ?? "")).toEqual({
+      needInviting: 1,
+      waiting: 2,
+      replied: 1,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Only Laura" }));
+    expect(filteredCount()).toBe(1);
+    expect(JSON.parse(screen.getByLabelText("Tab counts").textContent ?? "")).toEqual({
+      needInviting: 1,
+      waiting: 1,
+      replied: 1,
+    });
+  });
+
+  it("keeps the tab when the other filters are cleared", () => {
+    render(<Harness rows={mixed} tab="waiting" />);
+    fireEvent.click(screen.getByRole("button", { name: "Only Laura" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear whose" }));
+    expect(filteredCount()).toBe(2);
+  });
+});
+
+describe("GuestCardList", () => {
+  it("shows a card per party with its status, labelled dots and a full-width button", () => {
+    const onStep = vi.fn();
+    render(<Harness rows={[party({ displayName: "Amal" }, "p1")]} onStep={onStep} cards />);
+    expect(screen.getByText("Laura's side · 4 seats · Wedding")).toBeInTheDocument();
+    expect(screen.getByText("Not sent yet")).toBeInTheDocument();
+    expect(screen.getByText("Replied")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation: Amal Haddad" }));
+    expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Amal" }), { kind: "sendInvitation" });
+  });
+
+  it("ticks one card, or every card the filters show", () => {
+    render(<Harness rows={[party({ displayName: "Amal" }, "p1"), party({ displayName: "Sami" }, "p2")]} cards />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Amal Haddad" }));
+    expect(screen.getByLabelText("Selected ids")).toHaveTextContent("p1");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 2 matching parties" }));
+    expect(screen.getByLabelText("Selected ids").textContent?.split(",")).toHaveLength(2);
+  });
+});
+
 describe("GuestListTable selection", () => {
   it("selects every matching row beyond the rendered window", () => {
     render(<Harness rows={manyRows} />);
@@ -513,7 +607,7 @@ describe("GuestListTable selection", () => {
   it("keeps selection attached to the party through sorting, searching and refreshed data", () => {
     const { rerender } = render(<Harness rows={rows} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Marc Zeidan" }));
-    fireEvent.click(screen.getByRole("button", { name: /Party/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Guest/ }));
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "nayla" } });
     expect(screen.getByLabelText("Selected ids").textContent).toBe("p2");
     rerender(<Harness rows={[...rows].reverse()} />);
@@ -543,7 +637,7 @@ describe("GuestListTableSkeleton", () => {
 
   it("keeps the real headers, so only the cells are placeholders", () => {
     render(<GuestListTableSkeleton rows={3} />);
-    expect(screen.getByRole("columnheader", { name: "Party" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Guest" })).toBeInTheDocument();
     expect(screen.getAllByRole("row")).toHaveLength(1 + 1 + 3);
   });
 
@@ -597,7 +691,7 @@ describe("GuestListTable infinite scroll", () => {
     scrollToEnd();
     expect(partyNames()).toHaveLength(120);
 
-    fireEvent.click(screen.getByRole("button", { name: /Party/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Guest/ }));
     expect(partyNames()).toHaveLength(60);
   });
 

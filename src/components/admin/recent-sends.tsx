@@ -11,18 +11,25 @@ const KIND_LABEL = { invite: "Invitation", reminder: "Reminder" } as const;
 /** Enough to see the run in progress and the one before. Older runs live on each party's timeline. */
 const SHOWN = 3;
 
-export function RecentSends() {
+/**
+ * The latest runs on the dashboard. On the guest list, `running` keeps only a
+ * run still going, so one that spans days stays in sight where it was started.
+ */
+export function RecentSends({ running = false }: { running?: boolean }) {
   const campaigns = useQuery(api.admin.campaigns, {});
-  if (!campaigns || campaigns.length === 0) return null;
+  const shown = running
+    ? (campaigns ?? []).filter((campaign) => campaign.status === "sending")
+    : (campaigns ?? []).slice(0, SHOWN);
+  if (shown.length === 0) return null;
 
   return (
     <section
-      aria-label="Recent sends"
+      aria-label={running ? "Sending now" : "Recent sends"}
       className="flex flex-col gap-1.5 rounded-[9px] border border-[#E4E4E7] px-3 py-2 text-[12.5px]"
     >
-      <h2 className="text-[12px] text-[#71717A]">Recent sends</h2>
+      <h2 className="text-[12px] text-[#71717A]">{running ? "Sending now" : "Recent sends"}</h2>
       <ul className="flex flex-col gap-1.5">
-        {campaigns.slice(0, SHOWN).map((campaign) => (
+        {shown.map((campaign) => (
           <li
             key={campaign.campaignId}
             className="flex flex-wrap items-center gap-x-3 gap-y-1"

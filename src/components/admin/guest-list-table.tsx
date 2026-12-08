@@ -1,8 +1,14 @@
-import type { FilterFn, SortFn } from "@tanstack/react-table";
+import type { ColumnFiltersState, FilterFn, SortFn, Updater } from "@tanstack/react-table";
 
+import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  columnFacetingFeature,
   columnFilteringFeature,
+  columnVisibilityFeature,
   createColumnHelper,
+  createFacetedRowModel,
+  createFacetedUniqueValues,
   createFilteredRowModel,
   createSortedRowModel,
   globalFilteringFeature,
@@ -11,12 +17,19 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import type { InvitedToFilter, InvitedViaFilter, RsvpState } from "@/lib/party-filters";
+import type { InvitedToFilter, InvitedViaFilter, NextStep, RsvpState } from "@/lib/party-filters";
+import type { AdminTab } from "@/lib/schemas/admin-search";
 
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   foldForSearch,
@@ -25,12 +38,16 @@ import {
   matchesInvitedVia,
   partySearchText,
   RSVP_LABEL,
+  statusOf,
+  tabOf,
 } from "@/lib/party-filters";
-import { INVITE_EVENTS, INVITED_VIA_LABEL, LINK_LABEL, WAVE_LABEL, WHO_LABEL } from "@/lib/party-labels";
+import { INVITE_EVENTS, LINK_LABEL, WAVE_LABEL, WHO_LABEL } from "@/lib/party-labels";
+import { cn } from "@/lib/utils";
 
 import type { PartyRow } from "./party-row";
 
-import { RelativeTime } from "./relative-time";
+import { LabelledDots, NextStepButton, StatusDots, StatusDotsHeader, StatusLine, StatusPill } from "./party-status";
+import { RelativeTime, useNow } from "./relative-time";
 
 /**
  * The guest list itself, on TanStack Table.
@@ -54,12 +71,16 @@ import { RelativeTime } from "./relative-time";
 export type GuestListTableMeta = {
   siteUrl: string;
   onEdit: (party: PartyRow) => void;
+  /** The row's next-step button was pressed. */
+  onStep?: (party: PartyRow, step: NextStep) => void;
   selectionDisabled?: boolean;
 };
 
 type GuestListColumnMeta = {
-  width: number;
+  width?: number;
   align?: "right";
+  /** Lets the cell wrap instead of cutting its text short. */
+  wrap?: boolean;
 };
 
 /** Attending first, then who still might come, then the settled negatives. */
@@ -92,6 +113,10 @@ const filterByInvitedTo: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId
 const filterByInvitedVia: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId, value) =>
   matchesInvitedVia(row.original, selectedValues(value) as InvitedViaFilter[]);
 
+/** The tab, held as this lane's filter because this lane is what the tabs sort by. */
+const filterByTab: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId, value) =>
+  value === undefined || tabOf(row.original) === value;
+
 /** One string per row, matched as a substring. Accents are folded on both sides. */
 const filterBySearch: FilterFn<GuestListFeatures, PartyRow> = (row, _columnId, value) => {
   const needle = foldForSearch(String(value ?? ""));
@@ -105,6 +130,11 @@ const features = tableFeatures({
   columnFilteringFeature,
   filteredRowModel: createFilteredRowModel(),
   globalFilteringFeature,
+  // The tab counts: rows per tab under every other filter but the tab's own.
+  columnFacetingFeature,
+  facetedRowModel: createFacetedRowModel(),
+  facetedUniqueValues: createFacetedUniqueValues(),
+  columnVisibilityFeature,
   columnMeta: {} as GuestListColumnMeta,
   tableMeta: {} as GuestListTableMeta,
 });
@@ -151,8 +181,8 @@ const columns = helper.columns([
   // families by surname even though the name is the line they read.
   helper.accessor((party) => foldForSearch(`${party.surname} ${party.displayName}`), {
     id: "party",
-    header: "Party",
-    meta: { width: 230 },
+    header: "Guest",
+    meta: { width: 210 },
     sortDescFirst: false,
     enableColumnFilter: false,
     enableGlobalFilter: true,
@@ -164,6 +194,76 @@ const columns = helper.columns([
         )}
       </div>
     ),
+  }),
+
+  // The effective invite, so a party where the couple asked two of five to the
+  // brunch shows the brunch chip even though the party's own flag is off.
+  helper.accessor((party) => INVITE_EVENTS.filter((event) => party.invitedTo[event.key]).length, {
+    id: "invitedTo",
+    header: "Invited to",
+    meta: { width: 170 },
+    enableSorting: false,
+    filterFn: filterByInvitedTo,
+    enableGlobalFilter: false,
+    // A party invited to nothing gets a holding page instead of the RSVP, so it
+    // is flagged here for the couple to catch before the link goes out.
+    cell: ({ row }) => {
+      const events = INVITE_EVENTS.filter((event) => row.original.invitedTo[event.key]);
+      return (
+        <div className="flex items-center gap-1">
+          {events.map((event) => (
+            <span
+              key={event.flag}
+              title={event.label}
+              className="flex h-[21px] items-center rounded-[5px] bg-[#F4F4F5] px-1.5 text-[10.5px] font-medium text-[#52525B]"
+            >
+              {event.chip}
+            </span>
+          ))}
+          {events.length === 0 ? (
+            <span
+              title="Invited to no events yet. Their link shows a holding page, not the RSVP."
+              className="flex h-[21px] items-center rounded-[5px] bg-[#FEF3C7] px-1.5 text-[10.5px] font-medium text-[#92400E]"
+            >
+              No events
+            </span>
+          ) : null}
+        </div>
+      );
+    },
+  }),
+
+  helper.accessor((party) => tabOf(party), {
+    id: "status",
+    header: "Where it's at",
+    meta: { width: 280 },
+    enableSorting: false,
+    filterFn: filterByTab,
+    enableGlobalFilter: false,
+    cell: ({ row }) => <StatusCell party={row.original} />,
+  }),
+
+  helper.display({
+    id: "dots",
+    header: () => <StatusDotsHeader />,
+    meta: { width: 252 },
+    cell: ({ row }) => <DotsCell party={row.original} />,
+  }),
+
+  helper.display({
+    id: "next",
+    header: "What to do",
+    meta: { width: 190, wrap: true },
+    cell: ({ row, table }) => <NextStepCell party={row.original} meta={table.options.meta} />,
+  }),
+
+  // Beside the row's button rather than at the far end, so it is in reach
+  // without scrolling past the details lanes that follow.
+  helper.display({
+    id: "actions",
+    header: () => <span className="sr-only">More</span>,
+    meta: { width: 56, align: "right" },
+    cell: ({ row, table }) => <RowActions party={row.original} meta={table.options.meta} />,
   }),
 
   helper.accessor("headCount", {
@@ -219,43 +319,6 @@ const columns = helper.columns([
     },
   ),
 
-  // The effective invite, so a party where the couple asked two of five to the
-  // brunch shows the brunch chip even though the party's own flag is off.
-  helper.accessor((party) => INVITE_EVENTS.filter((event) => party.invitedTo[event.key]).length, {
-    id: "invitedTo",
-    header: "Invited to",
-    meta: { width: 190 },
-    enableSorting: false,
-    filterFn: filterByInvitedTo,
-    enableGlobalFilter: false,
-    // A party invited to nothing gets a holding page instead of the RSVP, so it
-    // is flagged here for the couple to catch before the link goes out.
-    cell: ({ row }) => {
-      const events = INVITE_EVENTS.filter((event) => row.original.invitedTo[event.key]);
-      return (
-        <div className="flex items-center gap-1">
-          {events.map((event) => (
-            <span
-              key={event.flag}
-              title={event.label}
-              className="flex h-[21px] items-center rounded-[5px] bg-[#F4F4F5] px-1.5 text-[10.5px] font-medium text-[#52525B]"
-            >
-              {event.chip}
-            </span>
-          ))}
-          {events.length === 0 ? (
-            <span
-              title="Invited to no events yet. Their link shows a holding page, not the RSVP."
-              className="flex h-[21px] items-center rounded-[5px] bg-[#FEF3C7] px-1.5 text-[10.5px] font-medium text-[#92400E]"
-            >
-              No events
-            </span>
-          ) : null}
-        </div>
-      );
-    },
-  }),
-
   helper.accessor((party) => party.rsvp.state, {
     id: "rsvp",
     header: "RSVP",
@@ -265,26 +328,6 @@ const columns = helper.columns([
     enableColumnFilter: false,
     enableGlobalFilter: false,
     cell: ({ row }) => <span className={RSVP_CLASS[row.original.rsvp.state]}>{rsvpText(row.original)}</span>,
-  }),
-
-  // A bounce sits under the channel rather than in a lane of its own: it is
-  // rare, and a column blank on 395 rows is width the table cannot spare.
-  helper.accessor((party) => (party.invitedVia ? INVITED_VIA_LABEL[party.invitedVia] : ""), {
-    id: "invitedVia",
-    header: "Invited via",
-    meta: { width: 140 },
-    enableSorting: false,
-    filterFn: filterByInvitedVia,
-    enableGlobalFilter: false,
-    cell: ({ row }) => (
-      <div className="flex flex-col gap-px">
-        {row.original.invitedVia ? (
-          <span className="truncate text-[#52525B]">{INVITED_VIA_LABEL[row.original.invitedVia]}</span>
-        ) : (
-          <span className="text-[#C4C4C8]">Not yet</span>
-        )}
-      </div>
-    ),
   }),
 
   // Never-seen sorts as the oldest possible visit, so "most recent first" puts
@@ -314,16 +357,20 @@ const columns = helper.columns([
     cell: (info) => <span className="text-[#52525B]">{info.getValue()}</span>,
   }),
 
-  helper.display({
-    id: "actions",
-    header: "Actions",
-    meta: { width: 176, align: "right" },
-    cell: ({ row, table }) => <RowActions party={row.original} meta={table.options.meta} />,
+  // Never shown: the lane the Filters popover's "Invited via" filters on.
+  helper.accessor((party) => party.invitedVia ?? "", {
+    id: "invitedVia",
+    enableSorting: false,
+    filterFn: filterByInvitedVia,
+    enableGlobalFilter: false,
   }),
 ]);
 
+const HIDDEN = { invitedVia: false };
+const shownColumns = columns.filter((column) => !(column.id && column.id in HIDDEN));
+
 /** The lanes only hold if the table is at least as wide as their sum. */
-const TABLE_WIDTH = columns.reduce((sum, column) => sum + (column.meta?.width ?? 0), 0);
+const TABLE_WIDTH = shownColumns.reduce((sum, column) => sum + (column.meta?.width ?? 0), 0);
 
 /** Convex hands back `undefined` until the query resolves; a fresh `[]` each render
  *  would invalidate every data-dependent row model. */
@@ -359,7 +406,19 @@ function rsvpText(party: PartyRow): string {
  * toolbar and the footer, which live up there, re-render on table state changes
  * and can read `table.state` directly.
  */
-export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListTableMeta) {
+export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListTableMeta, tab: AdminTab = "all") {
+  // The tab is owned by the URL and the other filters by this state. Together
+  // they are the table's filters, so the toolbar still reads one place.
+  const [filters, setFilters] = useState<ColumnFiltersState>([]);
+  const columnFilters = useMemo(
+    () => (tab === "all" ? filters : [...filters, { id: "status", value: tab }]),
+    [filters, tab],
+  );
+  const onColumnFiltersChange = (updater: Updater<ColumnFiltersState>) => {
+    const next = typeof updater === "function" ? updater(columnFilters) : updater;
+    setFilters(next.filter((filter) => filter.id !== "status"));
+  };
+
   return useTable({
     features,
     columns,
@@ -370,13 +429,55 @@ export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListT
     // Headers toggle asc <-> desc only. The third click would otherwise drop the
     // list back to insertion order, which for a guest list reads as "broken".
     enableSortingRemoval: false,
-    initialState: { sorting: [{ id: "party", desc: false }] },
+    initialState: { sorting: [{ id: "party", desc: false }], columnVisibility: HIDDEN },
+    state: { columnFilters },
+    onColumnFiltersChange,
   });
 }
 
 export type GuestListTableInstance = ReturnType<typeof useGuestListTable>;
 
-function RowActions({ party, meta }: { party: PartyRow; meta: GuestListTableMeta | undefined }) {
+function StatusCell({ party }: { party: PartyRow }) {
+  const now = useNow();
+  const status = statusOf(party, now);
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <StatusPill status={status} />
+      <StatusLine party={party} status={status} now={now} className="max-w-full" />
+    </div>
+  );
+}
+
+function DotsCell({ party }: { party: PartyRow }) {
+  return <StatusDots dots={statusOf(party, useNow()).dots} />;
+}
+
+const nameOf = (party: PartyRow) => `${party.displayName} ${party.surname}`.trim();
+
+function NextStepCell({
+  party,
+  meta,
+  wide,
+}: {
+  party: PartyRow;
+  meta: GuestListTableMeta | undefined;
+  wide?: boolean;
+}) {
+  const next = statusOf(party, useNow()).next;
+  return <NextStepButton next={next} name={nameOf(party)} wide={wide} onPress={() => meta?.onStep?.(party, next)} />;
+}
+
+const MENU_ITEM_CLASS = "h-8 text-[12.5px] focus:bg-[#F4F4F5] focus:text-[#18181B]";
+
+function RowActions({
+  party,
+  meta,
+  className,
+}: {
+  party: PartyRow;
+  meta: GuestListTableMeta | undefined;
+  className?: string;
+}) {
   if (!meta) return null;
 
   const handleCopyLink = async () => {
@@ -393,31 +494,32 @@ function RowActions({ party, meta }: { party: PartyRow; meta: GuestListTableMeta
   };
 
   return (
-    <div className="flex items-center justify-end gap-2.5">
-      {/* The home page as this party sees it. By id, not token, so the preview never puts their link in a URL. */}
-      <a
-        href={`/?as=${party._id}`}
-        target="_blank"
-        rel="noopener"
-        className="text-[12.5px] text-[#52525B] underline-offset-4 hover:underline"
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`More for ${nameOf(party)}`}
+        className={cn(
+          "inline-flex size-8 items-center justify-center rounded-md text-[#71717A] outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA]",
+          className,
+        )}
       >
-        Preview
-      </a>
-      <button
-        type="button"
-        onClick={() => void handleCopyLink()}
-        className="text-[12.5px] text-[#52525B] underline-offset-4 hover:underline"
-      >
-        Copy link
-      </button>
-      <button
-        type="button"
-        onClick={() => meta.onEdit(party)}
-        className="text-[12.5px] text-[#52525B] underline-offset-4 hover:underline"
-      >
-        Edit
-      </button>
-    </div>
+        <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={2} aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-36 bg-[#FFFFFF] text-[#18181B] ring-[#E4E4E7]">
+        {/* The home page as this party sees it. By id, not token, so the preview never puts their link in a URL. */}
+        <DropdownMenuItem
+          className={MENU_ITEM_CLASS}
+          render={<a href={`/?as=${party._id}`} target="_blank" rel="noopener" />}
+        >
+          Preview
+        </DropdownMenuItem>
+        <DropdownMenuItem className={MENU_ITEM_CLASS} onClick={() => void handleCopyLink()}>
+          Copy link
+        </DropdownMenuItem>
+        <DropdownMenuItem className={MENU_ITEM_CLASS} onClick={() => meta.onEdit(party)}>
+          Edit
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -435,14 +537,14 @@ export function GuestListTableSkeleton({ rows = 8 }: { rows?: number }) {
     <div className="overflow-x-auto rounded-[9px] border border-[#E4E4E7]" aria-busy>
       <table className="w-full table-fixed border-collapse" style={{ minWidth: TABLE_WIDTH }}>
         <colgroup>
-          {columns.map((column, index) => (
+          {shownColumns.map((column, index) => (
             <col key={column.id ?? index} style={{ width: column.meta?.width }} />
           ))}
         </colgroup>
 
         <thead>
           <tr className="h-[38px] bg-[#FAFAFA]">
-            {columns.map((column, index) => (
+            {shownColumns.map((column, index) => (
               <th
                 key={column.id ?? index}
                 scope="col"
@@ -458,11 +560,11 @@ export function GuestListTableSkeleton({ rows = 8 }: { rows?: number }) {
 
         <tbody>
           <tr className="sr-only">
-            <td colSpan={columns.length}>Loading the guest list</td>
+            <td colSpan={shownColumns.length}>Loading the guest list</td>
           </tr>
           {Array.from({ length: rows }, (_, row) => (
-            <tr key={row} className="h-[52px] border-b border-[#F4F4F5] last:border-b-0">
-              {columns.map((column, index) => (
+            <tr key={row} className="h-[64px] border-b border-[#F4F4F5] last:border-b-0">
+              {shownColumns.map((column, index) => (
                 <td key={column.id ?? index} className="px-3.5">
                   <SkeletonCell columnId={column.id} />
                 </td>
@@ -496,13 +598,15 @@ function SkeletonCell({ columnId }: { columnId: string | undefined }) {
           <Skeleton className="h-[21px] w-14 rounded-[5px]" />
         </div>
       );
-    case "actions":
+    case "status":
       return (
-        <div className="flex items-center justify-end gap-2.5">
-          <Skeleton className="h-3 w-14" />
-          <Skeleton className="h-3 w-7" />
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-5 w-[60%] rounded-full" />
+          <Skeleton className="h-2.5 w-[75%]" />
         </div>
       );
+    case "actions":
+      return <Skeleton className="ml-auto h-3 w-5" />;
     default:
       return <Skeleton className="h-3 w-[70%]" />;
   }
@@ -557,10 +661,9 @@ export function useRowWindow(table: GuestListTableInstance): RowWindow {
 
 const SORT_GLYPH = { asc: "↑", desc: "↓" } as const;
 
-export function GuestListTable({ table, rowWindow }: { table: GuestListTableInstance; rowWindow: RowWindow }) {
-  const { visibleCount, hasMore, showMore } = rowWindow;
-  const rows = table.getRowModel().rows.slice(0, visibleCount);
-  const sentinelRef = useRef<HTMLTableRowElement>(null);
+/** Grows the window when its sentinel scrolls into view. */
+function useSentinel<T extends Element>({ visibleCount, hasMore, showMore }: RowWindow) {
+  const sentinelRef = useRef<T>(null);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -580,14 +683,30 @@ export function GuestListTable({ table, rowWindow }: { table: GuestListTableInst
     return () => observer.disconnect();
   }, [hasMore, showMore, visibleCount]);
 
+  return sentinelRef;
+}
+
+export function GuestListTable({
+  table,
+  rowWindow,
+  empty = "No parties match these filters.",
+}: {
+  table: GuestListTableInstance;
+  rowWindow: RowWindow;
+  empty?: string;
+}) {
+  const { visibleCount, hasMore } = rowWindow;
+  const rows = table.getRowModel().rows.slice(0, visibleCount);
+  const sentinelRef = useSentinel<HTMLTableRowElement>(rowWindow);
+  const leafColumns = table.getVisibleLeafColumns();
+
   return (
-    // The lanes are fixed and total ~1440px, so on a phone this scrolls sideways.
-    // That is the honest behaviour for a table of this shape: squeezing eleven
-    // columns into 390px would make every one of them unreadable.
+    // The lanes are fixed. The ones that say where each party is come first and
+    // fit a laptop; the details after them scroll sideways.
     <div className="overflow-x-auto rounded-[9px] border border-[#E4E4E7]">
       <table className="w-full table-fixed border-collapse" style={{ minWidth: TABLE_WIDTH }}>
         <colgroup>
-          {table.getAllLeafColumns().map((column) => (
+          {leafColumns.map((column) => (
             <col key={column.id} style={{ width: column.columnDef.meta?.width }} />
           ))}
         </colgroup>
@@ -605,9 +724,10 @@ export function GuestListTable({ table, rowWindow }: { table: GuestListTableInst
                     key={header.id}
                     scope="col"
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
-                    className={`px-3.5 text-[11px] font-medium tracking-[0.03em] text-[#71717A] uppercase ${
-                      alignRight ? "text-right" : "text-left"
-                    }`}
+                    className={cn(
+                      "px-3.5 text-[11px] font-medium tracking-[0.03em] text-[#71717A] uppercase",
+                      alignRight ? "text-right" : "text-left",
+                    )}
                   >
                     {header.column.getCanSort() ? (
                       <button
@@ -632,17 +752,24 @@ export function GuestListTable({ table, rowWindow }: { table: GuestListTableInst
 
         <tbody>
           {rows.length === 0 ? (
-            <tr className="h-[52px]">
-              <td colSpan={table.getAllLeafColumns().length} className="px-3.5 text-[13px] text-[#A1A1AA]">
-                No parties match these filters.
+            <tr className="h-[64px]">
+              <td colSpan={leafColumns.length} className="px-3.5 text-[13px] text-[#A1A1AA]">
+                {empty}
               </td>
             </tr>
           ) : null}
 
           {rows.map((row) => (
-            <tr key={row.id} className="h-[52px] border-b border-[#F4F4F5] last:border-b-0 hover:bg-[#FCFCFC]">
-              {row.getAllCells().map((cell) => (
-                <td key={cell.id} className="truncate px-3.5 text-[13px]">
+            <tr key={row.id} className="h-[64px] border-b border-[#F4F4F5] last:border-b-0 hover:bg-[#FCFCFC]">
+              {row.getVisibleCells().map((cell) => (
+                <td
+                  key={cell.id}
+                  className={cn(
+                    "px-3.5 text-[13px]",
+                    cell.column.columnDef.meta?.wrap ? "leading-[18px]" : "truncate",
+                    cell.column.id === "actions" && "px-2 text-right",
+                  )}
+                >
                   <table.FlexRender cell={cell} />
                 </td>
               ))}
@@ -650,14 +777,123 @@ export function GuestListTable({ table, rowWindow }: { table: GuestListTableInst
           ))}
 
           {/* Sentinel, not a row: zero height and no border so it cannot disturb
-              the 52px rhythm or the fixed lanes above it. */}
+              the row rhythm or the fixed lanes above it. */}
           {hasMore ? (
             <tr ref={sentinelRef} aria-hidden>
-              <td colSpan={table.getAllLeafColumns().length} className="h-0 p-0" />
+              <td colSpan={leafColumns.length} className="h-0 p-0" />
             </tr>
           ) : null}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+const sideOf = (party: PartyRow) => (party.who === "mutual" ? "Both sides" : `${WHO_LABEL[party.who]}'s side`);
+
+/** "Laura's side · 2 seats · Wedding, Brunch", the line under a phone card's name. */
+function cardFacts(party: PartyRow): string {
+  const seats = `${party.headCount} ${party.headCount === 1 ? "seat" : "seats"}${party.plusOneAllowed ? " +1" : ""}`;
+  const events = INVITE_EVENTS.filter((event) => party.invitedTo[event.key]).map((event) => event.label);
+  return [sideOf(party), seats, events.length > 0 ? events.join(", ") : "No events"].join(" · ");
+}
+
+function PartyCard({
+  party,
+  meta,
+  selected,
+  onSelect,
+}: {
+  party: PartyRow;
+  meta: GuestListTableMeta | undefined;
+  selected: boolean;
+  onSelect: (selected: boolean) => void;
+}) {
+  const now = useNow();
+  const status = statusOf(party, now);
+  return (
+    <li
+      className={cn(
+        "flex flex-col gap-3 rounded-xl border bg-[#FFFFFF] p-3.5",
+        selected ? "border-[1.5px] border-[#18181B]" : "border-[#E4E4E7]",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <Checkbox
+          aria-label={`Select ${nameOf(party)}`}
+          checked={selected}
+          disabled={meta?.selectionDisabled}
+          onCheckedChange={(checked) => onSelect(checked)}
+          className={cn(SELECTION_CHECKBOX_CLASS, "mt-px size-[22px] rounded-md")}
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[16px] leading-[21px] font-semibold">{nameOf(party)}</span>
+          <span className="text-[13px] leading-[18px] text-[#71717A]">{cardFacts(party)}</span>
+        </div>
+        <RowActions party={party} meta={meta} className="-mt-1 -mr-1.5" />
+      </div>
+      <div className="flex flex-col gap-2.5 pl-[34px]">
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <StatusPill status={status} large />
+          <StatusLine party={party} status={status} now={now} className="max-w-full text-[13px]" />
+        </div>
+        <LabelledDots dots={status.dots} />
+      </div>
+      <NextStepCell party={party} meta={meta} wide />
+    </li>
+  );
+}
+
+/**
+ * The guest list on a phone: one card per party, the status and its button at
+ * full width, instead of a table scrolled sideways. Same table state and the
+ * same window as the table.
+ */
+export function GuestCardList({
+  table,
+  rowWindow,
+  empty = "No parties match these filters.",
+}: {
+  table: GuestListTableInstance;
+  rowWindow: RowWindow;
+  empty?: string;
+}) {
+  const { visibleCount, hasMore } = rowWindow;
+  const rows = table.getRowModel().rows.slice(0, visibleCount);
+  const sentinelRef = useSentinel<HTMLDivElement>(rowWindow);
+  const matching = table.getFilteredRowModel().rows.length;
+  const selectedHere = table.getFilteredSelectedRowModel().rows.length;
+  const meta = table.options.meta;
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {matching > 0 ? (
+        <label className="flex items-center gap-2.5 px-3.5 text-[13px] text-[#52525B]">
+          <Checkbox
+            aria-label={`Select all ${matching} matching parties`}
+            checked={selectedHere === matching}
+            indeterminate={selectedHere > 0 && selectedHere < matching}
+            disabled={meta?.selectionDisabled}
+            onCheckedChange={(checked) => table.toggleAllRowsSelected(checked)}
+            className={cn(SELECTION_CHECKBOX_CLASS, "size-[22px] rounded-md")}
+          />
+          Select all {matching}
+        </label>
+      ) : (
+        <p className="rounded-xl border border-[#E4E4E7] px-3.5 py-4 text-[13px] text-[#A1A1AA]">{empty}</p>
+      )}
+      <ul className="flex flex-col gap-2.5">
+        {rows.map((row) => (
+          <PartyCard
+            key={row.id}
+            party={row.original}
+            meta={meta}
+            selected={row.getIsSelected()}
+            onSelect={(checked) => row.toggleSelected(checked)}
+          />
+        ))}
+      </ul>
+      {hasMore ? <div ref={sentinelRef} aria-hidden className="h-0" /> : null}
     </div>
   );
 }

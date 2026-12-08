@@ -208,7 +208,7 @@ export const STATUS_LABEL: Record<StatusKey, string> = {
   sending: "Sending now",
 };
 
-const STATUS_TONE: Record<StatusKey, StatusTone> = {
+export const STATUS_TONE: Record<StatusKey, StatusTone> = {
   replied: "green",
   emailBounced: "red",
   whatsAppFailed: "red",
