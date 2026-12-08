@@ -143,3 +143,30 @@ describe("redrawCards", () => {
     await expect(t.mutation(api.cards.store.redrawCards, {})).rejects.toThrow("Not authorised");
   });
 });
+
+describe("drawStaleCards", () => {
+  afterEach(() => {
+    delete process.env.E2E_CAPTURE_EMAILS;
+  });
+
+  it("draws the missing and stale cards with nobody signed in, as the cron runs it", async () => {
+    const t = setup();
+    auth.admin = false;
+    await insertParty(t);
+    const stale = await storeFile(t);
+    await insertParty(t, { card: { storageId: stale, name: "Rae & Cherif", art: "old-art" } });
+
+    expect(await t.mutation(internal.cards.store.drawStaleCards, {})).toBe(2);
+    const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.map((job) => job.name)).toEqual(["cards/render:renderCard", "cards/render:renderCard"]);
+  });
+
+  it("leaves test deployments alone", async () => {
+    const t = setup();
+    process.env.E2E_CAPTURE_EMAILS = "1";
+    await insertParty(t);
+
+    expect(await t.mutation(internal.cards.store.drawStaleCards, {})).toBe(0);
+    expect(await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).toHaveLength(0);
+  });
+});
