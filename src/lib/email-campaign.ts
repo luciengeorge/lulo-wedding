@@ -36,5 +36,10 @@ export const SKIP_REASONS = [
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 
+/** Who sent a run, as the guest list says it: the account's first name, else the email before the @. */
+export function senderName(name: string | undefined, email: string): string {
+  return name?.trim().split(/\s+/)[0] || email.split("@")[0];
+}
+
 /** Resend's free plan. A bigger run is warned about, not refused: the couple may be on a paid plan. */
 export const FREE_PLAN_DAILY_LIMIT = 100;

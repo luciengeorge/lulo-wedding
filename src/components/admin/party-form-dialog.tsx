@@ -64,19 +64,27 @@ function toFormValues(party: PartyRow): PartyFormValues {
   };
 }
 
+export type PartyContactField = "contactEmail" | "contactPhone";
+
 export function PartyFormDialog({
   party,
+  focus,
   open,
   onOpenChange,
 }: {
   /** `null` opens the dialog in "add a party" mode. */
   party: PartyRow | null;
+  /** Opens on this field, for the guest list's "Check the number" and "Fix the email". */
+  focus?: PartyContactField;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-[560px]">
+      <DialogContent
+        className="max-h-[90svh] overflow-y-auto sm:max-w-[560px]"
+        initialFocus={focus ? () => document.getElementById(focus) : undefined}
+      >
         {/* Remounting on the target party discards any half-typed edit from the
             previous one, which is cheaper and safer than resetting by hand. */}
         <PartyFormBody key={party?._id ?? "new"} party={party} onDone={() => onOpenChange(false)} />

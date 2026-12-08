@@ -26,11 +26,20 @@ async function select(page: Page, name: string) {
 }
 
 async function openComposer(page: Page) {
-  await page.getByRole("button", { name: "Send email" }).click();
+  await page
+    .getByRole("group", { name: "Selection" })
+    .getByRole("button", { name: /^Send invitation to \d+$/ })
+    .click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radiogroup", { name: "Channel" }).getByRole("radio", { name: "WhatsApp" }).click();
-  await expect(dialog.getByRole("heading", { name: /^WhatsApp \d+ part/ })).toBeVisible();
+  await expect(
+    dialog.getByRole("heading", { name: /^Send (invitations|an invitation) to \d+ guests?$/ }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "What will happen" })).toBeVisible();
   return dialog;
+}
+
+async function openPreviews(dialog: Locator) {
+  await dialog.getByRole("button", { name: "See exactly what they'll get" }).click();
 }
 
 async function openTimeline(page: Page, lane: string, name: string) {
@@ -61,18 +70,22 @@ test.describe("inviting on WhatsApp", () => {
     await select(page, "Bassam Aoun");
     const dialog = await openComposer(page);
 
-    await expect(dialog.getByText("Number quality not known yet · up to 250 people a day")).toBeVisible();
     await expect(
       dialog.getByRole("radiogroup", { name: "Message" }).getByRole("radio", { name: "Invitation" }),
     ).toHaveAttribute("aria-checked", "true");
-    const recipients = dialog.getByRole("region", { name: "Recipients" });
-    await expect(recipients).toContainText("3 numbers in 2 parties will get the invitation");
-    await recipients.getByText("Who gets it").click();
-    await expect(recipients.getByText("+1 416 555 0101, +1 416 555 0102")).toBeVisible();
-    await recipients.getByText("Phone number could not be read").click();
-    await expect(recipients.getByText("not a number", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("All 3 go now.")).toBeVisible();
+    const summary = dialog.getByRole("region", { name: "What will happen" });
+    await expect(summary).toContainText(
+      "2By WhatsAppEach gets their own card with their name on it. 3 numbers in all.",
+    );
+    await expect(summary).toContainText("All 3 go now.");
+    await summary.getByText("By WhatsApp").click();
+    await expect(summary.getByText("Number quality not known yet · up to 250 people a day")).toBeVisible();
+    await expect(summary.getByText("+1 416 555 0101, +1 416 555 0102")).toBeVisible();
+    await expect(summary.getByText("Left out: not a number")).toBeVisible();
+    await expect(summary.getByText("Phone number could not be read")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Send 3 invitations" })).toBeEnabled();
 
+    await openPreviews(dialog);
     await dialog.getByRole("combobox", { name: "Preview for" }).click();
     await page.getByRole("option", { name: "Amal Khalil" }).click();
     const bubble = dialog.getByRole("figure", { name: "WhatsApp message" });
@@ -91,6 +104,7 @@ test.describe("inviting on WhatsApp", () => {
     await openAdmin(page);
     await select(page, "Amal Khalil");
     let dialog = await openComposer(page);
+    await openPreviews(dialog);
     await dialog.getByLabel("Test number").fill("+14165550109");
     await dialog.getByRole("button", { name: "Send test" }).click();
     await expect(page.getByText("Test sent to the number ending 0109")).toBeVisible();
@@ -103,6 +117,7 @@ test.describe("inviting on WhatsApp", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     dialog = await openComposer(page);
+    await openPreviews(dialog);
     await expect(dialog.getByLabel("Test number")).toHaveValue("+14165550109");
   });
 
@@ -125,15 +140,15 @@ test.describe("inviting on WhatsApp", () => {
     const dialog = await openComposer(page);
     await dialog.getByRole("radiogroup", { name: "Message" }).getByRole("radio", { name: "Reminder" }).click();
 
-    const recipients = dialog.getByRole("region", { name: "Recipients" });
-    await expect(recipients).toContainText("1 number in 1 party will get the reminder");
-    await expect(recipients).toContainText("Reminded in the last 7 days");
+    const summary = dialog.getByRole("region", { name: "What will happen" });
+    await expect(summary).toContainText("1By WhatsApp");
+    await expect(summary).toContainText("Skipped: reminded in the last 7 daysBassam Aoun.");
+    await openPreviews(dialog);
     const bubble = dialog.getByRole("figure", { name: "WhatsApp message" });
     await expect(bubble).toContainText("a gentle nudge from Laura & Lucien");
     await expect(bubble.getByRole("img")).toHaveCount(0);
 
-    await dialog.getByRole("button", { name: "Send to 1 number" }).click();
-    await dialog.getByRole("group", { name: "Confirm" }).getByRole("button", { name: "Yes, send to 1 number" }).click();
+    await dialog.getByRole("button", { name: "Send 1 reminder" }).click();
     await expect(
       dialog.getByRole("region", { name: "Progress" }).getByRole("heading", { name: "All sent" }),
     ).toBeVisible({ timeout: 20_000 });
@@ -144,7 +159,7 @@ test.describe("inviting on WhatsApp", () => {
     );
   });
 
-  test("sends each number its own message, and Recent sends says WhatsApp", async ({ page }) => {
+  test("sends each number its own message, and the dashboard's recent sends say WhatsApp", async ({ page }) => {
     await seed([
       party({ token: "e2e-amal", displayName: "Amal", surname: "Khalil", contactPhone: "+14165550101, +14165550102" }),
       party({ token: "e2e-bassam", displayName: "Bassam", surname: "Aoun", contactPhone: "+14165550103" }),
@@ -154,11 +169,8 @@ test.describe("inviting on WhatsApp", () => {
     await select(page, "Amal Khalil");
     await select(page, "Bassam Aoun");
     const dialog = await openComposer(page);
-    await dialog.getByRole("button", { name: "Send to 3 numbers" }).click();
-    const confirm = dialog.getByRole("group", { name: "Confirm" });
-    await expect(confirm).toContainText("Send the invitation on WhatsApp to 3 numbers?");
-    await expect(confirm).toContainText("All 3 go now. You can stop it while it runs.");
-    await confirm.getByRole("button", { name: "Yes, send to 3 numbers" }).click();
+    await expect(dialog.getByRole("region", { name: "What will happen" })).toContainText("All 3 go now.");
+    await dialog.getByRole("button", { name: "Send 3 invitations" }).click();
 
     const progress = dialog.getByRole("region", { name: "Progress" });
     await expect(progress.getByRole("heading", { name: "All sent" })).toBeVisible({ timeout: 20_000 });
@@ -170,6 +182,7 @@ test.describe("inviting on WhatsApp", () => {
     expect((await backend.latestWhatsApp("+14165550103"))?.button).toBe(`e2e-bassam?s=${send._id}`);
 
     await page.keyboard.press("Escape");
+    await openAdmin(page, "/admin/dashboard");
     await expect(page.getByRole("region", { name: "Recent sends" })).toContainText(
       "Invitation on WhatsApp to 3 numbers",
     );
@@ -194,12 +207,11 @@ test.describe("inviting on WhatsApp", () => {
     await openAdmin(page);
     for (const person of people) await select(page, `${person.displayName} ${person.surname}`);
     const dialog = await openComposer(page);
-    await expect(
-      dialog.getByText(new RegExp(`^2 go now\\. 1 goes (tomorrow|on \\w+) from ${laterAt}\\.$`)),
-    ).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "What will happen" })).toContainText(
+      new RegExp(`2 go now\\. 1 goes (tomorrow|on \\w+) from ${laterAt}\\.`),
+    );
 
-    await dialog.getByRole("button", { name: "Send to 3 numbers" }).click();
-    await dialog.getByRole("button", { name: "Yes, send to 3 numbers" }).click();
+    await dialog.getByRole("button", { name: "Send 3 invitations" }).click();
     const statuses = async () =>
       Promise.all(people.map(async (person) => (await backend.activity(person.token)).sends.map((s) => s.status)));
     await expect
@@ -307,9 +319,10 @@ test.describe("inviting on WhatsApp", () => {
     await select(page, "Amal Khalil");
     const dialog = await openComposer(page);
     await expect(dialog.getByRole("note")).toContainText("1 card not ready");
-    const send = dialog.getByRole("button", { name: "Send to 1 number" });
+    const send = dialog.getByRole("button", { name: "Send 1 invitation" });
     await expect(send).toBeDisabled();
 
+    await openPreviews(dialog);
     await dialog.getByLabel("Test number").fill("+14165550109");
     await dialog.getByRole("button", { name: "Send test" }).click();
     await expect(page.getByText("Test sent to the number ending 0109")).toBeVisible();
@@ -346,6 +359,7 @@ test.describe("on a 390 px phone", () => {
     await openAdmin(page);
     await select(page, "Amal Khalil");
     const dialog = await openComposer(page);
+    await openPreviews(dialog);
     await expect(dialog.getByRole("figure", { name: "WhatsApp message" })).toBeVisible();
     await expect(dialog.getByLabel("Test number")).toBeVisible();
     expect(await fitsWidth(dialog)).toBe(true);

@@ -202,6 +202,8 @@ export default defineSchema({
     createdAt: v.number(),
     /** The admin who started it, by email address. */
     createdBy: v.string(),
+    /** Their account's name when the run started, so the guest list can say who sent it. */
+    createdByName: v.optional(v.string()),
     /** Messages in the run after the skipped ones were left out: one per party by email, one per number on WhatsApp. */
     total: v.number(),
     /** "Done" is not stored: it is a run with nothing left to send. */

@@ -1,3 +1,11 @@
+import {
+  ArrowDown01Icon,
+  Cancel01Icon,
+  MoreHorizontalIcon,
+  Notification01Icon,
+  SentIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useForm } from "@tanstack/react-form";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -49,13 +57,17 @@ type BulkActionsBarProps = {
   }) => Promise<{ deletedParties: number; deletedGuests: number; missing: number }>;
   markWhatsApp: (args: { partyIds: PartyId[] }) => Promise<{ marked: number; alreadyMarked: number; missing: number }>;
   unmarkWhatsApp: (args: { partyIds: PartyId[] }) => Promise<{ unmarked: number }>;
-  /** Opens the email composer for the selection. */
-  onEmail: (parties: PartyRow[]) => void;
+  /** What the bar's send button offers: a reminder on the Waiting tab, else the invitation. */
+  sendKind: "invite" | "reminder";
+  /** Opens the composer for the selection. */
+  onSend: (parties: PartyRow[]) => void;
 };
 
 const CONTROL_CLASS =
   "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[#E4E4E7] bg-[#FFFFFF] px-2.5 text-[12.5px] text-[#52525B] outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA] disabled:pointer-events-none disabled:opacity-50";
 const DELETE_CLASS = "border-[#FECDD3] text-[#9F1239] hover:bg-[#FFF1F2]";
+const BAR_BUTTON_CLASS =
+  "inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#A1A1AA] disabled:pointer-events-none disabled:opacity-50";
 const MENU_CLASS =
   "w-auto min-w-40 bg-[#FFFFFF] text-[#18181B] ring-[#E4E4E7] **:data-[slot$=-item]:focus:bg-[#F4F4F5] **:data-[slot$=-item]:data-highlighted:bg-[#F4F4F5] **:data-[slot$=-trigger]:focus:bg-[#F4F4F5] **:data-[slot$=-trigger]:aria-expanded:bg-[#F4F4F5]!";
 const ITEM_CLASS =
@@ -119,10 +131,12 @@ export function BulkActionsBar({
   deleteParties,
   markWhatsApp,
   unmarkWhatsApp,
-  onEmail,
+  sendKind,
+  onSend,
 }: BulkActionsBarProps) {
   const running = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<PartyRow[] | null>(null);
+  const [unmarkTarget, setUnmarkTarget] = useState<PartyRow[] | null>(null);
   const selected = table.getSelectedRowModel().rows.map((row) => row.original);
   const hidden = selected.length - table.getFilteredSelectedRowModel().rows.length;
 
@@ -250,130 +264,146 @@ export function BulkActionsBar({
     }
   }
 
-  const none = selected.length === 0;
-  const off = busy || none;
-
   return (
     <>
-      {/* Always on screen, so the actions are visible before anything is ticked
-          and the hint says how to reach them. */}
-      <div
-        role="group"
-        aria-label="Bulk actions"
-        aria-busy={busy}
-        className="flex flex-wrap items-center gap-2 rounded-[9px] border border-[#E4E4E7] bg-[#FAFAFA] px-3 py-2 text-[12.5px]"
-      >
-        <p className={cn("mr-2", none ? "text-[#71717A]" : "text-[#18181B]")} aria-live="polite">
-          {none ? (
-            "Tick guests to act on them"
-          ) : (
-            <>
-              {selected.length} selected
-              {hidden > 0 ? <span className="text-[#71717A]"> · {hidden} not shown by these filters</span> : null}
-            </>
-          )}
-        </p>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger className={CONTROL_CLASS} disabled={off}>
-            Invite to events <span aria-hidden>▾</span>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className={MENU_CLASS}>
-            {[true, false].map((invited, index) => (
-              <DropdownMenuGroup key={String(invited)}>
-                {index > 0 ? <DropdownMenuSeparator className="bg-[#E4E4E7]" /> : null}
-                <DropdownMenuLabel className="text-[12px] text-[#71717A]">
-                  {invited ? "Add" : "Remove"}
-                </DropdownMenuLabel>
-                {INVITE_EVENTS.map((event) => (
-                  <DropdownMenuItem
-                    key={event.flag}
-                    className={ITEM_CLASS}
-                    disabled={busy}
-                    onClick={() =>
-                      void applyUpdate({ [event.flag]: invited }, (count) =>
-                        invited
-                          ? `Invited ${partyCount(count)} to the ${event.label.toLowerCase()}`
-                          : `Removed ${partyCount(count)} from the ${event.label.toLowerCase()} invitation list`,
-                      )
-                    }
-                  >
-                    {event.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger className={CONTROL_CLASS} disabled={off}>
-            Change details <span aria-hidden>▾</span>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className={MENU_CLASS}>
-            {SET_GROUPS.map((group) => (
-              <DropdownMenuSub key={group.label}>
-                <DropdownMenuSubTrigger className={ITEM_CLASS} disabled={busy}>
-                  {group.label}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className={MENU_CLASS}>
-                  {group.options.map((option) => (
-                    <DropdownMenuItem
-                      key={option.label}
-                      className={ITEM_CLASS}
-                      disabled={busy}
-                      onClick={() =>
-                        void applyUpdate(
-                          option.fields,
-                          (count) => `Updated ${partyCount(count)}: ${group.label} set to ${option.label}`,
-                        )
-                      }
-                    >
-                      {option.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <button type="button" className={CONTROL_CLASS} disabled={off} onClick={() => onEmail(selected)}>
-          Send email
-        </button>
-
-        <button type="button" className={CONTROL_CLASS} disabled={off} onClick={() => void applyMarkWhatsApp()}>
-          Mark sent on WhatsApp
-        </button>
-
-        {busy ? (
-          <span className="flex items-center gap-1.5 text-[#71717A]" role="status">
-            <Spinner /> Applying changes
-          </span>
-        ) : null}
-
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {none ? null : (
+      {/* Only while something is ticked, floating over the bottom of the page so
+          it is in reach however far down the list the ticking went. */}
+      {selected.length === 0 ? null : (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-4 md:pb-6">
+          <div
+            role="group"
+            aria-label="Selection"
+            aria-busy={busy}
+            className="pointer-events-auto flex w-full max-w-full items-center gap-2 rounded-[14px] bg-[#18181B] py-2 pr-2 pl-4 text-[13px] text-[#FFFFFF] shadow-[0_12px_32px_rgba(24,24,27,0.28),0_2px_6px_rgba(24,24,27,0.18)] md:w-auto md:gap-3 md:pl-[18px]"
+          >
+            <p className="mr-auto min-w-0 truncate font-medium md:mr-0" aria-live="polite">
+              {busy ? (
+                <span className="flex items-center gap-1.5" role="status">
+                  <Spinner /> Applying changes
+                </span>
+              ) : (
+                <>
+                  {selected.length} selected
+                  {hidden > 0 ? <span className="text-[#A1A1AA]"> · {hidden} hidden by filters</span> : null}
+                </>
+              )}
+            </p>
+            <span aria-hidden className="hidden h-5 w-px shrink-0 bg-[#3F3F46] md:block" />
             <button
               type="button"
-              className={cn(CONTROL_CLASS, "border-transparent bg-transparent")}
+              className={cn(BAR_BUTTON_CLASS, "bg-[#FFFFFF] px-3.5 text-[#18181B] hover:bg-[#F4F4F5]")}
+              disabled={busy}
+              onClick={() => onSend(selected)}
+            >
+              <HugeiconsIcon
+                icon={sendKind === "reminder" ? Notification01Icon : SentIcon}
+                size={14}
+                strokeWidth={1.6}
+                aria-hidden
+              />
+              {sendKind === "reminder" ? "Send reminder" : "Send invitation"} to {selected.length}
+            </button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label="More actions"
+                className={cn(BAR_BUTTON_CLASS, "text-[#D4D4D8] hover:bg-[#27272A] max-md:w-[34px] max-md:px-0")}
+                disabled={busy}
+              >
+                <span className="hidden md:inline">More</span>
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  size={12}
+                  strokeWidth={2}
+                  aria-hidden
+                  className="hidden md:block"
+                />
+                <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={2} aria-hidden className="md:hidden" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end" className={MENU_CLASS}>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className={ITEM_CLASS}>Invite to events</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className={MENU_CLASS}>
+                    {[true, false].map((invited, index) => (
+                      <DropdownMenuGroup key={String(invited)}>
+                        {index > 0 ? <DropdownMenuSeparator className="bg-[#E4E4E7]" /> : null}
+                        <DropdownMenuLabel className="text-[12px] text-[#71717A]">
+                          {invited ? "Add" : "Remove"}
+                        </DropdownMenuLabel>
+                        {INVITE_EVENTS.map((event) => (
+                          <DropdownMenuItem
+                            key={event.flag}
+                            className={ITEM_CLASS}
+                            onClick={() =>
+                              void applyUpdate({ [event.flag]: invited }, (count) =>
+                                invited
+                                  ? `Invited ${partyCount(count)} to the ${event.label.toLowerCase()}`
+                                  : `Removed ${partyCount(count)} from the ${event.label.toLowerCase()} invitation list`,
+                              )
+                            }
+                          >
+                            {event.label}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuGroup>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className={ITEM_CLASS}>Change details</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className={MENU_CLASS}>
+                    {SET_GROUPS.map((group) => (
+                      <DropdownMenuSub key={group.label}>
+                        <DropdownMenuSubTrigger className={ITEM_CLASS}>{group.label}</DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent className={MENU_CLASS}>
+                          {group.options.map((option) => (
+                            <DropdownMenuItem
+                              key={option.label}
+                              className={ITEM_CLASS}
+                              onClick={() =>
+                                void applyUpdate(
+                                  option.fields,
+                                  (count) => `Updated ${partyCount(count)}: ${group.label} set to ${option.label}`,
+                                )
+                              }
+                            >
+                              {option.label}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator className="bg-[#E4E4E7]" />
+                <DropdownMenuItem className={ITEM_CLASS} onClick={() => void applyMarkWhatsApp()}>
+                  Mark sent on WhatsApp
+                </DropdownMenuItem>
+                <DropdownMenuItem className={ITEM_CLASS} onClick={() => setUnmarkTarget(selected)}>
+                  Undo marked sent…
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="bg-[#E4E4E7]" />
+                <DropdownMenuItem
+                  className={cn(ITEM_CLASS, "text-[#9F1239] focus:text-[#9F1239]")}
+                  onClick={() => setDeleteTarget(selected)}
+                >
+                  Delete…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <button
+              type="button"
+              aria-label="Clear selection"
+              className={cn(BAR_BUTTON_CLASS, "w-[34px] px-0 text-[#A1A1AA] hover:bg-[#27272A]")}
               disabled={busy}
               onClick={() => table.resetRowSelection(true)}
             >
-              Clear selection
+              <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
             </button>
-          )}
-          <span aria-hidden className="h-5 w-px bg-[#E4E4E7]" />
-          <button
-            type="button"
-            className={cn(CONTROL_CLASS, DELETE_CLASS)}
-            disabled={off}
-            onClick={() => setDeleteTarget(selected)}
-          >
-            Delete
-          </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <Dialog
         open={deleteTarget !== null}
@@ -389,6 +419,45 @@ export function BulkActionsBar({
               onCancel={() => setDeleteTarget(null)}
               onDelete={applyDelete}
             />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* It takes back hand marks from any evening, not just this one, so it asks first. */}
+      <Dialog
+        open={unmarkTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !running.current) setUnmarkTarget(null);
+        }}
+      >
+        <DialogContent className="bg-[#FFFFFF] text-[13px] text-[#18181B] ring-[#E4E4E7]" showCloseButton={!busy}>
+          {unmarkTarget ? (
+            <>
+              <DialogHeader>
+                <DialogTitle className="font-sans text-[15px]">
+                  Undo marked sent for {partyCount(unmarkTarget.length)}?
+                </DialogTitle>
+                <DialogDescription className="text-[13px] text-[#71717A]">
+                  Every time they were marked as sent on WhatsApp goes, from any day. Those with no other invitation go
+                  back to Need inviting. Messages the site sent itself stay.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <button type="button" className={CONTROL_CLASS} disabled={busy} onClick={() => setUnmarkTarget(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={cn(CONTROL_CLASS, DELETE_CLASS)}
+                  disabled={busy}
+                  onClick={() =>
+                    void applyUnmarkWhatsApp(unmarkTarget.map((party) => party._id)).then(() => setUnmarkTarget(null))
+                  }
+                >
+                  Undo for {partyCount(unmarkTarget.length)}
+                </button>
+              </DialogFooter>
+            </>
           ) : null}
         </DialogContent>
       </Dialog>

@@ -25,7 +25,7 @@ function subscribeWide(notify: () => void) {
 }
 
 /** Lanes side by side. False on the server, so drag switches on once the page hydrates. */
-function useWide(): boolean {
+export function useWide(): boolean {
   return useSyncExternalStore(
     subscribeWide,
     () => window.matchMedia(WIDE).matches,

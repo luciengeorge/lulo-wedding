@@ -36,7 +36,8 @@ const rows: PartyRow[] = Array.from({ length: 240 }, (_, index) => ({
   },
   invitedTo: { preWedding: false, wedding: true, brunch: false },
   visitCount: 0,
-  emailBounced: false,
+  invitationArrived: false,
+  inviteFailed: false,
   guestPhones: [],
 }));
 
@@ -59,9 +60,9 @@ const markWhatsApp =
     (args: { partyIds: PartyRow["_id"][] }) => Promise<{ marked: number; alreadyMarked: number; missing: number }>
   >();
 const unmarkWhatsApp = vi.fn<(args: { partyIds: PartyRow["_id"][] }) => Promise<{ unmarked: number }>>();
-const onEmail = vi.fn<(parties: PartyRow[]) => void>();
+const onSend = vi.fn<(parties: PartyRow[]) => void>();
 
-function Harness({ data = rows }: { data?: PartyRow[] }) {
+function Harness({ data = rows, sendKind = "invite" }: { data?: PartyRow[]; sendKind?: "invite" | "reminder" }) {
   const [busy, setBusy] = useState(false);
   const table = useGuestListTable(data, { siteUrl: "", onEdit: vi.fn() });
   return (
@@ -81,7 +82,8 @@ function Harness({ data = rows }: { data?: PartyRow[] }) {
         deleteParties={deleteParties}
         markWhatsApp={markWhatsApp}
         unmarkWhatsApp={unmarkWhatsApp}
-        onEmail={onEmail}
+        sendKind={sendKind}
+        onSend={onSend}
       />
     </>
   );
@@ -92,8 +94,22 @@ function selectRows(data = rows) {
   fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
 }
 
+function openMore() {
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+}
+
+async function openSubmenu(name: string) {
+  fireEvent.keyDown(await screen.findByRole("menuitem", { name }), { key: "ArrowRight" });
+}
+
+async function pick(name: string) {
+  openMore();
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+}
+
 async function inviteToBrunch() {
-  fireEvent.click(screen.getByRole("button", { name: "Invite to events" }));
+  openMore();
+  await openSubmenu("Invite to events");
   const group = await screen.findByRole("group", { name: "Add" });
   fireEvent.click(within(group).getByRole("menuitem", { name: "Brunch" }));
 }
@@ -113,34 +129,52 @@ beforeEach(() => {
 });
 
 describe("BulkActionsBar", () => {
-  it("opens the email composer with every selected party, hidden ones included", () => {
+  it("opens the composer with every selected party, hidden ones included", () => {
     render(<Harness data={rows.slice(0, 12)} />);
     fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
     fireEvent.click(screen.getByRole("button", { name: "Only Laura" }));
-    fireEvent.click(screen.getByRole("button", { name: "Send email" }));
-    expect(onEmail).toHaveBeenCalledTimes(1);
-    expect(onEmail.mock.calls[0][0]).toHaveLength(12);
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation to 12" }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0][0]).toHaveLength(12);
   });
 
-  it("shows every action before anything is ticked, disabled, with a hint", () => {
+  it("offers a reminder instead on the Waiting tab", () => {
+    render(<Harness data={rows.slice(0, 3)} sendKind="reminder" />);
+    fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
+    expect(screen.getByRole("button", { name: "Send reminder to 3" })).toBeEnabled();
+  });
+
+  it("stays out of sight until something is ticked", () => {
     render(<Harness data={rows.slice(0, 12)} />);
-    const bar = screen.getByRole("group", { name: "Bulk actions" });
-    expect(within(bar).getByText("Tick guests to act on them")).toBeInTheDocument();
-    for (const name of ["Invite to events", "Change details", "Send email", "Mark sent on WhatsApp", "Delete"]) {
-      expect(within(bar).getByRole("button", { name })).toBeDisabled();
+    expect(screen.queryByRole("group", { name: "Selection" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
+    const bar = screen.getByRole("group", { name: "Selection" });
+    for (const name of ["Send invitation to 12", "More actions", "Clear selection"]) {
+      expect(within(bar).getByRole("button", { name })).toBeEnabled();
     }
-    expect(within(bar).queryByRole("button", { name: "Clear selection" })).not.toBeInTheDocument();
   });
 
-  it("enables the actions for a selection, reports hidden selections and clears them", () => {
+  it("reports hidden selections and clears them", () => {
     render(<Harness data={rows.slice(0, 12)} />);
     fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
     fireEvent.click(screen.getByRole("button", { name: "Only Laura" }));
-    expect(screen.getByText("12 selected")).toHaveTextContent("4 not shown by these filters");
-    expect(screen.getByRole("button", { name: "Send email" })).toBeEnabled();
+    expect(screen.getByText("12 selected")).toHaveTextContent("4 hidden by filters");
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
-    expect(screen.getByText("Tick guests to act on them")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send email" })).toBeDisabled();
+    expect(screen.queryByRole("group", { name: "Selection" })).not.toBeInTheDocument();
+  });
+
+  it("keeps every older action one menu away", async () => {
+    selectRows(rows.slice(0, 1));
+    openMore();
+    for (const name of [
+      "Invite to events",
+      "Change details",
+      "Mark sent on WhatsApp",
+      "Undo marked sent…",
+      "Delete…",
+    ]) {
+      expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
+    }
   });
 
   it("updates all selected parties in chunks with one toast and keeps the selection", async () => {
@@ -201,14 +235,7 @@ describe("BulkActionsBar", () => {
       .mockRejectedValueOnce(new Error("Connection lost"));
     selectRows();
     await inviteToBrunch();
-    for (const name of [
-      "Invite to events",
-      "Change details",
-      "Send email",
-      "Mark sent on WhatsApp",
-      "Delete",
-      "Clear selection",
-    ]) {
+    for (const name of ["Send invitation to 240", "More actions", "Clear selection"]) {
       expect(screen.getByRole("button", { name })).toBeDisabled();
     }
     expect(updateParties).toHaveBeenCalledTimes(1);
@@ -223,13 +250,14 @@ describe("BulkActionsBar", () => {
     expect(updateParties).toHaveBeenCalledTimes(2);
     expect(toast.error).toHaveBeenCalledTimes(1);
     expect(toast.success).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Invite to events" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "More actions" })).toBeEnabled();
     expect(screen.getByLabelText("Selected count")).toHaveTextContent("240");
   });
 
   it("offers Add and Remove groups for all three events", async () => {
     selectRows(rows.slice(0, 1));
-    fireEvent.click(screen.getByRole("button", { name: "Invite to events" }));
+    openMore();
+    await openSubmenu("Invite to events");
     for (const name of ["Add", "Remove"]) {
       const group = await screen.findByRole("group", { name });
       expect(
@@ -253,9 +281,9 @@ describe("BulkActionsBar", () => {
     ["Early decline", ["Yes", "No"], { earlyDecline: false }],
   ])("offers the %s submenu and applies its value", async (label, options, fields) => {
     selectRows(rows.slice(0, 1));
-    fireEvent.click(screen.getByRole("button", { name: "Change details" }));
-    const trigger = await screen.findByRole("menuitem", { name: label });
-    fireEvent.keyDown(trigger, { key: "ArrowRight" });
+    openMore();
+    await openSubmenu("Change details");
+    await openSubmenu(label);
     const option = await screen.findByRole("menuitem", { name: options.at(-1)! });
     for (const name of options) expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
     fireEvent.click(option);
@@ -265,7 +293,7 @@ describe("BulkActionsBar", () => {
   it("requires the exact party count, states reply and guest counts, and clears after deletion", async () => {
     deleteParties.mockResolvedValueOnce({ deletedParties: 3, deletedGuests: 4, missing: 0 });
     selectRows(rows.slice(0, 4));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await pick("Delete…");
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Delete 4 parties?");
     expect(dialog).toHaveTextContent("cannot be undone");
@@ -297,7 +325,7 @@ describe("BulkActionsBar", () => {
   it("explains a delete count that falls short of the confirmed one", async () => {
     deleteParties.mockResolvedValueOnce({ deletedParties: 3, deletedGuests: 4, missing: 1 });
     selectRows(rows.slice(0, 4));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await pick("Delete…");
     const input = await screen.findByLabelText("Type 4 to confirm");
     fireEvent.change(input, { target: { value: "4" } });
     fireEvent.click(screen.getByRole("button", { name: "Delete 4 parties" }));
@@ -313,7 +341,7 @@ describe("BulkActionsBar", () => {
       .mockResolvedValueOnce({ deletedParties: 99, deletedGuests: 4, missing: 0 })
       .mockRejectedValueOnce(new Error("Batch failed"));
     selectRows();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await pick("Delete…");
     const input = await screen.findByLabelText("Type 240 to confirm");
     fireEvent.change(input, { target: { value: "240" } });
     fireEvent.click(screen.getByRole("button", { name: "Delete 240 parties" }));
@@ -333,7 +361,7 @@ describe("BulkActionsBar", () => {
       .mockResolvedValueOnce({ marked: 100, alreadyMarked: 0, missing: 0 })
       .mockResolvedValueOnce({ marked: 40, alreadyMarked: 0, missing: 0 });
     selectRows();
-    fireEvent.click(screen.getByRole("button", { name: "Mark sent on WhatsApp" }));
+    await pick("Mark sent on WhatsApp");
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Marked 237 parties as invited on WhatsApp", {
         description: "3 parties already were.",
@@ -351,7 +379,7 @@ describe("BulkActionsBar", () => {
       .map((row, index) => (index === 0 ? { ...row, invitedVia: "whatsapp" as const } : row));
     markWhatsApp.mockResolvedValueOnce({ marked: 2, alreadyMarked: 1, missing: 0 });
     selectRows(data);
-    fireEvent.click(screen.getByRole("button", { name: "Mark sent on WhatsApp" }));
+    await pick("Mark sent on WhatsApp");
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
 
     const [, options] = vi.mocked(toast.success).mock.calls[0]!;
@@ -367,12 +395,21 @@ describe("BulkActionsBar", () => {
   it("offers no undo when nothing new was stamped", async () => {
     markWhatsApp.mockResolvedValueOnce({ marked: 0, alreadyMarked: 1, missing: 0 });
     selectRows(rows.slice(0, 1));
-    fireEvent.click(screen.getByRole("button", { name: "Mark sent on WhatsApp" }));
+    await pick("Mark sent on WhatsApp");
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Marked 0 parties as invited on WhatsApp", {
         description: "1 party already was.",
         action: undefined,
       }),
     );
+  });
+
+  it("takes back the hand marks on every selected party", async () => {
+    selectRows(rows.slice(0, 2));
+    await pick("Undo marked sent…");
+    expect(unmarkWhatsApp).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo for 2 parties" }));
+    await waitFor(() => expect(unmarkWhatsApp).toHaveBeenCalledWith({ partyIds: [rows[0]._id, rows[1]._id] }));
+    expect(toast.success).toHaveBeenCalledWith("Undone: 2 parties no longer marked as invited on WhatsApp");
   });
 });

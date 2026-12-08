@@ -174,7 +174,8 @@ for (const scenario of SCENARIOS) {
     }
 
     // The couple's list shows the party as invited to everything anyone in it is.
-    const admin = await browser.newContext({ storageState: ADMIN_STATE });
+    // At desktop width: on a phone the list is cards, which name events as text.
+    const admin = await browser.newContext({ storageState: ADMIN_STATE, viewport: { width: 1280, height: 800 } });
     const adminPage = await admin.newPage();
     await openAdmin(adminPage);
     const row = adminPage

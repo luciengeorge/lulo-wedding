@@ -7,8 +7,10 @@ import {
   backend,
   expect,
   funnelStep,
+  guestEntry,
   invitedDetail,
   openAdmin,
+  pageMenu,
   party,
   postResendEvent,
   resendEvent,
@@ -62,10 +64,10 @@ async function scenario(request: Parameters<typeof postResendEvent>[0]) {
     await backend.seedVisit({ token: "e2e-bassam", source: "link", at: now - hoursAgo * HOUR });
 }
 
-test.describe("the funnel above the guest list", () => {
+test.describe("the funnel on the dashboard", () => {
   test("counts each stage in parties", async ({ page, request }) => {
     await scenario(request);
-    await openAdmin(page);
+    await openAdmin(page, "/admin/dashboard");
 
     await expect(funnelStep(page, "Invited")).toHaveText("Invited2of 4 parties · 50%");
     await expect(funnelStep(page, "Seen")).toHaveText("Seen2of 4 parties · 50%");
@@ -76,29 +78,24 @@ test.describe("the funnel above the guest list", () => {
     await expect(detail).toContainText("Emails: 1 sent, 1 opened, 0 bounced");
   });
 
-  test("shows each party's channel and when it was last seen", async ({ page, request }) => {
+  test("shows where each party is, and the tab worth chasing", async ({ page, request }) => {
     await scenario(request);
     await openAdmin(page);
 
-    const row = (name: string) => page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
-    await expect(row("Amal").getByRole("cell").nth(8)).toHaveText("Email");
-    await expect(row("Amal").getByRole("cell").nth(9)).toHaveText("3 hours ago");
-    await expect(row("Bassam").getByRole("cell").nth(8)).toHaveText("WhatsApp");
-    await expect(row("Bassam").getByRole("cell").nth(9)).toHaveText("1 hour ago");
-    await expect(row("Dalia").getByRole("cell").nth(8)).toHaveText("Not yet");
-    await expect(row("Dalia").getByRole("cell").nth(9)).toHaveText("Never");
+    await expect(guestEntry(page, "Amal")).toContainText("Opened the website, no reply yet");
+    await expect(guestEntry(page, "Amal")).toContainText("Email · sent · 6 hours ago");
+    await expect(guestEntry(page, "Bassam")).toContainText("1 coming, 1 not yet said");
+    // Chadi's early "no" is a reply even though nothing was sent.
+    await expect(guestEntry(page, "Chadi")).toContainText("Said no on the sheet");
+    await expect(guestEntry(page, "Dalia")).toContainText("Not sent yet");
 
-    // The one list worth chasing: looked, has not answered.
-    await page.getByRole("button", { name: "Seen, not replied", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Seen, not replied", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(row("Amal")).toBeVisible();
-    for (const name of ["Bassam", "Chadi", "Dalia"]) await expect(row(name)).toHaveCount(0);
-    await expect(page.getByText("Showing all 1 (filtered from 4)")).toBeVisible();
+    // The one list worth chasing: invited, has not answered.
+    await page.getByRole("tab", { name: /^Waiting for a reply 1\b/ }).click();
+    await expect(guestEntry(page, "Amal")).toBeVisible();
+    for (const name of ["Bassam", "Chadi", "Dalia"]) await expect(guestEntry(page, name)).toHaveCount(0);
+    await expect(page.getByText("Showing 1 of 4")).toBeVisible();
 
-    await page.getByRole("button", { name: "Seen, not replied", exact: true }).click();
+    await page.getByRole("tab", { name: /^Everyone 4\b/ }).click();
     await expect(page.getByText("Showing all 4")).toBeVisible();
   });
 });
@@ -242,7 +239,7 @@ test.describe("the pipeline board", () => {
       "Invited to no events",
     );
 
-    // The split by channel lives on the dashboard; the board's page keeps the totals.
+    await openAdmin(page, "/admin/dashboard");
     await expect(funnelStep(page, "Invited")).toContainText("Invited7of 11 parties");
     await expect(await invitedDetail(page)).toContainText("1 bounced");
   });
@@ -271,16 +268,19 @@ test.describe("the pipeline board", () => {
     await boardScenario(request);
     await openAdmin(page, "/admin?view=board");
 
-    await page.getByRole("searchbox", { name: "Search name or surname" }).fill("khoury");
-    await expect(page.getByText("1 of 11 parties")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search by name" }).fill("khoury");
+    await expect(page.getByText("Showing 1 of 11")).toBeVisible();
     expect(await cards(await showLane(page, "Seen"))).toEqual(["Joumana Khoury"]);
     expect(await cards(await showLane(page, "Invited"))).toEqual([]);
 
     await page.getByRole("button", { name: "Clear", exact: true }).click();
+    await page.getByRole("button", { name: "Filters" }).click();
     await page.getByRole("combobox", { name: "Wave" }).click();
     await page.getByRole("option", { name: "Tier 2" }).click();
     await page.keyboard.press("Escape");
-    await expect(page.getByText("1 of 11 parties")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Showing 1 of 11")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove the Wave filter" })).toBeVisible();
     expect(await cards(await showLane(page, "Not invited"))).toEqual(["Dalia Saab"]);
   });
 
@@ -291,14 +291,15 @@ test.describe("the pipeline board", () => {
     await boardScenario(request);
     await openAdmin(page);
 
-    await page.getByRole("searchbox", { name: "Search name or surname" }).fill("khoury");
-    await page.getByRole("navigation", { name: "View" }).getByRole("link", { name: "Board" }).click();
+    await page.getByRole("searchbox", { name: "Search by name" }).fill("khoury");
+    await pageMenu(page, "Board view");
     await expect(page).toHaveURL(/[?&]view=board/);
-    await expect(page.getByText("1 of 11 parties")).toBeVisible();
+    await expect(page.getByText("Showing 1 of 11")).toBeVisible();
     expect(await cards(await showLane(page, "Seen"))).toEqual(["Joumana Khoury"]);
 
-    await page.getByRole("navigation", { name: "View" }).getByRole("link", { name: "Table" }).click();
-    await expect(page.getByText("Showing all 1 (filtered from 11)")).toBeVisible();
+    await pageMenu(page, "Table view");
+    await expect(page.getByText("Showing 1 of 11")).toBeVisible();
+    await expect(guestEntry(page, "Joumana")).toBeVisible();
 
     await page.goto("/admin/insights");
     await expect(page).toHaveURL(/\/admin\?view=board$/);
@@ -412,8 +413,7 @@ test.describe("on a wide screen", () => {
     // Everything above the cards stays put.
     for (const fixed of [
       page.getByRole("navigation", { name: "Admin" }),
-      page.getByRole("region", { name: "Invitation funnel" }),
-      page.getByRole("searchbox", { name: "Search name or surname" }),
+      page.getByRole("searchbox", { name: "Search by name" }),
       notInvited.locator("header"),
       page.getByRole("region", { name: "Replied", exact: true }).locator("header"),
     ]) {
@@ -496,7 +496,6 @@ test.describe("dragging a party to Invited", () => {
     await expect.poll(() => cards(invited)).toEqual(["Dalia Saab"]);
     expect(await cards(notInvited)).toEqual([]);
     await expect.poll(async () => (await whatsappSends("e2e-dalia")).length).toBe(1);
-    await expect(funnelStep(page, "Invited")).toContainText("Invited1of 2 parties");
 
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(page.getByText("Undone: Dalia Saab no longer marked as invited on WhatsApp")).toBeVisible();

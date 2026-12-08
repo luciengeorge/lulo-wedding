@@ -9,4 +9,18 @@ describe("AdminSearchSchema", () => {
     expect(AdminSearchSchema.parse({ view: "kanban" }).view).toBeUndefined();
     expect(AdminSearchSchema.parse({}).view).toBeUndefined();
   });
+
+  it("keeps a known tab, and falls back to Everyone for anything else", () => {
+    expect(AdminSearchSchema.parse({ tab: "waiting" })).toEqual({ tab: "waiting" });
+    expect(AdminSearchSchema.parse({ tab: "needInviting", view: "board" })).toEqual({
+      tab: "needInviting",
+      view: "board",
+    });
+    expect(AdminSearchSchema.parse({ tab: "seenNotReplied" }).tab).toBeUndefined();
+    expect(AdminSearchSchema.parse({}).tab).toBeUndefined();
+  });
+
+  it("still opens a link from before the tabs", () => {
+    expect(AdminSearchSchema.parse({ view: "board", lastSeen: "seen" })).toEqual({ view: "board" });
+  });
 });

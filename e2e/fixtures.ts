@@ -380,13 +380,41 @@ export async function openAdmin(
   path: "/admin" | "/admin?view=board" | "/admin/dashboard" = "/admin",
 ): Promise<void> {
   await visit(page, path);
-  if (path === "/admin") await expect(page.getByText(/^No parties$|^Showing all/)).toBeVisible();
+  if (path === "/admin") await expect(page.getByText(/^Showing all \d+$/)).toBeVisible();
   else if (path === "/admin/dashboard")
     await expect(page.getByRole("region", { name: "Seats per event" })).toBeVisible();
   else await expect(page.getByRole("region", { name: "Pipeline board" })).toBeVisible();
 }
 
-/** One of the three numbers above the guest list: Invited, Seen or Replied. */
+/** One party on /admin: a table row on a wide screen, a card on a phone. */
+export function guestEntry(page: Page, name: string) {
+  return page
+    .getByRole("row")
+    .or(page.getByRole("listitem"))
+    .filter({ has: page.getByText(name, { exact: true }) });
+}
+
+/** Picks an item from a party's own menu: Preview, Copy link or Edit. */
+export async function rowMenu(page: Page, name: string, item: "Preview" | "Copy link" | "Edit") {
+  await guestEntry(page, name)
+    .getByRole("button", { name: /^More for / })
+    .click();
+  return page.getByRole("menuitem", { name: item });
+}
+
+/** Picks an item from the menu beside the guest list's title. */
+export async function pageMenu(page: Page, item: "Import CSV" | "Export CSV" | "Board view" | "Table view") {
+  await page.getByRole("button", { name: "Page menu" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** Picks an item from the selection bar's More menu. */
+export async function selectionMenu(page: Page, item: string) {
+  await page.getByRole("group", { name: "Selection" }).getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** One of the three numbers at the top of the dashboard: Invited, Seen or Replied. */
 export function funnelStep(page: Page, label: "Invited" | "Seen" | "Replied") {
   return page.getByRole("region", { name: "Invitation funnel" }).getByRole("group", { name: label, exact: true });
 }
@@ -548,7 +576,7 @@ export async function signIn(page: Page, email = ADMIN_EMAIL) {
   // Wait for the guest list itself, not just the header. The query resolving
   // swaps the skeleton for the table and reflows the page, and a click fired into
   // that reflow hits a button that is detached or still moving.
-  await expect(page.getByText(/^No parties$|^Showing all/)).toBeVisible();
+  await expect(page.getByText(/^Showing all \d+$/)).toBeVisible();
 }
 
 export { expect };

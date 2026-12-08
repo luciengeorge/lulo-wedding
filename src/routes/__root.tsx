@@ -1,11 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 
 import { TanStackDevtools } from "@tanstack/react-devtools";
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 import { GlobalLoading } from "@/components/global-loading";
 import { Toaster } from "@/components/ui/sonner";
@@ -74,7 +74,26 @@ function RootComponent() {
   return <Outlet />;
 }
 
+const NARROW = "(max-width: 767px)";
+
+function subscribeNarrow(notify: () => void) {
+  const query = window.matchMedia(NARROW);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+}
+
+/** A phone width, where the guest list's selection bar holds the bottom edge. False on the server. */
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    subscribeNarrow,
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  );
+}
+
 function RootDocument({ children }: { children: ReactNode }) {
+  const narrow = useNarrow();
+
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -89,7 +108,7 @@ function RootDocument({ children }: { children: ReactNode }) {
         <ConvexProvider>
           <PostHogProvider>
             <TanStackQueryProvider>
-              <Toaster closeButton richColors />
+              <Toaster closeButton richColors position={narrow ? "top-center" : undefined} />
               <main className="isolate flex min-h-svh w-full flex-col">{children}</main>
               <TanStackDevtools
                 config={{ position: "bottom-right" }}

@@ -8,6 +8,7 @@ import {
   backend,
   expect,
   funnelStep,
+  guestEntry,
   invitedDetail,
   openAdmin,
   party,
@@ -41,10 +42,6 @@ async function seedEmailedInvite(): Promise<{ sendId: string; resendId: string }
   return { sendId, resendId };
 }
 
-function partyRow(page: Page, name: string) {
-  return page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
-}
-
 /** Opens Amal's timeline from her card in one lane of the pipeline board. */
 async function openTimeline(page: Page, lane: string) {
   await (await showLane(page, lane)).getByRole("button", { name: "Amal Khalil", exact: true }).click();
@@ -56,7 +53,7 @@ async function openTimeline(page: Page, lane: string) {
 test.describe("an emailed invitation", () => {
   test("shows delivery, two opens and a click to the couple", async ({ page, request }) => {
     const { resendId } = await seedEmailedInvite();
-    await openAdmin(page, "/admin?view=board");
+    await openAdmin(page, "/admin/dashboard");
     await expect(await invitedDetail(page)).toContainText("Emails: 1 sent, 0 opened");
     await page.keyboard.press("Escape");
 
@@ -72,6 +69,7 @@ test.describe("an emailed invitation", () => {
       .poll(async () => (await backend.activity(TOKEN)).sends[0])
       .toEqual(expect.objectContaining({ status: "delivered", openCount: 2, clickCount: 1 }));
 
+    await openAdmin(page, "/admin?view=board");
     const sheet = await openTimeline(page, "Invited");
     await expect(sheet.getByText(`Invitation emailed to ${EMAIL}`)).toBeVisible();
     await expect(sheet.getByText(/^Delivered/)).toBeVisible();
@@ -79,7 +77,7 @@ test.describe("an emailed invitation", () => {
     await expect(sheet.getByText(/^Link clicked once, last/)).toBeVisible();
 
     await openAdmin(page);
-    await expect(await invitedDetail(page)).toContainText("1 opened");
+    await expect(guestEntry(page, "Amal")).toContainText("Read it, no reply yet");
   });
 
   test("flags a bounce for follow-up, and a late delivery does not clear it", async ({ page, request }) => {
@@ -88,7 +86,7 @@ test.describe("an emailed invitation", () => {
     await openAdmin(page);
 
     expect((await postResendEvent(request, resendEvent("email.bounced", resendId, EMAIL))).ok()).toBe(true);
-    await expect(partyRow(page, "Amal").getByText("Email bounced")).toBeVisible();
+    await expect(guestEntry(page, "Amal")).toContainText("Didn't arrive (email bounced)");
 
     // Events arrive out of order. A delivery reported after the bounce is still
     // recorded (it stamps `deliveredAt`, which is the barrier here), but it must
@@ -96,14 +94,15 @@ test.describe("an emailed invitation", () => {
     expect((await postResendEvent(request, resendEvent("email.delivered", resendId, EMAIL))).ok()).toBe(true);
     await expect.poll(async () => (await backend.activity(TOKEN)).sends[0].deliveredAt).toBeDefined();
     expect((await backend.activity(TOKEN)).sends[0].status).toBe("bounced");
-    await expect(partyRow(page, "Amal").getByText("Email bounced")).toBeVisible();
+    await expect(guestEntry(page, "Amal")).toContainText("Didn't arrive (email bounced)");
 
+    await page.getByRole("tab", { name: /^Problems 1\b/ }).click();
+    await expect(guestEntry(page, "Amal")).toBeVisible();
+    await expect(guestEntry(page, "Bassam")).toHaveCount(0);
+    await expect(page.getByText("Showing 1 of 2")).toBeVisible();
+
+    await openAdmin(page, "/admin/dashboard");
     await expect(await invitedDetail(page)).toContainText("1 bounced");
-    await page.mouse.move(0, 0);
-    await page.getByRole("button", { name: "Bounced", exact: true }).click();
-    await expect(partyRow(page, "Amal")).toBeVisible();
-    await expect(partyRow(page, "Bassam")).toHaveCount(0);
-    await expect(page.getByText("Showing all 1 (filtered from 2)")).toBeVisible();
 
     await openAdmin(page, "/admin?view=board");
     const attention = await showLane(page, "Needs attention");
@@ -117,7 +116,7 @@ test.describe("an emailed invitation", () => {
     request,
   }) => {
     const { resendId } = await seedEmailedInvite();
-    await openAdmin(page, "/admin?view=board");
+    await openAdmin(page, "/admin/dashboard");
 
     const forged = resendEvent("email.opened", resendId, EMAIL);
     const wrongKey = await postResendEvent(
@@ -148,7 +147,7 @@ test.describe("an emailed invitation", () => {
 
   test("accepts and ignores an event for an email it never sent", async ({ page, request }) => {
     const { resendId } = await seedEmailedInvite();
-    await openAdmin(page, "/admin?view=board");
+    await openAdmin(page, "/admin/dashboard");
 
     const stranger = await postResendEvent(request, resendEvent("email.bounced", `re_${randomUUID()}`, EMAIL));
     expect(stranger.ok()).toBe(true);
@@ -191,6 +190,7 @@ test.describe("a reply receipt", () => {
       (await showLane(page, "Replied")).getByRole("button", { name: "Amal Khalil", exact: true }).getByText("Opened"),
     ).toHaveCount(0);
     // A receipt is not an invitation: nothing has been emailed in the funnel's terms.
+    await openAdmin(page, "/admin/dashboard");
     await expect(funnelStep(page, "Invited")).toContainText("Invited0of 1 party");
     await expect(funnelStep(page, "Invited").locator("[data-slot=invited-detail-trigger]")).toHaveCount(0);
   });

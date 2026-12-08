@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { ADMIN_STATE, backend, expect, openAdmin, party, test } from "../fixtures";
+import { ADMIN_STATE, backend, expect, guestEntry, openAdmin, party, rowMenu, test } from "../fixtures";
 
 test.use({ storageState: ADMIN_STATE });
 
@@ -12,12 +12,8 @@ test.use({ storageState: ADMIN_STATE });
 
 const TOKEN = "e2e-people";
 
-function row(page: Page, name: string) {
-  return page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
-}
-
 async function editParty(page: Page, name: string) {
-  await row(page, name).getByRole("button", { name: "Edit" }).click();
+  await (await rowMenu(page, name, "Edit")).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Edit party" })).toBeVisible();
   return dialog;
@@ -44,7 +40,7 @@ test.describe("people the couple name in a party", () => {
   test("are added with their own events, edited back to the party's, and removed", async ({ page }) => {
     await seedFamily();
     await openAdmin(page);
-    await expect(row(page, "Nadia & Omar").getByTitle("Brunch")).toHaveCount(0);
+    await expect(guestEntry(page, "Nadia & Omar")).not.toContainText("Brunch");
 
     let dialog = await editParty(page, "Nadia & Omar");
     const adding = person(page, "Add a person");
@@ -73,7 +69,7 @@ test.describe("people the couple name in a party", () => {
 
     await dialog.getByRole("button", { name: "Cancel" }).click();
     // One person asked to the brunch makes it a brunch party in the list.
-    await expect(row(page, "Nadia & Omar").getByTitle("Brunch")).toBeVisible();
+    await expect(guestEntry(page, "Nadia & Omar")).toContainText("Brunch");
 
     dialog = await editParty(page, "Nadia & Omar");
     const nadia = person(page, "Nadia Haddad");
@@ -106,7 +102,7 @@ test.describe("people the couple name in a party", () => {
     expect((await backend.replyFor(TOKEN))?.guests.map((guest) => guest.firstName)).toEqual(["Nadine"]);
 
     await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(row(page, "Nadia & Omar").getByTitle("Brunch")).toHaveCount(0);
+    await expect(guestEntry(page, "Nadia & Omar")).not.toContainText("Brunch");
   });
 
   /** Their answer is the party's reply now. Deleting it here would lose it silently. */

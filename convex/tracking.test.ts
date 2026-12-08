@@ -758,10 +758,10 @@ describe("WhatsApp invites and the funnel", () => {
     expect(rows.find((row) => row._id === emailed)).toMatchObject({
       visitCount: 2,
       lastVisitAt: 6,
-      emailBounced: false,
+      inviteFailed: false,
       invitedVia: "email",
     });
-    expect(rows.find((row) => row._id === bounced)).toMatchObject({ emailBounced: true, invitedVia: "email" });
+    expect(rows.find((row) => row._id === bounced)).toMatchObject({ inviteFailed: true, invitedVia: "email" });
     expect(rows.find((row) => row._id === whatsapped)).toMatchObject({ invitedVia: "whatsapp", visitCount: 1 });
 
     const timeline = await t.query(api.admin.partyActivity, { partyId: emailed });
@@ -939,5 +939,163 @@ describe("the pipeline board's query", () => {
 
     await insertSend(t, partyId, { kind: "update", sentAt: 20, status: "delivered", deliveredAt: 21 });
     expect((await t.query(api.admin.pipeline, {}))[0]).not.toHaveProperty("emailTrouble");
+  });
+});
+
+describe("the guest list's invitation fields", () => {
+  async function campaign(t: T, createdBy: string, createdByName?: string) {
+    return await t.run((ctx) =>
+      ctx.db.insert("campaigns", {
+        kind: "invite",
+        createdAt: 1,
+        createdBy,
+        ...(createdByName ? { createdByName } : {}),
+        total: 1,
+        status: "sending",
+        clientRequestId: `${createdBy}-${createdByName ?? ""}`,
+      }),
+    );
+  }
+
+  async function rowOf(t: T, partyId: Id<"parties">) {
+    const { rows } = await t.query(api.admin.listParties, {});
+    return rows.find((row) => row._id === partyId);
+  }
+
+  it("says nothing for a party never invited", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    const row = await rowOf(t, partyId);
+    expect(row).toMatchObject({ invitationArrived: false, inviteFailed: false });
+    expect(row).not.toHaveProperty("latestInvite");
+    expect(row).not.toHaveProperty("latestReminder");
+  });
+
+  it("counts a WhatsApp message queued for a later slot as gone, as the composer does", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await insertSend(t, partyId, { channel: "whatsapp", to: "+447700900123", status: "queued", sentAt: 500 });
+    expect(await rowOf(t, partyId)).toMatchObject({
+      invitationArrived: true,
+      latestInvite: { channel: "whatsapp", status: "queued", at: 500 },
+    });
+  });
+
+  it("follows a WhatsApp message through sent, delivered and read", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    const sendId = await insertSend(t, partyId, {
+      channel: "whatsapp",
+      to: "+447700900123",
+      status: "sent",
+      sentAt: 10,
+    });
+    expect((await rowOf(t, partyId))?.latestInvite).toMatchObject({ channel: "whatsapp", status: "sent" });
+    await t.run((ctx) => ctx.db.patch(sendId, { status: "delivered", deliveredAt: 11 }));
+    expect((await rowOf(t, partyId))?.latestInvite).toMatchObject({ status: "delivered" });
+    await t.run((ctx) => ctx.db.patch(sendId, { status: "read", readAt: 12 }));
+    expect((await rowOf(t, partyId))?.latestInvite).toMatchObject({ status: "read", at: 10 });
+  });
+
+  it("calls a failed WhatsApp a problem, with Meta's reason", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await insertSend(t, partyId, {
+      channel: "whatsapp",
+      to: "+447700900123",
+      status: "failed",
+      error: "Not a WhatsApp number",
+    });
+    expect(await rowOf(t, partyId)).toMatchObject({
+      invitationArrived: false,
+      inviteFailed: true,
+      latestInvite: { channel: "whatsapp", status: "failed", error: "Not a WhatsApp number" },
+    });
+  });
+
+  it("marks one sent by hand", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await t.mutation(api.admin.markInvitedOnWhatsApp, { partyIds: [partyId] });
+    expect(await rowOf(t, partyId)).toMatchObject({
+      invitationArrived: true,
+      latestInvite: { channel: "whatsapp", status: "sent", handMarked: true },
+    });
+    expect((await rowOf(t, partyId))?.latestInvite).not.toHaveProperty("sentBy");
+  });
+
+  it("follows an email through sent, opened and clicked, and calls a bounce a problem", async () => {
+    const t = setup();
+    const opened = await insertParty(t, { token: "o", importKey: "o" });
+    const clicked = await insertParty(t, { token: "c", importKey: "c" });
+    const bounced = await insertParty(t, { token: "b", importKey: "b" });
+    await insertSend(t, opened, { status: "delivered", openCount: 1 });
+    await insertSend(t, clicked, { status: "delivered", clickCount: 1 });
+    await insertSend(t, bounced, { status: "bounced", bounceReason: "Mailbox full" });
+
+    expect((await rowOf(t, opened))?.latestInvite).toMatchObject({
+      channel: "email",
+      status: "delivered",
+      opened: true,
+    });
+    expect((await rowOf(t, clicked))?.latestInvite).toMatchObject({ opened: true });
+    expect(await rowOf(t, bounced)).toMatchObject({
+      inviteFailed: true,
+      latestInvite: { channel: "email", status: "bounced", error: "Mailbox full" },
+    });
+  });
+
+  it("shows the one that got further when both went, and names a failed other channel", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await insertSend(t, partyId, { status: "bounced", sentAt: 30 });
+    await insertSend(t, partyId, { channel: "whatsapp", to: "+447700900123", status: "read", sentAt: 10 });
+    await insertSend(t, partyId, { channel: "whatsapp", to: "+447700900124", status: "sent", sentAt: 20 });
+    expect(await rowOf(t, partyId)).toMatchObject({
+      invitationArrived: true,
+      inviteFailed: false,
+      latestInvite: { channel: "whatsapp", status: "read", at: 10, otherFailed: true },
+    });
+  });
+
+  it("shows the bounced email to fix first when nothing went out on either channel", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await insertSend(t, partyId, { channel: "whatsapp", to: "+447700900123", status: "failed", sentAt: 30 });
+    await insertSend(t, partyId, { status: "bounced", sentAt: 10 });
+    expect((await rowOf(t, partyId))?.latestInvite).toMatchObject({ channel: "email", otherFailed: true });
+  });
+
+  it("ignores a stopped invitation", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await insertSend(t, partyId, { status: "cancelled", cancelKind: "stopped" });
+    expect(await rowOf(t, partyId)).toMatchObject({ invitationArrived: false, inviteFailed: false });
+    expect(await rowOf(t, partyId)).not.toHaveProperty("latestInvite");
+  });
+
+  it("gives the newest reminder that went out, on either channel, but not a bounced one", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await insertSend(t, partyId, { status: "delivered", sentAt: 1 });
+    await insertSend(t, partyId, {
+      kind: "reminder",
+      channel: "whatsapp",
+      to: "+447700900123",
+      status: "sent",
+      sentAt: 20,
+    });
+    await insertSend(t, partyId, { kind: "reminder", status: "bounced", sentAt: 30 });
+    expect((await rowOf(t, partyId))?.latestReminder).toEqual({ channel: "whatsapp", at: 20 });
+  });
+
+  it("names who sent it: the account's first name, else the email before the @", async () => {
+    const t = setup();
+    const named = await insertParty(t, { token: "n", importKey: "n" });
+    const unnamed = await insertParty(t, { token: "u", importKey: "u" });
+    await insertSend(t, named, { status: "sent", campaignId: await campaign(t, "sam@example.com", "Sam Taylor") });
+    await insertSend(t, unnamed, { status: "sent", campaignId: await campaign(t, "priya@example.com") });
+    expect((await rowOf(t, named))?.latestInvite?.sentBy).toBe("Sam");
+    expect((await rowOf(t, unnamed))?.latestInvite?.sentBy).toBe("priya");
   });
 });

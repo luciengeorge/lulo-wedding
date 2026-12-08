@@ -1,15 +1,25 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  Cancel01Icon,
+  FilterHorizontalIcon,
+  MoreHorizontalIcon,
+  PlusSignIcon,
+  Search01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import type { GuestListTableInstance } from "@/components/admin/guest-list-table";
+import type { PartyContactField } from "@/components/admin/party-form-dialog";
 import type { PartyRow } from "@/components/admin/party-row";
 import type {
+  GuestTab,
   InvitedToFilter,
   InvitedViaFilter,
   LinkFilter,
-  SeenFilter,
+  NextStep,
   WaveFilter,
   WhoFilter,
 } from "@/lib/party-filters";
@@ -17,32 +27,36 @@ import type {
 import { api } from "@/../convex/_generated/api";
 import { AdminMultiSelect } from "@/components/admin/admin-multi-select";
 import { BulkActionsBar } from "@/components/admin/bulk-actions-bar";
-import { EmailComposerDialog } from "@/components/admin/email-composer";
-import { FunnelStrip } from "@/components/admin/funnel-strip";
+import { EmailComposerDialog, type EmailKind } from "@/components/admin/email-composer";
+import { ColourKey, NewHereGuide } from "@/components/admin/guest-list-help";
 import {
+  GuestCardList,
   GuestListTable,
   GuestListTableSkeleton,
   useGuestListTable,
   useRowWindow,
 } from "@/components/admin/guest-list-table";
+import { GuestTabs, TabHint } from "@/components/admin/guest-tabs";
 import { ImportCsvDialog } from "@/components/admin/import-csv-dialog";
 import { PartyFormDialog } from "@/components/admin/party-form-dialog";
-import { PipelineView } from "@/components/admin/pipeline-view";
+import { PipelineView, useWide } from "@/components/admin/pipeline-view";
 import { RecentSends } from "@/components/admin/recent-sends";
-import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { csvFilename, partiesToCsv } from "@/lib/party-csv-export";
 import { LINK_LABEL, WAVE_LABEL, WHO_LONG_LABEL } from "@/lib/party-labels";
-import { AdminSearchSchema, type AdminView } from "@/lib/schemas/admin-search";
+import { type AdminTab, AdminSearchSchema, type AdminView } from "@/lib/schemas/admin-search";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin/")({ validateSearch: AdminSearchSchema, component: GuestListPage });
-
-const VIEWS: readonly { value: AdminView; label: string }[] = [
-  { value: "table", label: "Table" },
-  { value: "board", label: "Board" },
-];
 
 const SITE_URL = import.meta.env.VITE_SITE_URL ?? "";
 
@@ -69,23 +83,44 @@ const INVITED_VIA_OPTIONS: readonly { value: InvitedViaFilter; label: string }[]
   { value: "email", label: "Email" },
   { value: "whatsapp", label: "WhatsApp" },
   { value: "none", label: "Not sent yet" },
-  { value: "bounced", label: "Email bounced" },
 ];
 
-const SEEN_OPTIONS: readonly { value: SeenFilter; label: string }[] = [
-  { value: "seenNotReplied", label: "Seen, not replied" },
-  { value: "seen", label: "Seen" },
-  { value: "notSeen", label: "Never seen" },
+/** The dropdowns behind Filters, each one column's filter. */
+const FILTERS: readonly {
+  columnId: string;
+  label: string;
+  options: readonly { value: string; label: string }[];
+  emptyLabel: string;
+  unitLabel: string;
+}[] = [
+  { columnId: "wave", label: "Wave", options: WAVE_OPTIONS, emptyLabel: "All waves", unitLabel: "waves" },
+  // "selected" rather than a noun: the values are three people and two couples,
+  // so "2 people" would be a lie half the time.
+  { columnId: "whose", label: "Whose", options: WHO_OPTIONS, emptyLabel: "Anyone's", unitLabel: "selected" },
+  { columnId: "whereFrom", label: "Link", options: LINK_OPTIONS, emptyLabel: "Any link", unitLabel: "links" },
+  {
+    columnId: "invitedTo",
+    label: "Invited to",
+    options: INVITED_TO_OPTIONS,
+    emptyLabel: "Any invite",
+    unitLabel: "invites",
+  },
+  {
+    columnId: "invitedVia",
+    label: "Invited via",
+    options: INVITED_VIA_OPTIONS,
+    emptyLabel: "Any channel",
+    unitLabel: "selected",
+  },
 ];
 
-/**
- * The two lists the couple chase from. Each is one value in one column filter,
- * so the preset and its dropdown are the same state and cannot disagree.
- */
-const PRESETS = [
-  { label: "Seen, not replied", columnId: "lastSeen", value: "seenNotReplied" },
-  { label: "Bounced", columnId: "invitedVia", value: "bounced" },
-] as const;
+const EMPTY_TAB: Record<AdminTab, string> = {
+  needInviting: "Everyone has an invitation.",
+  waiting: "Nobody is waiting on a reply.",
+  problems: "No problems. Every invitation got through.",
+  replied: "Nobody has replied yet.",
+  all: "No parties yet. Add one, or import the guest sheet.",
+};
 
 /**
  * Reads a column's filter out of table state rather than mirroring it in React
@@ -102,30 +137,63 @@ function setColumnFilterValues(table: GuestListTableInstance, columnId: string, 
   table.getColumn(columnId)?.setFilterValue(values.length === 0 ? undefined : [...values]);
 }
 
+type ComposerTarget = { partyIds: PartyRow["_id"][]; kind: EmailKind; emailOnly: boolean };
+
 function GuestListPage() {
-  const view: AdminView = Route.useSearch().view ?? "table";
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { admin } = Route.useRouteContext();
+  const view: AdminView = search.view ?? "table";
+  // The board has lanes of its own, so the tabs only shape the table.
+  const tab: AdminTab = view === "board" ? "all" : (search.tab ?? "all");
+  const wide = useWide();
   const data = useQuery(api.admin.listParties, {});
 
   const [editing, setEditing] = useState<PartyRow | null>(null);
+  const [editFocus, setEditFocus] = useState<PartyContactField | undefined>();
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [emailParties, setEmailParties] = useState<PartyRow["_id"][]>([]);
-  const [emailOpen, setEmailOpen] = useState(false);
+  const [composer, setComposer] = useState<ComposerTarget>({ partyIds: [], kind: "invite", emailOnly: false });
+  const [composerOpen, setComposerOpen] = useState(false);
   const bulkUpdateParties = useMutation(api.admin.bulkUpdateParties);
   const bulkDeleteParties = useMutation(api.admin.bulkDeleteParties);
   const markInvitedOnWhatsApp = useMutation(api.admin.markInvitedOnWhatsApp);
   const unmarkInvitedOnWhatsApp = useMutation(api.admin.unmarkInvitedOnWhatsApp);
-  const funnel = useQuery(api.admin.funnel, {});
 
-  const table = useGuestListTable(data?.rows, {
-    siteUrl: SITE_URL,
-    selectionDisabled: bulkBusy,
-    onEdit: (party) => {
-      setEditing(party);
-      setFormOpen(true);
-    },
-  });
+  const openForm = (party: PartyRow | null, focus?: PartyContactField) => {
+    setEditing(party);
+    setEditFocus(focus);
+    setFormOpen(true);
+  };
+
+  const openComposer = (partyIds: PartyRow["_id"][], kind: EmailKind, emailOnly = false) => {
+    setComposer({ partyIds, kind, emailOnly });
+    setComposerOpen(true);
+  };
+
+  const handleStep = (party: PartyRow, step: NextStep) => {
+    switch (step.kind) {
+      case "sendInvitation":
+        return openComposer([party._id], "invite");
+      case "sendReminder":
+        return openComposer([party._id], "reminder");
+      case "tryEmail":
+        return openComposer([party._id], "invite", true);
+      case "checkContact":
+        return openForm(party, step.channel === "email" ? "contactEmail" : "contactPhone");
+      case "fixEmail":
+        return openForm(party, "contactEmail");
+      case "addContact":
+        return openForm(party, "contactPhone");
+    }
+  };
+
+  const table = useGuestListTable(
+    data?.rows,
+    { siteUrl: SITE_URL, selectionDisabled: bulkBusy, onEdit: (party) => openForm(party), onStep: handleStep },
+    tab,
+  );
 
   const handleExport = () => {
     // The filtered model, not the page on screen: exporting what you filtered to
@@ -153,6 +221,109 @@ function GuestListPage() {
   const total = data?.rows.length ?? 0;
   const filteredRows = table.getFilteredRowModel().rows;
   const matching = filteredRows.length;
+  const searching = (table.state.globalFilter ?? "") !== "";
+  const activeFilters = FILTERS.filter((filter) => columnFilterValues(table, filter.columnId).length > 0);
+
+  // Each tab's count under the search and every other filter, so a count always
+  // matches the rows its tab shows.
+  const statusColumn = table.getColumn("status");
+  const perTab = data === undefined ? undefined : statusColumn?.getFacetedUniqueValues();
+  const counts: Record<AdminTab, number> | undefined = perTab && {
+    needInviting: perTab.get("needInviting" satisfies GuestTab) ?? 0,
+    waiting: perTab.get("waiting" satisfies GuestTab) ?? 0,
+    problems: perTab.get("problems" satisfies GuestTab) ?? 0,
+    replied: perTab.get("replied" satisfies GuestTab) ?? 0,
+    all: statusColumn?.getFacetedRowModel().rows.length ?? 0,
+  };
+  const selectedCount = table.getSelectedRowModel().rows.length;
+
+  const toolbar = (
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="relative w-full sm:w-[320px]">
+        <HugeiconsIcon
+          icon={Search01Icon}
+          size={15}
+          strokeWidth={1.6}
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#71717A]"
+        />
+        <Input
+          type="search"
+          value={table.state.globalFilter ?? ""}
+          onChange={(event) => table.setGlobalFilter(event.target.value)}
+          placeholder="Search by name"
+          aria-label="Search by name"
+          className="h-10 w-full pl-9 text-[14px] sm:h-9 sm:text-[13px]"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Popover>
+          <PopoverTrigger
+            className={cn(
+              "inline-flex h-9 items-center gap-2 rounded-md border bg-[#FFFFFF] px-3 text-[13px] font-medium outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA]",
+              activeFilters.length > 0 ? "border-[#A1A1AA]" : "border-[#E4E4E7]",
+            )}
+          >
+            <HugeiconsIcon icon={FilterHorizontalIcon} size={15} strokeWidth={1.6} aria-hidden />
+            {activeFilters.length > 0 ? `Filters (${activeFilters.length})` : "Filters"}
+          </PopoverTrigger>
+          <PopoverContent align="start" aria-label="Filters" className="w-[300px] gap-3 bg-[#FFFFFF] ring-[#E4E4E7]">
+            {FILTERS.map((filter) => (
+              <div key={filter.columnId} className="flex flex-col gap-1.5">
+                <span className="text-[12px] text-[#71717A]">{filter.label}</span>
+                <AdminMultiSelect
+                  value={columnFilterValues(table, filter.columnId)}
+                  onChange={(values) => setColumnFilterValues(table, filter.columnId, values)}
+                  options={filter.options}
+                  emptyLabel={filter.emptyLabel}
+                  unitLabel={filter.unitLabel}
+                  aria-label={filter.label}
+                  className="w-full"
+                />
+              </div>
+            ))}
+          </PopoverContent>
+        </Popover>
+        {activeFilters.map((filter) => {
+          const values = columnFilterValues(table, filter.columnId);
+          const labels = values.map((value) => filter.options.find((option) => option.value === value)?.label ?? value);
+          return (
+            <span
+              key={filter.columnId}
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-[#E4E4E7] bg-[#FAFAFA] pr-1 pl-3 text-[12.5px]"
+            >
+              <span className="text-[#71717A]">{filter.label}:</span> {labels.join(", ")}
+              <button
+                type="button"
+                aria-label={`Remove the ${filter.label} filter`}
+                onClick={() => setColumnFilterValues(table, filter.columnId, [])}
+                className="flex size-6 items-center justify-center rounded-full text-[#71717A] hover:bg-[#E4E4E7] hover:text-[#18181B]"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} aria-hidden />
+              </button>
+            </span>
+          );
+        })}
+        {activeFilters.length > 0 || searching ? (
+          <button
+            type="button"
+            onClick={() => {
+              table.setColumnFilters([]);
+              table.setGlobalFilter("");
+            }}
+            className="h-8 shrink-0 rounded-md px-2 text-[12.5px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            Clear
+          </button>
+        ) : null}
+      </div>
+      {data === undefined ? null : (
+        <p className="text-[12.5px] text-[#71717A] sm:ml-auto" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {matching === total ? `Showing all ${total}` : `Showing ${matching} of ${total}`}
+        </p>
+      )}
+    </div>
+  );
 
   return (
     // On a wide screen the board owns the rest of the viewport and each lane
@@ -163,249 +334,157 @@ function GuestListPage() {
         view === "board" && "md:h-[calc(100dvh-60px)] md:flex-none md:overflow-hidden",
       )}
     >
-      {/* A scrolling strip on a phone rather than a grid: five stats stacked two
-          abreast pushes the table itself below the fold, and the whole point of
-          this screen is the table. */}
-      <section className="flex shrink-0 gap-7 overflow-x-auto border-b border-[#E4E4E7] px-4 py-4 sm:gap-10 sm:overflow-x-visible sm:px-6">
-        <Stat label="Parties" value={stats?.parties} hint="invited units" />
-        <Stat
-          label="Maximum guests"
-          value={stats?.maximumGuests}
-          hint={stats ? `seats across ${stats.parties} parties` : undefined}
-        />
-        <Stat
-          label="Save-the-date sent"
-          value={stats?.saveTheDateSent}
-          hint={stats ? `of ${stats.parties} parties · ${stats.saveTheDateSentGuests} guests` : undefined}
-        />
-        <Stat label="Responded" value={stats?.responded} hint={stats ? `of ${stats.parties} parties` : undefined} />
-        <Stat
-          label="Declined early"
-          value={stats?.declinedEarly}
-          hint={stats ? `parties · ${stats.declinedEarlyGuests} guests` : undefined}
-        />
-      </section>
+      <div className="flex shrink-0 flex-col gap-5 px-4 pt-5 sm:px-8 sm:pt-6">
+        {view === "table" ? <NewHereGuide /> : null}
 
-      <FunnelStrip funnel={funnel} />
-
-      <section className="flex shrink-0 flex-col gap-2 px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:px-6">
-        <nav aria-label="View" className="flex w-fit shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5">
-          {VIEWS.map((option) => (
-            <Link
-              key={option.value}
-              to="/admin"
-              search={{ view: option.value }}
-              aria-current={view === option.value ? "page" : undefined}
-              className={cn(
-                "flex h-7 items-center rounded-[5px] px-3 text-[12.5px] text-muted-foreground hover:text-foreground",
-                view === option.value && "bg-background font-medium text-foreground shadow-sm",
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.01em]">Guest list</h1>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[#71717A]">
+              {stats ? (
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {stats.parties} parties · up to {stats.maximumGuests} guests
+                </span>
+              ) : (
+                <Skeleton className="h-3.5 w-40" />
               )}
-            >
-              {option.label}
-            </Link>
-          ))}
-        </nav>
-        <Input
-          type="search"
-          value={table.state.globalFilter ?? ""}
-          onChange={(event) => table.setGlobalFilter(event.target.value)}
-          placeholder="Search name or surname"
-          aria-label="Search name or surname"
-          className="h-8 w-full text-[12.5px] sm:w-[240px]"
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          <AdminMultiSelect
-            value={columnFilterValues<WaveFilter>(table, "wave")}
-            onChange={(values) => setColumnFilterValues(table, "wave", values)}
-            options={WAVE_OPTIONS}
-            emptyLabel="All waves"
-            unitLabel="waves"
-            aria-label="Wave"
-          />
-          <AdminMultiSelect
-            value={columnFilterValues<WhoFilter>(table, "whose")}
-            onChange={(values) => setColumnFilterValues(table, "whose", values)}
-            options={WHO_OPTIONS}
-            emptyLabel="Anyone's"
-            // "selected" rather than a noun: the values are three people and two
-            // couples, so "2 people" would be a lie half the time.
-            unitLabel="selected"
-            aria-label="Whose"
-          />
-          <AdminMultiSelect
-            value={columnFilterValues<LinkFilter>(table, "whereFrom")}
-            onChange={(values) => setColumnFilterValues(table, "whereFrom", values)}
-            options={LINK_OPTIONS}
-            emptyLabel="Any link"
-            unitLabel="links"
-            aria-label="Link"
-          />
-          <AdminMultiSelect
-            value={columnFilterValues<InvitedToFilter>(table, "invitedTo")}
-            onChange={(values) => setColumnFilterValues(table, "invitedTo", values)}
-            options={INVITED_TO_OPTIONS}
-            emptyLabel="Any invite"
-            unitLabel="invites"
-            aria-label="Invited to"
-          />
-          <AdminMultiSelect
-            value={columnFilterValues<InvitedViaFilter>(table, "invitedVia")}
-            onChange={(values) => setColumnFilterValues(table, "invitedVia", values)}
-            options={INVITED_VIA_OPTIONS}
-            emptyLabel="Any channel"
-            unitLabel="selected"
-            aria-label="Invited via"
-          />
-          <AdminMultiSelect
-            value={columnFilterValues<SeenFilter>(table, "lastSeen")}
-            onChange={(values) => setColumnFilterValues(table, "lastSeen", values)}
-            options={SEEN_OPTIONS}
-            emptyLabel="Seen or not"
-            unitLabel="selected"
-            aria-label="Last seen"
-          />
-          {PRESETS.map((preset) => {
-            const values = columnFilterValues<string>(table, preset.columnId);
-            const active = values.length === 1 && values[0] === preset.value;
-            return (
-              <button
-                key={preset.label}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setColumnFilterValues(table, preset.columnId, active ? [] : [preset.value])}
-                className={cn(
-                  "h-8 rounded-full border px-3 text-[12.5px] whitespace-nowrap transition-colors",
-                  active
-                    ? "border-[#18181B] bg-[#18181B] text-[#FFFFFF]"
-                    : "border-dashed border-[#D4D4D8] text-[#52525B] hover:bg-[#F4F4F5]",
-                )}
+              <span aria-hidden className="hidden sm:inline">
+                ·
+              </span>
+              <ColourKey />
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label="Page menu"
+                className="inline-flex size-[34px] items-center justify-center rounded-md border border-[#E4E4E7] bg-[#FFFFFF] text-[#3F3F46] outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA]"
               >
-                {preset.label}
-              </button>
-            );
-          })}
-          {table.state.columnFilters.length > 0 || (table.state.globalFilter ?? "") !== "" ? (
+                <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={2} aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto min-w-40 bg-[#FFFFFF] text-[#18181B] ring-[#E4E4E7]">
+                <DropdownMenuItem className="h-8 text-[13px]" onClick={() => setImportOpen(true)}>
+                  Import CSV
+                </DropdownMenuItem>
+                <DropdownMenuItem className="h-8 text-[13px]" disabled={data === undefined} onClick={handleExport}>
+                  Export CSV
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="h-8 text-[13px]"
+                  onClick={() =>
+                    void navigate({ search: (prev) => ({ ...prev, view: view === "board" ? undefined : "board" }) })
+                  }
+                >
+                  {view === "board" ? "Table view" : "Board view"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <button
               type="button"
-              onClick={() => {
-                table.setColumnFilters([]);
-                table.setGlobalFilter("");
-              }}
-              className="h-8 shrink-0 rounded-md px-2 text-[12.5px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              onClick={() => openForm(null)}
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-md border border-[#E4E4E7] bg-[#FFFFFF] px-3 text-[13px] font-medium outline-none hover:bg-[#F4F4F5] focus-visible:ring-2 focus-visible:ring-[#A1A1AA]"
             >
-              Clear
+              <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+              Add party
             </button>
-          ) : null}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-          <Button size="sm" variant="outline" onClick={handleExport} disabled={data === undefined}>
-            Export CSV
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
-            Import CSV
-          </Button>
-          <Button
-            size="sm"
-            className="bg-ink hover:bg-ink/90"
-            onClick={() => {
-              setEditing(null);
-              setFormOpen(true);
-            }}
-          >
-            Add party
-          </Button>
-        </div>
-      </section>
+        <RecentSends running />
+      </div>
 
       {view === "board" ? (
-        <section aria-label="Board" className="flex min-h-0 flex-1 flex-col">
-          {data === undefined ? null : (
-            <p
-              className="px-4 pb-2 text-[12px] text-muted-foreground sm:px-6"
-              style={{ fontVariantNumeric: "tabular-nums" }}
-            >
-              {matching === total ? `${total} parties` : `${matching} of ${total} parties`}
-            </p>
-          )}
+        <section aria-label="Board" className="flex min-h-0 flex-1 flex-col gap-3 pt-5">
+          <div className="px-4 sm:px-8">{toolbar}</div>
           {/* Until the parties load, every id looks filtered out and the board would draw empty lanes. */}
           <PipelineView
             visibleIds={data === undefined ? undefined : new Set(filteredRows.map((row) => row.original._id))}
           />
         </section>
       ) : (
-        <section className="flex flex-1 flex-col gap-3 px-4 pb-8 sm:px-6">
-          {data === undefined ? (
-            <GuestListTableSkeleton />
-          ) : (
-            <>
-              <RecentSends />
-              <BulkActionsBar
-                table={table}
-                busy={bulkBusy}
-                onBusyChange={setBulkBusy}
-                updateParties={bulkUpdateParties}
-                deleteParties={bulkDeleteParties}
-                markWhatsApp={markInvitedOnWhatsApp}
-                unmarkWhatsApp={unmarkInvitedOnWhatsApp}
-                onEmail={(parties) => {
-                  setEmailParties(parties.map((party) => party._id));
-                  setEmailOpen(true);
-                }}
+        <section className={cn("flex flex-1 flex-col gap-3 px-4 pt-4 pb-8 sm:px-8", selectedCount > 0 && "pb-28")}>
+          <GuestTabs
+            value={tab}
+            counts={counts}
+            onChange={(next) => {
+              // A selection made under another tab would be sent the wrong message.
+              table.resetRowSelection(true);
+              void navigate({ search: (prev) => ({ ...prev, tab: next === "all" ? undefined : next }) });
+            }}
+          >
+            {data === undefined ? null : (
+              <TabHint
+                tab={tab}
+                count={matching}
+                onSend={(kind) =>
+                  openComposer(
+                    filteredRows.map((row) => row.original._id),
+                    kind,
+                  )
+                }
               />
-              <GuestListTable table={table} rowWindow={rowWindow} />
-
-              {/* The count has to say both numbers: the list keeps growing as you
-                scroll, so "showing 60" alone would read as "there are 60". */}
-              <p className="text-[12px] text-[#71717A]" style={{ fontVariantNumeric: "tabular-nums" }}>
-                {matching === 0
-                  ? "No parties"
-                  : rowWindow.hasMore
-                    ? `Showing ${rowWindow.visibleCount} of ${matching} — scroll for more`
-                    : `Showing all ${matching}`}
-                {matching === total ? "" : ` (filtered from ${total})`}
-              </p>
-            </>
-          )}
+            )}
+            <div className="pt-2">{toolbar}</div>
+            {data === undefined ? (
+              <GuestListTableSkeleton />
+            ) : (
+              <>
+                {wide ? (
+                  <GuestListTable
+                    table={table}
+                    rowWindow={rowWindow}
+                    empty={activeFilters.length > 0 || searching ? undefined : EMPTY_TAB[tab]}
+                  />
+                ) : (
+                  <GuestCardList
+                    table={table}
+                    rowWindow={rowWindow}
+                    empty={activeFilters.length > 0 || searching ? undefined : EMPTY_TAB[tab]}
+                  />
+                )}
+                {rowWindow.hasMore ? (
+                  <p className="text-[12px] text-[#71717A]" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    Showing {rowWindow.visibleCount} of {matching}. Scroll for more.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </GuestTabs>
+          <BulkActionsBar
+            table={table}
+            busy={bulkBusy}
+            onBusyChange={setBulkBusy}
+            updateParties={bulkUpdateParties}
+            deleteParties={bulkDeleteParties}
+            markWhatsApp={markInvitedOnWhatsApp}
+            unmarkWhatsApp={unmarkInvitedOnWhatsApp}
+            sendKind={tab === "waiting" ? "reminder" : "invite"}
+            onSend={(parties) =>
+              openComposer(
+                parties.map((party) => party._id),
+                tab === "waiting" ? "reminder" : "invite",
+              )
+            }
+          />
         </section>
       )}
 
-      <PartyFormDialog party={editing} open={formOpen} onOpenChange={setFormOpen} />
+      <PartyFormDialog party={editing} focus={editFocus} open={formOpen} onOpenChange={setFormOpen} />
       <ImportCsvDialog open={importOpen} onOpenChange={setImportOpen} />
-      <EmailComposerDialog partyIds={emailParties} open={emailOpen} onOpenChange={setEmailOpen} />
-    </div>
-  );
-}
-
-/**
- * Every stat states its unit.
- *
- * The row counts parties in four places and guests in one, and read straight
- * across it silently switches unit at "Maximum guests" and back again — which
- * is exactly what made "is 337 parties or guests?" the first question anyone
- * asked of this screen.
- */
-function Stat({ label, value, hint }: { label: string; value: number | undefined; hint?: string }) {
-  return (
-    // Fixed width while the strip scrolls, so "Save-the-date sent" stays on one
-    // line instead of breaking into three and dragging the row's height with it.
-    <div className="flex w-[128px] shrink-0 flex-col gap-0.5 sm:w-auto">
-      <span className="text-[12px] whitespace-nowrap text-[#71717A]">{label}</span>
-      {value === undefined ? (
-        // Same box the number will occupy, so the row does not resettle when the
-        // query lands. 26px type on a 26px line is a 26px tall glyph box.
-        <Skeleton className="h-[26px] w-10" />
-      ) : (
-        <span
-          className={`text-[26px] leading-none font-semibold ${value === 0 ? "text-[#A1A1AA]" : ""}`}
-          style={{ fontVariantNumeric: "tabular-nums" }}
-        >
-          {value}
-        </span>
-      )}
-      <span className="flex min-h-4 items-center text-[11px] text-[#A1A1AA]">
-        {value === undefined ? <Skeleton className="h-2.5 w-24" /> : (hint ?? "")}
-      </span>
+      <EmailComposerDialog
+        partyIds={composer.partyIds}
+        initialKind={composer.kind}
+        emailOnly={composer.emailOnly}
+        sender={admin.status === "ok" ? admin.user : undefined}
+        open={composerOpen}
+        onOpenChange={setComposerOpen}
+        onWatchWaiting={() => {
+          setComposerOpen(false);
+          table.resetRowSelection(true);
+          void navigate({ search: (prev) => ({ ...prev, view: undefined, tab: "waiting" }) });
+        }}
+      />
     </div>
   );
 }
