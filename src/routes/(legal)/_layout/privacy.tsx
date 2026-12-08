@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-const APP_NAME = import.meta.env.VITE_APP_NAME ?? "Starter Template";
+const CONTACT_EMAIL = "hello@lauralucien.com";
 
 export const Route = createFileRoute("/(legal)/_layout/privacy")({
   component: PrivacyPage,
@@ -9,26 +9,73 @@ export const Route = createFileRoute("/(legal)/_layout/privacy")({
 function PrivacyPage() {
   return (
     <article className="prose max-w-none dark:prose-invert">
-      <h1>Privacy Policy</h1>
-      <p className="text-muted-foreground">Last updated: {new Date().toISOString().slice(0, 10)}</p>
+      <h1>Privacy</h1>
+      <p className="text-muted-foreground">Last updated: 8 December 2026</p>
       <p>
-        This is placeholder copy. Replace with your real privacy policy before launch. {APP_NAME} processes personal
-        data under UK GDPR and EU GDPR.
+        We are Laura and Lucien. We run this site to invite our guests to our wedding in Lebanon in July 2027, and to
+        plan it. This page says what we keep about you, why, and who else sees it.
       </p>
-      <h2>Data we collect</h2>
+
+      <h2>What we keep</h2>
       <ul>
-        <li>Account data: name, email, hashed password.</li>
-        <li>Usage data: pages visited, actions taken (via PostHog analytics).</li>
-        <li>Billing data: subscription status (held by our payment provider, Polar).</li>
+        <li>Your name, and the names of the people in your party.</li>
+        <li>Your email address and phone number, if we have them.</li>
+        <li>Your reply for each event, any dietary needs, and any note you leave us.</li>
+        <li>Whether our email or WhatsApp invitation reached you, and whether you opened it or followed its link.</li>
+        <li>When you visit the site from your invitation.</li>
+        <li>The WhatsApp messages you send us, and the ones we send you.</li>
       </ul>
+      <p>Most of this comes from our own guest list. You add the rest when you reply.</p>
+
+      <h2>Why we keep it</h2>
+      <p>
+        To send you your invitation, take your reply and plan the day: numbers, seating, food. We also use it to remind
+        guests who haven't replied yet. We never sell it, and we don't use it for ads. Under data protection law, our
+        reason is our legitimate interest in organising our wedding.
+      </p>
+
+      <h2>Who else handles it</h2>
+      <p>A few services run the site for us. They hold your data on our behalf.</p>
+      <ul>
+        <li>Convex stores the guest list and replies, in Ireland.</li>
+        <li>Vercel hosts the site and counts page views, without cookies.</li>
+        <li>Resend sends our emails, and tells us when one is delivered, opened or clicked.</li>
+        <li>Meta delivers our WhatsApp messages. WhatsApp's own privacy policy also covers your chats.</li>
+      </ul>
+      <p>Our wedding planner can also see the guest list, to help us plan.</p>
+
+      <h2>Cookies</h2>
+      <ul>
+        <li>
+          One cookie remembers your invitation on this device, so you don't have to find it each time. It lasts about 13
+          months. Tap "Not you?" to make it forget.
+        </li>
+        <li>A short-lived cookie carries a message from one page to the next, then clears itself.</li>
+        <li>If you sign in to our admin pages, a cookie keeps you signed in.</li>
+      </ul>
+      <p>
+        Your browser also notes that you've seen our story, so it doesn't play again. We use no ad or tracking cookies.
+      </p>
+
+      <h2>Your IP address</h2>
+      <p>
+        We use it to stop people guessing the site password or flooding the site. We don't use it for anything else.
+      </p>
+
+      <h2>How long we keep it</h2>
+      <p>We will delete your details within six months of the wedding, or sooner if you ask.</p>
+
       <h2>Your rights</h2>
-      <ul>
-        <li>Access — download your data via Settings → Danger zone → Download my data.</li>
-        <li>Erasure — delete your account via Settings → Danger zone.</li>
-        <li>Rectification — update name and email via Settings → Profile.</li>
-      </ul>
+      <p>
+        You can ask to see what we hold about you, or to fix or delete it. If you'd like us to stop messaging you, tell
+        us on WhatsApp or by email and we will. If you're unhappy with how we've handled your data, you can complain to
+        the Information Commissioner's Office at <a href="https://ico.org.uk">ico.org.uk</a>.
+      </p>
+
       <h2>Contact</h2>
-      <p>Questions? Email privacy@example.com.</p>
+      <p>
+        Email us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+      </p>
     </article>
   );
 }
