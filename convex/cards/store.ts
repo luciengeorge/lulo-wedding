@@ -7,7 +7,7 @@ import { internalMutation, internalQuery, mutation, type MutationCtx, type Query
 import { inviteName } from "../campaigns";
 import { requireAdmin } from "../lib/adminAuth";
 
-/** Bump when the art changes, then press "Draw cards" in /admin. A "placeholder" version marks the stand-in card. */
+/** Bump when the art changes; the sweep redraws every card within 30 minutes. A "placeholder" version marks the stand-in card. */
 export const ART_VERSION = "placeholder-1";
 export const STAND_IN = ART_VERSION.startsWith("placeholder");
 
@@ -79,16 +79,33 @@ export const cardUrlFor = internalQuery({
   handler: async (ctx, { partyId, name }) => urlIfDrawnFor(ctx, await ctx.db.get(partyId), name),
 });
 
-/** Draws every missing or stale card, a few a second. For the first rollout and after the art changes. */
+/** Draws every missing or stale card, a few a second. */
+async function drawStale(ctx: MutationCtx) {
+  const stale = (await ctx.db.query("parties").collect()).filter((p) => !isCardCurrent(p));
+  for (const [i, party] of stale.entries()) {
+    await ctx.scheduler.runAfter(i * 250, internal.cards.render.renderCard, { partyId: party._id });
+  }
+  return stale.length;
+}
+
+/** The composer's "Draw cards", for when the sweep below has not come round yet. */
 export const redrawCards = mutation({
   args: {},
   returns: v.number(),
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const stale = (await ctx.db.query("parties").collect()).filter((p) => !isCardCurrent(p));
-    for (const [i, party] of stale.entries()) {
-      await ctx.scheduler.runAfter(i * 250, internal.cards.render.renderCard, { partyId: party._id });
-    }
-    return stale.length;
+    return await drawStale(ctx);
   },
+});
+
+/**
+ * The sweep the crons run, so nobody has to press anything: the first rollout,
+ * a new `ART_VERSION` after a deploy and a draw that failed all catch up on
+ * their own. Skipped on test deployments, where a burst of draws mid-run slows
+ * the specs that don't need cards.
+ */
+export const drawStaleCards = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => (process.env.E2E_CAPTURE_EMAILS === "1" ? 0 : await drawStale(ctx)),
 });
