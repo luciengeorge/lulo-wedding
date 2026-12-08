@@ -27,7 +27,8 @@ const TRIES = 3;
 /** Meta's pair limit: about one message every 6 s to the same number, which two parties may share. */
 const PAIR_LIMIT = 131056;
 const PAIR_WAIT_MS = 7_000;
-/** Long enough for "Draw cards" to get through every party (4 a second) in two waits. */
+/** Two waits are long enough for "Draw cards" to get through every party (4 a second). */
+const CARD_WAITS = 2;
 const CARD_WAIT_MS = 60_000;
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 const retryDelay = (errorCode: number | undefined, attempt: number) =>
@@ -247,14 +248,21 @@ export const preview = query({
 
 /**
  * One message of a run, handed over by `campaigns.dispatch`. Looks at the row
- * once more first: Stop may have landed since. A rate limit, or a card still
- * being drawn, is tried again as a new job, so that look comes before every
- * try; three tries in all. On the last try a card from older art still goes.
+ * once more first: Stop may have landed since. A rate limit is tried again as
+ * a new job, so that look comes before every try; three tries in all. A card
+ * still being drawn gets two waits of its own; after them, a card from older
+ * art still goes.
  */
 export const sendInvite = internalAction({
-  args: { sendId: v.id("sends"), to: v.string(), params, tries: v.optional(v.number()) },
+  args: {
+    sendId: v.id("sends"),
+    to: v.string(),
+    params,
+    tries: v.optional(v.number()),
+    cardWaits: v.optional(v.number()),
+  },
   returns: v.null(),
-  handler: async (ctx, { sendId, to, params: values, tries = 1 }): Promise<null> => {
+  handler: async (ctx, { sendId, to, params: values, tries = 1, cardWaits = 0 }): Promise<null> => {
     if (!(await ctx.runQuery(internal.whatsapp.send.stillQueued, { sendId }))) return null;
 
     if (capturing()) {
@@ -269,12 +277,13 @@ export const sendInvite = internalAction({
       return null;
     }
     const card = await ctx.runQuery(internal.cards.store.cardForSend, { sendId, name: values.displayName });
-    if (card && !(card.url && card.current) && tries < TRIES) {
+    if (card && !(card.url && card.current) && cardWaits < CARD_WAITS) {
       await ctx.scheduler.runAfter(CARD_WAIT_MS, internal.whatsapp.send.sendInvite, {
         sendId,
         to,
         params: values,
-        tries: tries + 1,
+        tries,
+        cardWaits: cardWaits + 1,
       });
       return null;
     }
@@ -290,6 +299,7 @@ export const sendInvite = internalAction({
         to,
         params: values,
         tries: tries + 1,
+        cardWaits,
       });
     } else if (outcome.kind === "sent") {
       await ctx.runMutation(internal.sends.markSent, { sendId, waMessageId: outcome.waMessageId });

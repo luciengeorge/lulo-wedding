@@ -399,7 +399,7 @@ describe("sendInvite against Meta", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "queued" });
     const [job] = (await jobs(t)).filter((row) => row.name === "whatsapp/send:sendInvite");
     expect(job?.scheduledTime).toBeGreaterThanOrEqual(NOW + 60_000);
-    expect(job?.args).toMatchObject([{ sendId, tries: 2 }]);
+    expect(job?.args).toMatchObject([{ sendId, tries: 1, cardWaits: 1 }]);
 
     await drawCard(t, partyId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -408,7 +408,7 @@ describe("sendInvite against Meta", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.LATE" });
   });
 
-  it("fails with Card not ready after three tries when the card never lands", async () => {
+  it("fails with Card not ready after two waits when the card never lands", async () => {
     const t = setup();
     const sendId = await insertRow(t);
     await t.run(async (ctx) => ctx.db.patch((await ctx.db.get(sendId))!.partyId, { card: undefined }));
@@ -435,6 +435,21 @@ describe("sendInvite against Meta", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.OLD" });
+  });
+
+  it("keeps all three rate-limit tries after waiting for a card", async () => {
+    const t = setup();
+    const sendId = await insertRow(t);
+    const partyId = (await read(t, sendId))!.partyId;
+    await t.run((ctx) => ctx.db.patch(partyId, { card: undefined }));
+    fetchMock.mockImplementation(async () => refused(429, 130429, "Rate limit hit"));
+
+    await sendInvite(t, sendId);
+    await drawCard(t, partyId);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(await read(t, sendId)).toMatchObject({ status: "failed", errorCode: 130429 });
   });
 
   it("does nothing for a row that Stop already cancelled", async () => {
