@@ -226,7 +226,7 @@ function build(variant: Variant) {
     if ((part.faces.length || part.lines) && inFrame(part))
       items.push({ depth: depth(centre(partPoints(part))), draw: (t) => render(part, t), stage, ground: part.ground });
     for (const t of part.trees ?? [])
-      if (inFrame({ name: "tree", faces: [], lines: [[t.at, [t.at[0], t.h, t.at[2]]]] }))
+      if (inFrame({ name: "tree", faces: [], lines: [[t.at, [t.at[0], t.at[1] + t.h, t.at[2]]]] }))
         items.push({ depth: depth(t.at), draw: (time) => tree(t, time), stage: 0 });
   }
   const STAGES: [from: number, to: number][] = [
