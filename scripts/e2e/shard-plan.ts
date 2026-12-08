@@ -174,9 +174,58 @@ export function planShard(options: {
   return shard;
 }
 
+export type PlaywrightJsonSuite = {
+  file?: string;
+  specs?: {
+    file?: string;
+    tests?: {
+      projectName?: string;
+      results?: { duration?: number }[];
+    }[];
+  }[];
+  suites?: PlaywrightJsonSuite[];
+};
+
+export type PlaywrightJsonReport = {
+  suites?: PlaywrightJsonSuite[];
+};
+
+const VALID_PROJECTS = new Set<string>(E2E_PROJECTS.map((project) => project.name));
+
+/** Aggregates total duration per (project, spec file) from Playwright's JSON reporter output. */
+export function extractTimingsFromReport(report: PlaywrightJsonReport): TimingMap {
+  const totals: TimingMap = {};
+  const walk = (suite: PlaywrightJsonSuite, inheritedFile: string) => {
+    const file = suite.file || inheritedFile;
+    for (const spec of suite.specs ?? []) {
+      const specFile = (spec.file || file).replace(/\\/g, "/");
+      for (const test of spec.tests ?? []) {
+        const project = test.projectName;
+        if (!project || !VALID_PROJECTS.has(project) || !specFile) continue;
+        const duration = (test.results ?? []).reduce((sum, result) => sum + (result.duration ?? 0), 0);
+        const key = `${project}::${specFile}`;
+        totals[key] = (totals[key] ?? 0) + duration;
+      }
+    }
+    for (const child of suite.suites ?? []) {
+      walk(child, file);
+    }
+  };
+  for (const suite of report.suites ?? []) {
+    walk(suite, "");
+  }
+  return Object.fromEntries(
+    Object.entries(totals)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, ms]) => [key, Math.round(ms)]),
+  );
+}
+
 /** Moves existing timings halfway toward newly measured durations to dampen noise. */
-export function mergeTimings(existing: TimingMap, measured: TimingMap): TimingMap {
-  const keys = [...new Set([...Object.keys(existing), ...Object.keys(measured)])].sort((a, b) => a.localeCompare(b));
+export function mergeTimings(existing: TimingMap, measured: TimingMap, activeKeys?: ReadonlySet<string>): TimingMap {
+  const keys = [...new Set([...Object.keys(existing), ...Object.keys(measured)])]
+    .filter((key) => !activeKeys || activeKeys.has(key))
+    .sort((a, b) => a.localeCompare(b));
   const next: TimingMap = {};
   for (const key of keys) {
     const prev = existing[key];

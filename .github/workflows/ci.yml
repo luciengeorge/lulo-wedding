@@ -87,7 +87,7 @@ jobs:
       - name: Playwright matches the container image
         run: |
           test "${{ steps.versions.outputs.playwright }}" = "1.64.1" || {
-            echo "::error::@playwright/test is ${{ steps.versions.outputs.playwright }} but the job runs in the v1.64.1 image. Update container.image and e2e-report in .github/workflows/ci.yml."
+            echo "::error::@playwright/test is ${{ steps.versions.outputs.playwright }} but workflows pin v1.64.1. Update container.image/e2e-report in .github/workflows/ci.yml and container.image in .github/workflows/smoke.yml."
             exit 1
           }
 

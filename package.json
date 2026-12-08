@@ -29,7 +29,8 @@
     "e2e:backend": "node scripts/e2e/backend.mjs",
     "e2e:app": "dotenv -e .env.e2e -- vite dev --mode e2e --host 127.0.0.1 --port 3100 --strictPort",
     "e2e:serve": "node scripts/e2e/serve-app.mjs",
-    "e2e:clean": "node scripts/e2e/backend.mjs --clean"
+    "e2e:clean": "node scripts/e2e/backend.mjs --clean",
+    "e2e:timings": "tsx scripts/e2e/update-timings.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.96",

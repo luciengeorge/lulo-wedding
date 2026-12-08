@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   discoverSpecFiles,
   E2E_PROJECTS,
+  extractTimingsFromReport,
   loadTimings,
   matchesProject,
   mergeTimings,
@@ -87,16 +88,55 @@ describe("e2e shard-plan", () => {
     expect(spreadMs).toBeLessThan(15_000);
   });
 
-  it("merges timings with exponential smoothing", () => {
+  it("merges timings with exponential smoothing and prunes removed keys", () => {
     expect(
       mergeTimings(
-        { "guest-desktop::guest/home.spec.ts": 20_000, "admin-desktop::admin/csv.spec.ts": 8_000 },
+        {
+          "guest-desktop::guest/home.spec.ts": 20_000,
+          "admin-desktop::admin/csv.spec.ts": 8_000,
+          "guest-desktop::guest/deleted.spec.ts": 15_000,
+        },
         { "guest-desktop::guest/home.spec.ts": 30_000, "guest-desktop::guest/new.spec.ts": 12_000 },
+        new Set([
+          "guest-desktop::guest/home.spec.ts",
+          "admin-desktop::admin/csv.spec.ts",
+          "guest-desktop::guest/new.spec.ts",
+        ]),
       ),
     ).toEqual({
       "admin-desktop::admin/csv.spec.ts": 8_000,
       "guest-desktop::guest/home.spec.ts": 25_000,
       "guest-desktop::guest/new.spec.ts": 12_000,
+    });
+  });
+
+  it("extracts per-(project, file) durations from a Playwright JSON report and ignores setup", () => {
+    const measured = extractTimingsFromReport({
+      suites: [
+        {
+          file: "admin.setup.ts",
+          specs: [{ tests: [{ projectName: "setup", results: [{ duration: 5_000 }] }] }],
+        },
+        {
+          file: "guest/home.spec.ts",
+          suites: [
+            {
+              specs: [
+                {
+                  tests: [
+                    { projectName: "guest-desktop", results: [{ duration: 1_200.4 }, { duration: 800.2 }] },
+                    { projectName: "guest-iphone", results: [{ duration: 3_100 }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(measured).toEqual({
+      "guest-desktop::guest/home.spec.ts": 2_001,
+      "guest-iphone::guest/home.spec.ts": 3_100,
     });
   });
 });
