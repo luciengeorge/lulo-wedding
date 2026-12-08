@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
 import type { FaqBlock } from "@/lib/wedding-info";
 
+import { HotelSketch } from "@/components/wedding/hotel-sketch";
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
@@ -403,6 +404,7 @@ function Stay() {
           {ROOM_BLOCK.hotel}, with the available room categories and rates listed below.
         </p>
       </div>
+      <HotelSketch />
 
       <table className="mt-4 w-full border-b border-rule">
         <thead>
