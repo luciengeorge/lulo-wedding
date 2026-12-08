@@ -1,0 +1,311 @@
+import { ConvexError, type Infer, v } from "convex/values";
+
+import type { WhatsAppInviteParams } from "../campaigns";
+
+import { createLogger } from "../../src/lib/logger";
+import { parsePhones } from "../../src/lib/phones";
+import { internal } from "../_generated/api";
+import { action, internalAction, internalMutation, internalQuery } from "../_generated/server";
+import { startArgs, startResult } from "../admin";
+import { guestsOf, siteUrl, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
+import { requireAdmin } from "../lib/adminAuth";
+import { whatsAppError } from "../sends";
+
+/**
+ * Meta's WhatsApp Cloud API: the invitation template, the test send and the
+ * account read. Statuses come back through convex/whatsapp/inbox.ts.
+ */
+
+const GRAPH_VERSION = "v27.0";
+const TIMEOUT_MS = 15_000;
+/** Meta's rate limits, refused before it took the message, so safe to try again. */
+const RETRY_CODES: ReadonlySet<number> = new Set([429, 130429]);
+const TRIES = 3;
+/** Meta's pair limit: about one message every 6 s to the same number, which two parties may share. */
+const PAIR_LIMIT = 131056;
+const PAIR_WAIT_MS = 7_000;
+const retryDelay = (errorCode: number | undefined, attempt: number) =>
+  errorCode === PAIR_LIMIT ? PAIR_WAIT_MS : 1000 * 2 ** (attempt - 1);
+
+const logger = createLogger("whatsapp.send");
+
+const params = v.object({ displayName: v.string(), events: v.string(), replyBy: v.string(), button: v.string() });
+
+type Setup = { token: string; phoneNumberId: string; template: string; language: string };
+type Outcome =
+  | { kind: "sent"; waMessageId: string }
+  | { kind: "failed"; errorCode?: number; reason: string; limited?: true }
+  | { kind: "uncertain" };
+type GraphReply = {
+  messages?: { id?: string }[];
+  error?: { code?: number; message?: string };
+  whatsapp_business_manager_messaging_limit?: string;
+  quality_rating?: string;
+};
+
+const capturing = () => process.env.E2E_CAPTURE_EMAILS === "1";
+const maskPhone = (e164: string) => `…${e164.slice(-3)}`;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function setup(): Setup | null {
+  const token = process.env.WHATSAPP_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const template = process.env.WHATSAPP_INVITE_TEMPLATE;
+  const language = process.env.WHATSAPP_TEMPLATE_LANGUAGE;
+  return token && phoneNumberId && template && language ? { token, phoneNumberId, template, language } : null;
+}
+
+/** Throws on a timeout or dropped connection. */
+async function graph(config: Setup, path: string, init: RequestInit = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+      signal: controller.signal,
+    });
+    const body = (await response.json().catch(() => null)) as GraphReply | null;
+    if (controller.signal.aborted) throw new Error("timed out");
+    return { status: response.status, body };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One POST of the invitation template. A refusal for a rate limit says
+ * `limited`, so the caller may try again; any other refusal is final. No
+ * answer, or an answer without Meta's message id, is uncertain: Meta may have
+ * it, so it is never tried again.
+ */
+async function sendTemplate(
+  config: Setup,
+  message: { to: string; params: WhatsAppInviteParams; image: string; callbackData?: string },
+): Promise<Outcome> {
+  const body = JSON.stringify({
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: message.to,
+    type: "template",
+    ...(message.callbackData ? { biz_opaque_callback_data: message.callbackData } : {}),
+    template: {
+      name: config.template,
+      language: { code: config.language },
+      components: [
+        { type: "header", parameters: [{ type: "image", image: { link: message.image } }] },
+        {
+          type: "body",
+          parameters: [
+            { type: "text", parameter_name: "display_name", text: message.params.displayName },
+            { type: "text", parameter_name: "events", text: message.params.events },
+            { type: "text", parameter_name: "reply_by", text: message.params.replyBy },
+          ],
+        },
+        { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: message.params.button }] },
+      ],
+    },
+  });
+
+  let reply: Awaited<ReturnType<typeof graph>>;
+  try {
+    reply = await graph(config, `${config.phoneNumberId}/messages`, { method: "POST", body });
+  } catch {
+    return { kind: "uncertain" };
+  }
+  const { status, body: answer } = reply;
+  if (status >= 200 && status < 300) {
+    const waMessageId = answer?.messages?.[0]?.id;
+    return waMessageId ? { kind: "sent", waMessageId } : { kind: "uncertain" };
+  }
+  const code = answer?.error?.code;
+  const limited = status === 429 || (code !== undefined && (RETRY_CODES.has(code) || code === PAIR_LIMIT));
+  if (!limited && code === undefined && status >= 500) return { kind: "uncertain" };
+  return {
+    kind: "failed",
+    ...(code === undefined ? {} : { errorCode: code }),
+    reason: whatsAppError(code, answer?.error?.message),
+    ...(limited ? { limited: true as const } : {}),
+  };
+}
+
+const TIER_LIMITS: Record<string, number> = {
+  TIER_50: 50,
+  TIER_250: 250,
+  TIER_1K: 1000,
+  TIER_2K: 2000,
+  TIER_10K: 10_000,
+  TIER_100K: 100_000,
+  TIER_UNLIMITED: 100_000,
+};
+const QUALITY = { GREEN: "green", YELLOW: "yellow", RED: "red" } as const;
+const account = v.object({
+  limit: v.number(),
+  quality: v.union(v.literal("green"), v.literal("yellow"), v.literal("red"), v.literal("unknown")),
+});
+type Account = Infer<typeof account>;
+
+/** Meta's daily limit on unique numbers and the number's quality. Anything unread falls back to a new number's 250. */
+async function readAccount(): Promise<Account> {
+  const fallback: Account = { limit: WHATSAPP_DEFAULT_LIMIT, quality: "unknown" };
+  const config = setup();
+  if (capturing() || !config) return fallback;
+  try {
+    const { status, body } = await graph(
+      config,
+      `${config.phoneNumberId}?fields=whatsapp_business_manager_messaging_limit,quality_rating`,
+    );
+    if (status !== 200 || !body) return fallback;
+    return {
+      limit: TIER_LIMITS[body.whatsapp_business_manager_messaging_limit ?? ""] ?? fallback.limit,
+      quality: QUALITY[body.quality_rating as keyof typeof QUALITY] ?? "unknown",
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export const stillQueued = internalQuery({
+  args: { sendId: v.id("sends") },
+  returns: v.boolean(),
+  handler: async (ctx, { sendId }) => (await ctx.db.get(sendId))?.status === "queued",
+});
+
+export const capture = internalMutation({
+  args: { to: v.string(), params },
+  returns: v.null(),
+  handler: async (ctx, row) => {
+    await ctx.db.insert("capturedWhatsApp", row);
+    return null;
+  },
+});
+
+export const checkAdmin = internalQuery({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    return null;
+  },
+});
+
+export const testParams = internalQuery({
+  args: { partyId: v.id("parties") },
+  returns: params,
+  handler: async (ctx, { partyId }) => {
+    await requireAdmin(ctx);
+    const party = await ctx.db.get(partyId);
+    if (!party) throw new ConvexError("That party no longer exists");
+    return whatsAppInviteParams(party, await guestsOf(ctx, partyId), { test: true });
+  },
+});
+
+/**
+ * One message of a run, handed over by `campaigns.dispatch`. Looks at the row
+ * once more first: Stop may have landed since. A rate limit is tried again as
+ * a new job, so that look comes before every try; three tries in all.
+ */
+export const sendInvite = internalAction({
+  args: { sendId: v.id("sends"), to: v.string(), params, tries: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { sendId, to, params: values, tries = 1 }): Promise<null> => {
+    if (!(await ctx.runQuery(internal.whatsapp.send.stillQueued, { sendId }))) return null;
+
+    if (capturing()) {
+      await ctx.runMutation(internal.whatsapp.send.capture, { to, params: values });
+      await ctx.runMutation(internal.sends.markSent, { sendId });
+      return null;
+    }
+
+    const config = setup();
+    const image = process.env.WHATSAPP_INVITE_IMAGE_URL;
+    if (!config || !image) {
+      await ctx.runMutation(internal.sends.markFailed, { sendId, error: "WhatsApp is not set up" });
+      return null;
+    }
+
+    const outcome = await sendTemplate(config, { to, params: values, image, callbackData: sendId });
+    if (outcome.kind === "failed" && outcome.limited && tries < TRIES) {
+      await ctx.scheduler.runAfter(retryDelay(outcome.errorCode, tries), internal.whatsapp.send.sendInvite, {
+        sendId,
+        to,
+        params: values,
+        tries: tries + 1,
+      });
+    } else if (outcome.kind === "sent") {
+      await ctx.runMutation(internal.sends.markSent, { sendId, waMessageId: outcome.waMessageId });
+    } else if (outcome.kind === "failed") {
+      logger.warn("meta refused an invitation", { to: maskPhone(to), errorCode: outcome.errorCode });
+      await ctx.runMutation(internal.sends.markFailed, { sendId, error: outcome.reason, errorCode: outcome.errorCode });
+    } else {
+      logger.warn("no answer from meta for an invitation", { to: maskPhone(to) });
+      await ctx.runMutation(internal.sends.markSent, { sendId, uncertain: true });
+    }
+    return null;
+  },
+});
+
+/**
+ * One party's invitation to a number the admin types, with a `test=1` link.
+ * No `sends` row. Works before the real picture is set, with the site's cover.
+ */
+export const sendTestWhatsApp = action({
+  args: { partyId: v.id("parties"), to: v.string() },
+  returns: v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), reason: v.string() })),
+  handler: async (ctx, { partyId, to }) => {
+    const values = await ctx.runQuery(internal.whatsapp.send.testParams, { partyId });
+    const { numbers, unreadable } = parsePhones(to);
+    if (numbers.length !== 1 || unreadable.length > 0) {
+      return { ok: false as const, reason: "Type one phone number, starting with + and its country code." };
+    }
+    const number = numbers[0].e164;
+
+    if (capturing()) {
+      await ctx.runMutation(internal.whatsapp.send.capture, { to: number, params: values });
+      return { ok: true as const };
+    }
+    const config = setup();
+    if (!config) return { ok: false as const, reason: "WhatsApp is not set up on this deployment." };
+
+    const image = process.env.WHATSAPP_INVITE_IMAGE_URL ?? `${siteUrl()}/og-cover.jpg`;
+    let outcome = await sendTemplate(config, { to: number, params: values, image });
+    for (
+      let attempt = 1;
+      outcome.kind === "failed" && outcome.limited && outcome.errorCode !== PAIR_LIMIT && attempt < TRIES;
+      attempt++
+    ) {
+      await wait(retryDelay(outcome.errorCode, attempt));
+      outcome = await sendTemplate(config, { to: number, params: values, image });
+    }
+    if (outcome.kind === "sent") return { ok: true as const };
+    if (outcome.kind === "failed") return { ok: false as const, reason: outcome.reason };
+    return {
+      ok: false as const,
+      reason: "Meta did not answer, so it may or may not have gone. Check the phone first.",
+    };
+  },
+});
+
+/** The number's daily limit and quality, read from Meta each time. */
+export const whatsAppAccount = action({
+  args: {},
+  returns: account,
+  handler: async (ctx): Promise<Account> => {
+    await ctx.runQuery(internal.whatsapp.send.checkAdmin, {});
+    return await readAccount();
+  },
+});
+
+/**
+ * Starts a WhatsApp invitation run. An action because the run's daily limit is
+ * read from Meta first; the client never supplies it.
+ */
+export const startWhatsAppCampaign = action({
+  args: startArgs,
+  returns: startResult,
+  handler: async (ctx, args): Promise<Infer<typeof startResult>> => {
+    await ctx.runQuery(internal.whatsapp.send.checkAdmin, {});
+    const { limit } = await readAccount();
+    return await ctx.runMutation(internal.admin.startWhatsAppRun, { ...args, limit });
+  },
+});

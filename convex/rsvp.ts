@@ -500,21 +500,24 @@ export const recordVisit = mutation({
 
     if (await isAdmin(ctx)) return null;
 
+    const sendDocId = sendId ? ctx.db.normalizeId("sends", sendId) : null;
+    const sent = sendDocId ? await ctx.db.get(sendDocId) : null;
+    const send = sent?.partyId === party._id ? sent : null;
+    // The page sends "email" for any link with a send id; the row knows better.
+    const from = send?.channel === "whatsapp" ? "whatsapp" : source;
+
     const now = Date.now();
     const recent = await ctx.db
       .query("visits")
       .withIndex("by_party", (q) => q.eq("partyId", party._id).gt("at", now - VISIT_THROTTLE_MS))
       .collect();
-    if (recent.some((visit) => visit.source === source)) return null;
-
-    const sendDocId = sendId ? ctx.db.normalizeId("sends", sendId) : null;
-    const send = sendDocId ? await ctx.db.get(sendDocId) : null;
+    if (recent.some((visit) => visit.source === from)) return null;
 
     await ctx.db.insert("visits", {
       partyId: party._id,
       at: now,
-      source,
-      ...(send?.partyId === party._id ? { sendId: send._id } : {}),
+      source: from,
+      ...(send ? { sendId: send._id } : {}),
     });
     return null;
   },

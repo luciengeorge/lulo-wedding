@@ -237,13 +237,14 @@ describe("admin.dashboard", () => {
       "2026-09-06",
       "2026-09-07",
     ]);
-    expect(visits.days[0]).toEqual({ day: "2026-09-02", link: 0, email: 1, lookup: 0, remembered: 0 });
+    expect(visits.days[0]).toEqual({ day: "2026-09-02", link: 0, email: 1, lookup: 0, remembered: 0, whatsapp: 0 });
     expect(visits.days[visits.days.length - 1]).toEqual({
       day: "2026-09-07",
       link: 0,
       email: 0,
       lookup: 1,
       remembered: 0,
+      whatsapp: 0,
     });
 
     // Everyone was asked: Chadi by answering on the sheet.

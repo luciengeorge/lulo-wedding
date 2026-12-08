@@ -20,6 +20,7 @@ import ResetPasswordEmail from "./templates/resetPassword";
 import RsvpConfirmationEmail from "./templates/rsvpConfirmation";
 import VerifyEmail from "./templates/verify";
 import WelcomeEmail from "./templates/welcome";
+import WhatsAppAlertEmail from "./templates/whatsappAlert";
 
 const TEMPLATES = {
   welcome: WelcomeEmail,
@@ -32,6 +33,7 @@ const TEMPLATES = {
   rsvpConfirmation: RsvpConfirmationEmail,
   invite: InviteEmail,
   reminder: ReminderEmail,
+  whatsappAlert: WhatsAppAlertEmail,
 } as const;
 
 export type TemplateName = keyof typeof TEMPLATES;
@@ -93,6 +95,7 @@ export const sendEmail = internalAction({
       v.literal("rsvpConfirmation"),
       v.literal("invite"),
       v.literal("reminder"),
+      v.literal("whatsappAlert"),
     ),
     props: v.any(),
     sendId: v.optional(v.id("sends")),

@@ -2,9 +2,10 @@ import { v } from "convex/values";
 
 import type { EventFlags } from "../src/lib/rsvp-rules";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 import { SKIP_REASONS, type SkipReason } from "../src/lib/email-campaign";
+import { type ParsedPhone, partyPhones } from "../src/lib/phones";
 import { partyInvitedTo, RSVP_EVENTS } from "../src/lib/rsvp-rules";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
@@ -12,11 +13,11 @@ import { requireAdmin } from "./lib/adminAuth";
 import { EVENT_DATES } from "./rsvp";
 
 /**
- * Invitations and reminders emailed from the /admin composer.
+ * Invitations and reminders sent from the /admin composer, by email or WhatsApp.
  *
  * The admin-facing functions live in convex/admin.ts with the rest of /admin.
- * This is what they share: who a run may go to, what each party's email says,
- * and the job that hands one message to Resend.
+ * This is what they share: who a run may go to, what each message says, the
+ * WhatsApp daily cap, and the job that hands one message to Resend or Meta.
  */
 
 export const campaignKind = v.union(v.literal("invite"), v.literal("reminder"));
@@ -35,7 +36,19 @@ const SKIPPED_AT_SEND: Record<SkipReason, string> = {
   bounced: "their address bounced before",
   alreadySent: "they were already emailed this invitation",
   notInvited: "their invitation never reached them",
+  noPhone: "this number is no longer on their record",
+  usNumber: "it is a US number",
+  unreadablePhone: "the number cannot be read",
+  notOnWhatsApp: "the number is not on WhatsApp",
 };
+
+function skippedAtSend(reason: SkipReason, channel: Doc<"sends">["channel"]): string {
+  const why =
+    channel === "whatsapp" && reason === "alreadySent"
+      ? "they already had this invitation on WhatsApp"
+      : SKIPPED_AT_SEND[reason];
+  return `Skipped at send time: ${why}.`;
+}
 
 export function normaliseEmail(address: string): string {
   return address.trim().toLowerCase();
@@ -63,8 +76,12 @@ export async function loadSuppression(ctx: QueryCtx): Promise<Suppression> {
 const reachedThem = (send: Doc<"sends">) =>
   send.status !== "failed" && send.status !== "cancelled" && send.status !== "bounced" && send.status !== "complained";
 
+/** The couple stamping an invite they sent on WhatsApp themselves: no number, no run. */
+export const isHandMarked = (send: Doc<"sends">) =>
+  send.channel === "whatsapp" && send.kind === "invite" && send.to === undefined && send.campaignId === undefined;
+
 /**
- * Why a party is left out of a run, or null when it should get the email. The
+ * Why a party is left out of a run, or null when it should get the message. The
  * one rule set for the composer's breakdown, the start of a run and the moment
  * each message goes, so the three cannot disagree.
  *
@@ -73,19 +90,25 @@ const reachedThem = (send: Doc<"sends">) =>
  * mailed again, and a party that reported us is not mailed at any address. A
  * reminder only follows an invitation that reached them, on either channel, and
  * an invitation already emailed is not sent twice unless the couple say so.
+ *
+ * On WhatsApp only the party rules apply here, plus a party the couple marked as
+ * invited by hand; each number then has its own rules in `numberSkipReason`.
  */
 export function skipReasonFor(
   kind: CampaignKind,
   party: Doc<"parties">,
   guests: readonly { invitedTo?: EventFlags }[],
   sends: readonly Doc<"sends">[],
-  options: { includeAlreadySent?: boolean; suppression?: Suppression } = {},
+  options: { channel?: Doc<"sends">["channel"]; includeAlreadySent?: boolean; suppression?: Suppression } = {},
 ): SkipReason | null {
   if (party.respondedAt !== undefined) return "replied";
   if (party.earlyDecline) return "declinedEarly";
 
   const invited = partyInvitedTo(party, guests);
   if (!RSVP_EVENTS.some((event) => invited[event.key])) return "noEvents";
+  if (options.channel === "whatsapp") {
+    return sends.some(isHandMarked) && !options.includeAlreadySent ? "alreadySent" : null;
+  }
   const address = party.contactEmail ? normaliseEmail(party.contactEmail) : "";
   if (!address) return "noEmail";
 
@@ -103,6 +126,39 @@ export function skipReasonFor(
     return "notInvited";
   }
   return null;
+}
+
+/** Meta's error for a number that has no WhatsApp account. */
+export const NOT_ON_WHATSAPP = 131026;
+
+/**
+ * Why one of a party's numbers is left out of a WhatsApp run, or null when it
+ * should get the message. `sendsToNumber` is every WhatsApp row to that number,
+ * from any party, without the row being decided.
+ *
+ * A number that failed for another reason is tried again; one a run already
+ * reached (or may have: uncertain rows are "sent") is not, unless the couple say so.
+ */
+export function numberSkipReason(
+  number: ParsedPhone,
+  partyId: Id<"parties">,
+  sendsToNumber: readonly Doc<"sends">[],
+  options: { includeAlreadySent?: boolean } = {},
+): SkipReason | null {
+  if (number.country === "US") return "usNumber";
+  if (sendsToNumber.some((send) => send.errorCode === NOT_ON_WHATSAPP)) return "notOnWhatsApp";
+  const sentHere = sendsToNumber.some(
+    (send) =>
+      send.partyId === partyId && send.kind === "invite" && send.status !== "failed" && send.status !== "cancelled",
+  );
+  return sentHere && !options.includeAlreadySent ? "alreadySent" : null;
+}
+
+export async function whatsAppSendsTo(ctx: QueryCtx, to: string) {
+  return await ctx.db
+    .query("sends")
+    .withIndex("by_channel_to", (q) => q.eq("channel", "whatsapp").eq("to", to))
+    .collect();
 }
 
 export type InvitationProps = {
@@ -148,9 +204,17 @@ export function replyByDate(raw: string | undefined): string | undefined {
   return `${DAYS[at.getUTCDay()]} ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
-function siteUrl(): string {
+export function siteUrl(): string {
   return (process.env.SITE_URL ?? "https://www.lauralucien.com").replace(/\/+$/, "");
 }
+
+type InvitedParty = Pick<
+  Doc<"parties">,
+  "displayName" | "token" | "invitedToPreWedding" | "invitedToWedding" | "invitedToBrunch"
+>;
+type InvitationLink = { sendId?: Id<"sends">; test?: boolean };
+
+const linkQuery = (link: InvitationLink) => (link.sendId ? `?s=${link.sendId}` : link.test ? "?test=1" : "");
 
 /**
  * What one party's email says. Built from fields listed one by one, like the
@@ -163,13 +227,13 @@ function siteUrl(): string {
  */
 export function invitationMessage(
   kind: CampaignKind,
-  party: Pick<Doc<"parties">, "displayName" | "token" | "invitedToPreWedding" | "invitedToWedding" | "invitedToBrunch">,
+  party: InvitedParty,
   guests: readonly { invitedTo?: EventFlags }[],
-  link: { sendId?: Id<"sends">; test?: boolean } = {},
+  link: InvitationLink = {},
   options: { siteUrl?: string; deadline?: string } = {},
 ): InvitationMessage {
   const invited = partyInvitedTo(party, guests);
-  const query = link.sendId ? `?s=${link.sendId}` : link.test ? "?test=1" : "";
+  const query = linkQuery(link);
   const replyBy = replyByDate(options.deadline ?? process.env.RSVP_DEADLINE);
 
   return {
@@ -185,6 +249,102 @@ export function invitationMessage(
       ...(replyBy ? { replyBy } : {}),
     },
   };
+}
+
+export type WhatsAppInviteParams = { displayName: string; events: string; replyBy: string; button: string };
+
+/**
+ * The named parameters of the WhatsApp invite template, from the same picked
+ * fields as the email. Meta refuses new lines and empty values in parameters,
+ * so the name is flattened and a missing deadline still gets a sentence.
+ * `button` completes the template's `/rsvp/{{1}}` link.
+ */
+export function whatsAppInviteParams(
+  party: InvitedParty,
+  guests: readonly { invitedTo?: EventFlags }[],
+  link: InvitationLink = {},
+  options: { deadline?: string } = {},
+): WhatsAppInviteParams {
+  const invited = partyInvitedTo(party, guests);
+  const events = RSVP_EVENTS.filter((event) => invited[event.key]).map(
+    (event) => `the ${event.label} on ${EVENT_DATES[event.key]}`,
+  );
+  const replyBy = replyByDate(options.deadline ?? process.env.RSVP_DEADLINE);
+  return {
+    displayName: party.displayName.replace(/\s+/g, " ").trim(),
+    events: events.length > 1 ? `${events.slice(0, -1).join(", ")} and ${events[events.length - 1]}` : (events[0] ?? ""),
+    replyBy: replyBy ? `Please reply by ${replyBy}.` : "Please reply when you can.",
+    button: `${party.token}${linkQuery(link)}`,
+  };
+}
+
+export const WHATSAPP_SPACING_MS = 2000;
+/** Room kept under Meta's limit for test sends and anything sent by hand. */
+const WHATSAPP_SPARE = 10;
+/** Meta's limit for a new number, used when the real one cannot be read. */
+export const WHATSAPP_DEFAULT_LIMIT = 250;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A number leaves Meta's rolling 24-hour count a day after it was messaged; five minutes covers clock drift. */
+const DAY_AND_MARGIN_MS = DAY_MS + 5 * 60 * 1000;
+
+/** Never 0, so a full window always has a message whose day runs out. */
+export const whatsAppCap = (limit = WHATSAPP_DEFAULT_LIMIT) => Math.max(1, limit - WHATSAPP_SPARE);
+
+/**
+ * When each of `count` messages may go, given Meta's `limit` on unique numbers
+ * a day and `recent`, the last send time of each number reached in the past 24
+ * hours. Messages go 2 s apart while there is room; each one past the cap waits
+ * until the slot it takes frees, 24 h 5 min after that slot was used.
+ */
+export function planSlots({
+  now,
+  limit,
+  recent,
+  count,
+}: {
+  now: number;
+  limit?: number;
+  recent: readonly number[];
+  count: number;
+}): number[] {
+  const cap = whatsAppCap(limit);
+  const occupants = [...recent].sort((a, b) => a - b);
+  const slots: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const next = i === 0 ? now : slots[i - 1] + WHATSAPP_SPACING_MS;
+    const at = occupants.length < cap ? next : Math.max(next, occupants[occupants.length - cap] + DAY_AND_MARGIN_MS);
+    slots.push(at);
+    occupants.push(at);
+  }
+  return slots;
+}
+
+/**
+ * The numbers Meta counts against today's limit, each with when it was last
+ * messaged. Rows still waiting for their slot are not counted; rows handed to
+ * the send action are, since Meta has them within seconds.
+ */
+export async function whatsAppReached(
+  ctx: QueryCtx,
+  now: number,
+  excludeId?: Id<"sends">,
+): Promise<Map<string, number>> {
+  const rows = await ctx.db
+    .query("sends")
+    .withIndex("by_channel", (q) =>
+      q
+        .eq("channel", "whatsapp")
+        .gt("sentAt", now - DAY_MS)
+        .lte("sentAt", now),
+    )
+    .collect();
+  const reached = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.to || row._id === excludeId || row.scheduledId !== undefined) continue;
+    if (row.status === "failed" || row.status === "cancelled") continue;
+    reached.set(row.to, Math.max(reached.get(row.to) ?? 0, row.sentAt));
+  }
+  return reached;
 }
 
 export async function guestsOf(ctx: QueryCtx, partyId: Id<"parties">) {
@@ -216,18 +376,182 @@ export const composePreview = internalQuery({
 export const STOPPED = "Stopped before it was sent.";
 
 /**
- * Hands one message of a run to Resend. Scheduled by `admin.startCampaign`, one
- * every SEND_SPACING_MS.
+ * Stops a run: every message not yet handed to Resend or Meta is cancelled and
+ * marked so, WhatsApp messages waiting for a later day included. A WhatsApp
+ * message already with the send action is caught too, since the action looks
+ * again before each call to Meta. Emails on their way are left to finish.
+ * Returns how many were stopped.
+ */
+export async function stopCampaign(
+  ctx: MutationCtx,
+  campaign: Doc<"campaigns">,
+  stopReason?: "spam" | "quality",
+): Promise<number> {
+  const rows = await ctx.db
+    .query("sends")
+    .withIndex("by_campaign", (q) => q.eq("campaignId", campaign._id))
+    .collect();
+
+  let stopped = 0;
+  for (const row of rows) {
+    if (row.status !== "queued") continue;
+    if (row.scheduledId !== undefined) await ctx.scheduler.cancel(row.scheduledId);
+    else if (row.channel !== "whatsapp") continue;
+    await ctx.db.patch(row._id, { status: "cancelled", cancelKind: "stopped", scheduledId: undefined, error: STOPPED });
+    stopped++;
+  }
+
+  // A run that had already gone out in full is finished, not stopped.
+  if (stopped > 0) {
+    await ctx.db.patch(campaign._id, {
+      status: "cancelled",
+      cancelledAt: Date.now(),
+      ...(stopReason ? { stopReason } : {}),
+    });
+  }
+  return stopped;
+}
+
+/** Meta holding a message back: 131048 for spam, 131049 so people do not get too many business messages. */
+const BRAKE_CODES: ReadonlySet<number> = new Set([131048, 131049]);
+const BRAKE_RUN = 3;
+
+const BRAKE_ALERTS = {
+  spam: {
+    subject: "WhatsApp invitations stopped: Meta held some back",
+    body: "Meta held back 3 messages in a row, so every WhatsApp run still going was stopped. Wait a day before sending more.",
+  },
+  quality: {
+    subject: "WhatsApp invitations stopped: the number's quality dropped",
+    body: "Meta marked the WhatsApp number's quality as low, so every WhatsApp run still going was stopped. Wait for the rating to recover in WhatsApp Manager before sending more.",
+  },
+} as const;
+
+/**
+ * Stops every open WhatsApp run the same way Stop does, marks why, and emails
+ * the couple. The run that tripped the spam brake is marked even when all of it
+ * had already gone. One email per incident: the spam brake trips once per run,
+ * and a repeated quality alert finds nothing left to stop.
+ */
+export async function brakeWhatsApp(
+  ctx: MutationCtx,
+  reason: "spam" | "quality",
+  trippedBy?: Id<"campaigns">,
+): Promise<void> {
+  const open = (await ctx.db.query("campaigns").collect()).filter(
+    (campaign) => campaign.status === "sending" && campaign.channel === "whatsapp",
+  );
+  let stopped = 0;
+  for (const campaign of open) stopped += await stopCampaign(ctx, campaign, reason);
+  if (trippedBy) {
+    await ctx.db.patch(trippedBy, { status: "cancelled", cancelledAt: Date.now(), stopReason: reason });
+  } else if (stopped === 0) {
+    return;
+  }
+
+  const to = process.env.SUPPORT_EMAIL;
+  if (!to) return;
+  const alert = BRAKE_ALERTS[reason];
+  await ctx.scheduler.runAfter(0, internal.email.send.sendEmail, {
+    to,
+    subject: alert.subject,
+    template: "whatsappAlert",
+    props: { title: alert.subject, body: alert.body, actionLabel: "Open /admin", actionUrl: `${siteUrl()}/admin` },
+  });
+}
+
+/**
+ * The spam brake: three messages in a row in the run, by when they were sent and
+ * with a known outcome, were all held back by Meta. A delivered or read one in
+ * between resets it. Accepted-only rows are no outcome yet, since Meta reports
+ * 131049 later on a message it took. Outcomes arrive out of order, so the whole
+ * run is walked, not just its last three.
+ */
+export async function checkSpamBrake(ctx: MutationCtx, campaignId: Id<"campaigns">): Promise<void> {
+  if ((await ctx.db.get(campaignId))?.stopReason) return;
+  const rows = await ctx.db
+    .query("sends")
+    .withIndex("by_campaign", (q) => q.eq("campaignId", campaignId))
+    .collect();
+  const outcomes = rows
+    .filter((row) => row.status === "failed" || row.status === "delivered" || row.status === "read")
+    .sort((a, b) => a.sentAt - b.sentAt);
+  const spam = (row: Doc<"sends">) =>
+    row.status === "failed" && row.errorCode !== undefined && BRAKE_CODES.has(row.errorCode);
+  let streak = 0;
+  for (const row of outcomes) {
+    streak = spam(row) ? streak + 1 : 0;
+    if (streak === BRAKE_RUN) return await brakeWhatsApp(ctx, "spam", campaignId);
+  }
+}
+
+async function skipAtSend(ctx: MutationCtx, send: Doc<"sends">, reason: SkipReason): Promise<void> {
+  await ctx.db.patch(send._id, {
+    status: "cancelled",
+    cancelKind: "skipped",
+    skipReason: reason,
+    scheduledId: undefined,
+    error: skippedAtSend(reason, send.channel),
+  });
+}
+
+/**
+ * One WhatsApp message's turn: the party and number rules again, then the
+ * daily cap. A full window moves the message to when the oldest number in it
+ * drops out, so a run that overflows the limit finishes on later days by itself.
+ */
+async function dispatchWhatsApp(
+  ctx: MutationCtx,
+  send: Doc<"sends">,
+  party: Doc<"parties">,
+  guests: Doc<"guests">[],
+  sends: Doc<"sends">[],
+  options: { includeAlreadySent: boolean; limit?: number },
+): Promise<void> {
+  const to = send.to ?? "";
+  const number = partyPhones(party, guests).numbers.find((parsed) => parsed.e164 === to);
+  const others = (await whatsAppSendsTo(ctx, to)).filter((row) => row._id !== send._id);
+  const reason =
+    skipReasonFor("invite", party, guests, sends, { channel: "whatsapp", ...options }) ??
+    (number ? numberSkipReason(number, party._id, others, options) : "noPhone");
+  if (reason) return await skipAtSend(ctx, send, reason);
+
+  const now = Date.now();
+  const reached = await whatsAppReached(ctx, now, send._id);
+  if (!reached.has(to) && reached.size >= whatsAppCap(options.limit)) {
+    let oldest = now;
+    for (const at of reached.values()) oldest = Math.min(oldest, at);
+    const at = oldest + DAY_AND_MARGIN_MS;
+    const scheduledId = await ctx.scheduler.runAt(at, internal.campaigns.dispatch, {
+      sendId: send._id,
+      limit: options.limit,
+    });
+    await ctx.db.patch(send._id, { scheduledId, sentAt: at });
+    return;
+  }
+
+  await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendInvite, {
+    sendId: send._id,
+    to,
+    params: whatsAppInviteParams(party, guests, { sendId: send._id }),
+  });
+  await ctx.db.patch(send._id, { scheduledId: undefined, sentAt: now });
+}
+
+/**
+ * Hands one message of a run to Resend or Meta. Scheduled by `admin.startCampaign`,
+ * one every SEND_SPACING_MS for email, at its planned slot for WhatsApp. `limit`
+ * is Meta's daily limit as read when the WhatsApp run started.
  *
- * The email is built here, not when the run started: a party that fixed its
+ * The message is built here, not when the run started: a party that fixed its
  * address or got a new event in the minutes since gets the current version,
  * and one that no longer qualifies is skipped, its row cancelled with the reason.
  * A row that is no longer waiting (stopped, or already gone) is left alone.
  */
 export const dispatch = internalMutation({
-  args: { sendId: v.id("sends") },
+  args: { sendId: v.id("sends"), limit: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { sendId }) => {
+  handler: async (ctx, { sendId, limit }): Promise<null> => {
     const send = await ctx.db.get(sendId);
     if (!send || send.status !== "queued" || send.scheduledId === undefined) return null;
 
@@ -252,20 +576,20 @@ export const dispatch = internalMutation({
     // and a party may have replied or an address bounced in the meantime. This
     // row is left out, or it would count as the invitation already sent.
     const kind = send.kind === "reminder" ? "reminder" : "invite";
-    const guests = await guestsOf(ctx, party._id);
-    const sends = (await sendsOf(ctx, party._id)).filter((row) => row._id !== sendId);
+    const [guests, partySends] = await Promise.all([guestsOf(ctx, party._id), sendsOf(ctx, party._id)]);
+    const sends = partySends.filter((row) => row._id !== sendId);
+    const includeAlreadySent = campaign?.includeAlreadySent === true;
+    if (send.channel === "whatsapp") {
+      await dispatchWhatsApp(ctx, send, party, guests, sends, { includeAlreadySent, limit });
+      return null;
+    }
+
     const reason = skipReasonFor(kind, party, guests, sends, {
-      includeAlreadySent: campaign?.includeAlreadySent === true,
+      includeAlreadySent,
       suppression: await loadSuppression(ctx),
     });
     if (reason) {
-      await ctx.db.patch(sendId, {
-        status: "cancelled",
-        cancelKind: "skipped",
-        skipReason: reason,
-        scheduledId: undefined,
-        error: `Skipped at send time: ${SKIPPED_AT_SEND[reason]}.`,
-      });
+      await skipAtSend(ctx, send, reason);
       return null;
     }
 

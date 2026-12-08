@@ -146,13 +146,14 @@ export type SendStatus =
   | "sent"
   | "delivered"
   | "delivery_delayed"
+  | "read"
   | "bounced"
   | "complained"
   | "failed"
   | "cancelled";
 
 export type Activity = {
-  visits: { source: "link" | "email" | "lookup" | "remembered"; sendId?: string }[];
+  visits: { source: "link" | "email" | "whatsapp" | "lookup" | "remembered"; sendId?: string }[];
   sends: {
     _id: string;
     channel: "email" | "whatsapp";

@@ -10,7 +10,7 @@ import type { MutationCtx } from "./_generated/server";
 
 import { internal } from "./_generated/api";
 import schema from "./schema";
-import { LOST_AFTER_MS, RECONCILE_AFTER_MS, reconcileWithStatus } from "./sends";
+import { applyWhatsAppStatus, LOST_AFTER_MS, RECONCILE_AFTER_MS, reconcileWithStatus, whatsAppError } from "./sends";
 
 /** What the Resend component reports for each EmailId; absent means it has no record. */
 const component = vi.hoisted(() => ({ statuses: new Map<string, unknown>() }));
@@ -219,5 +219,322 @@ describe("markSent", () => {
 
     expect((await t.run((ctx) => ctx.db.get(queued)))?.status).toBe("sent");
     expect((await t.run((ctx) => ctx.db.get(delivered)))?.status).toBe("delivered");
+  });
+});
+
+describe("applyWhatsAppStatus", () => {
+  const MINUTE = 60 * 1000;
+  const wa = (overrides: Partial<Doc<"sends">> = {}) =>
+    send({ channel: "whatsapp", to: "+442079460123", emailId: undefined, status: "sent", ...overrides });
+  const at = (offset = 0) => String(Math.floor(NOW / 1000) + offset);
+  const apply = (row: Doc<"sends">, patch: Partial<Doc<"sends">>) => ({ ...row, ...patch }) as Doc<"sends">;
+
+  it("moves a row forward and keeps Meta's id and the status's own time", () => {
+    expect(
+      applyWhatsAppStatus(wa({ status: "queued" }), { id: "wamid.1", status: "sent", timestamp: at() }, NOW),
+    ).toEqual({
+      status: "sent",
+      waMessageId: "wamid.1",
+    });
+    expect(
+      applyWhatsAppStatus(
+        wa({ waMessageId: "wamid.1" }),
+        { id: "wamid.1", status: "delivered", timestamp: at(5) },
+        NOW,
+      ),
+    ).toEqual({
+      status: "delivered",
+      deliveredAt: NOW + 5000,
+    });
+  });
+
+  it("gives an empty patch for the same status twice", () => {
+    const event = { id: "wamid.1", status: "delivered", timestamp: at() };
+    const first = applyWhatsAppStatus(wa(), event, NOW);
+    expect(first).toMatchObject({ status: "delivered" });
+    expect(applyWhatsAppStatus(apply(wa(), first), event, NOW)).toEqual({});
+  });
+
+  it("does not drag a row backwards when statuses arrive out of order", () => {
+    const delivered = wa({ status: "delivered", deliveredAt: NOW, waMessageId: "wamid.1" });
+    expect(applyWhatsAppStatus(delivered, { id: "wamid.1", status: "sent", timestamp: at(-30) }, NOW)).toEqual({});
+    const read = wa({ status: "read", deliveredAt: NOW, readAt: NOW, waMessageId: "wamid.1" });
+    expect(applyWhatsAppStatus(read, { id: "wamid.1", status: "delivered", timestamp: at(60) }, NOW)).toEqual({});
+    expect(applyWhatsAppStatus(read, { id: "wamid.1", status: "sent", timestamp: at(-60) }, NOW)).toEqual({});
+  });
+
+  it("still learns Meta's id from a late status that changes nothing else", () => {
+    expect(
+      applyWhatsAppStatus(wa({ status: "delivered", deliveredAt: NOW }), { id: "wamid.9", status: "sent" }, NOW),
+    ).toEqual({
+      waMessageId: "wamid.9",
+    });
+  });
+
+  it("stamps delivery as well when read arrives before delivered", () => {
+    const patch = applyWhatsAppStatus(
+      wa({ waMessageId: "wamid.1" }),
+      {
+        id: "wamid.1",
+        status: "read",
+        timestamp: at(10),
+      },
+      NOW,
+    );
+    expect(patch).toEqual({ status: "read", deliveredAt: NOW + 10_000, readAt: NOW + 10_000 });
+    expect(
+      applyWhatsAppStatus(
+        apply(wa({ waMessageId: "wamid.1" }), patch),
+        {
+          id: "wamid.1",
+          status: "delivered",
+          timestamp: at(20),
+        },
+        NOW,
+      ),
+    ).toEqual({});
+  });
+
+  it("keeps the first delivery time when read comes later", () => {
+    const row = wa({ status: "delivered", deliveredAt: NOW, waMessageId: "wamid.1" });
+    expect(applyWhatsAppStatus(row, { id: "wamid.1", status: "read", timestamp: at(90) }, NOW)).toEqual({
+      status: "read",
+      readAt: NOW + 90_000,
+    });
+  });
+
+  it("fails a sent row with Meta's code and a plain reason", () => {
+    const patch = applyWhatsAppStatus(
+      wa({ waMessageId: "wamid.1" }),
+      {
+        id: "wamid.1",
+        status: "failed",
+        timestamp: at(3),
+        errors: [{ code: 131049, title: "Healthy ecosystem engagement" }],
+      },
+      NOW,
+    );
+    expect(patch).toEqual({
+      status: "failed",
+      failedAt: NOW + 3000,
+      errorCode: 131049,
+      error: "Meta held it back so people do not get too many business messages.",
+    });
+  });
+
+  it("fails a row that has no error attached, and never replaces a failure", () => {
+    const patch = applyWhatsAppStatus(wa(), { id: "wamid.1", status: "failed", timestamp: at() }, NOW);
+    expect(patch).toMatchObject({ status: "failed", error: "Meta could not send this message." });
+    expect(patch).not.toHaveProperty("errorCode");
+
+    const failed = apply(wa(), patch);
+    expect(applyWhatsAppStatus(failed, { id: "wamid.1", status: "sent" }, NOW)).toEqual({});
+    expect(applyWhatsAppStatus(failed, { id: "wamid.1", status: "failed", errors: [{ code: 131026 }] }, NOW)).toEqual(
+      {},
+    );
+  });
+
+  it("never moves a delivered or read row back to failed", () => {
+    const event = { id: "wamid.1", status: "failed" as const, errors: [{ code: 131049 }] };
+    expect(applyWhatsAppStatus(wa({ status: "delivered", deliveredAt: NOW }), event, NOW)).toEqual({});
+    expect(applyWhatsAppStatus(wa({ status: "read", deliveredAt: NOW, readAt: NOW }), event, NOW)).toEqual({});
+  });
+
+  it("lets a delivery or a read clear an earlier failure, which a second try can leave behind", () => {
+    const failed = wa({ status: "failed", failedAt: NOW, error: "Meta held it back", errorCode: 131049 });
+    for (const status of ["delivered", "read"] as const) {
+      const patch = applyWhatsAppStatus(failed, { id: "wamid.1", status, timestamp: at(30) }, NOW);
+      expect(patch).toMatchObject({ status });
+      const row = apply(failed, patch);
+      expect(row.failedAt).toBeUndefined();
+      expect(row.error).toBeUndefined();
+      expect(row.errorCode).toBeUndefined();
+    }
+  });
+
+  it("settles an uncertain row with any status, and clears the doubt", () => {
+    const uncertain = wa({ uncertain: true });
+    expect(applyWhatsAppStatus(uncertain, { id: "wamid.1", status: "delivered", timestamp: at() }, NOW)).toEqual({
+      status: "delivered",
+      deliveredAt: NOW,
+      waMessageId: "wamid.1",
+      uncertain: undefined,
+    });
+    expect(applyWhatsAppStatus(uncertain, { id: "wamid.1", status: "sent" }, NOW)).toEqual({
+      waMessageId: "wamid.1",
+      uncertain: undefined,
+    });
+    expect(
+      applyWhatsAppStatus(uncertain, { id: "wamid.1", status: "failed", errors: [{ code: 131026 }] }, NOW),
+    ).toMatchObject({
+      status: "failed",
+      errorCode: 131026,
+      uncertain: undefined,
+    });
+  });
+
+  it("lets Meta's word beat a Stop that landed while the message was being taken", () => {
+    const stopped = wa({ status: "cancelled", cancelKind: "stopped", error: "Stopped before it was sent." });
+    expect(applyWhatsAppStatus(stopped, { id: "wamid.1", status: "sent" }, NOW)).toEqual({
+      status: "sent",
+      cancelKind: undefined,
+      error: undefined,
+      waMessageId: "wamid.1",
+    });
+    expect(applyWhatsAppStatus(stopped, { id: "wamid.1", status: "delivered", timestamp: at() }, NOW)).toMatchObject({
+      status: "delivered",
+      cancelKind: undefined,
+      error: undefined,
+    });
+    expect(
+      applyWhatsAppStatus(stopped, { id: "wamid.1", status: "failed", errors: [{ code: 131026 }] }, NOW),
+    ).toMatchObject({
+      status: "failed",
+      cancelKind: undefined,
+      errorCode: 131026,
+    });
+  });
+
+  it("ignores statuses it does not read", () => {
+    expect(applyWhatsAppStatus(wa(), { id: "wamid.1", status: "played" }, NOW)).toEqual({});
+    expect(applyWhatsAppStatus(wa(), { id: "wamid.1", status: "deleted" }, NOW)).toEqual({});
+  });
+
+  it("falls back to the time it is given when Meta's is missing or not a number", () => {
+    expect(applyWhatsAppStatus(wa(), { id: "wamid.1", status: "delivered" }, NOW + MINUTE)).toMatchObject({
+      deliveredAt: NOW + MINUTE,
+    });
+    expect(
+      applyWhatsAppStatus(wa(), { id: "wamid.1", status: "delivered", timestamp: "soon" }, NOW + MINUTE),
+    ).toMatchObject({
+      deliveredAt: NOW + MINUTE,
+    });
+  });
+});
+
+describe("whatsAppError", () => {
+  it("puts Meta's codes in plain words", () => {
+    expect(whatsAppError(131026)).toBe("This number is not on WhatsApp, or cannot get messages.");
+    expect(whatsAppError(131048)).toMatch(/spam/);
+    expect(whatsAppError(131049)).toMatch(/too many business messages/);
+    expect(whatsAppError(130472)).toMatch(/marketing/);
+    expect(whatsAppError(132001)).toMatch(/template/);
+    expect(whatsAppError(132999)).toMatch(/template/);
+  });
+
+  it("falls back to Meta's title with the code, or a plain line when there is neither", () => {
+    expect(whatsAppError(100, "Invalid parameter")).toBe("Invalid parameter (100)");
+    expect(whatsAppError(undefined, "Something broke")).toBe("Something broke");
+    expect(whatsAppError()).toBe("Meta could not send this message.");
+    expect(whatsAppError(100)).toBe("Meta could not send this message. (100)");
+  });
+});
+
+describe("WhatsApp rows", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const MINUTE = 60 * 1000;
+  async function insert(t: ReturnType<typeof convexTest>, overrides: Partial<Doc<"sends">> = {}) {
+    return await t.run(async (ctx) => {
+      const partyId = await insertParty(ctx);
+      const campaignId = await ctx.db.insert("campaigns", {
+        kind: "invite",
+        channel: "whatsapp",
+        createdAt: NOW,
+        createdBy: "laura@example.com",
+        total: 1,
+        status: "sending",
+        clientRequestId: `req-${partyId}`,
+      });
+      return await ctx.db.insert("sends", {
+        partyId,
+        channel: "whatsapp",
+        kind: "invite",
+        to: "+442079460123",
+        status: "queued",
+        sentAt: NOW - 11 * MINUTE,
+        openCount: 0,
+        clickCount: 0,
+        campaignId,
+        ...overrides,
+      });
+    });
+  }
+  const read = (t: ReturnType<typeof convexTest>, id: Id<"sends">) => t.run((ctx) => ctx.db.get(id));
+
+  it("marks a row Meta took with its message id, and keeps a later status", async () => {
+    const t = convexTest(schema, modules);
+    const queued = await insert(t, { sentAt: NOW });
+    const delivered = await insert(t, { sentAt: NOW, status: "delivered", waMessageId: "wamid.old" });
+
+    await t.mutation(internal.sends.markSent, { sendId: queued, waMessageId: "wamid.1" });
+    await t.mutation(internal.sends.markSent, { sendId: delivered, waMessageId: "wamid.old" });
+
+    expect(await read(t, queued)).toMatchObject({ status: "sent", waMessageId: "wamid.1" });
+    expect(await read(t, delivered)).toMatchObject({ status: "delivered" });
+  });
+
+  it("marks a row uncertain only while it is still queued", async () => {
+    const t = convexTest(schema, modules);
+    const queued = await insert(t, { sentAt: NOW });
+    const sent = await insert(t, { sentAt: NOW, status: "sent", waMessageId: "wamid.2" });
+
+    await t.mutation(internal.sends.markSent, { sendId: queued, uncertain: true });
+    await t.mutation(internal.sends.markSent, { sendId: sent, uncertain: true });
+
+    expect(await read(t, queued)).toMatchObject({ status: "sent", uncertain: true });
+    expect((await read(t, sent))?.uncertain).toBeUndefined();
+  });
+
+  it("keeps the error code on a refused row", async () => {
+    const t = convexTest(schema, modules);
+    const id = await insert(t, { sentAt: NOW });
+
+    await t.mutation(internal.sends.markFailed, { sendId: id, error: "Not on WhatsApp", errorCode: 131026 });
+
+    expect(await read(t, id)).toMatchObject({
+      status: "failed",
+      failedAt: NOW,
+      error: "Not on WhatsApp",
+      errorCode: 131026,
+    });
+  });
+
+  it("leaves a delivered or read row alone when a failure is recorded late", async () => {
+    const t = convexTest(schema, modules);
+    const delivered = await insert(t, { sentAt: NOW, status: "delivered", waMessageId: "wamid.4" });
+
+    await t.mutation(internal.sends.markFailed, { sendId: delivered, error: "Try 2 refused", errorCode: 131049 });
+
+    const row = await read(t, delivered);
+    expect(row).toMatchObject({ status: "delivered" });
+    expect(row?.error).toBeUndefined();
+  });
+
+  it("marks a row uncertain when its action never settled it within ten minutes", async () => {
+    const t = convexTest(schema, modules);
+    const lost = await insert(t, { sentAt: NOW - 11 * MINUTE });
+    const recent = await insert(t, { sentAt: NOW - 9 * MINUTE });
+    const answered = await insert(t, { sentAt: NOW - 11 * MINUTE, waMessageId: "wamid.3" });
+    const future = await insert(t, { sentAt: NOW + 60 * MINUTE });
+    const waiting = await insert(t, { sentAt: NOW - 11 * MINUTE });
+    await t.run(async (ctx) => {
+      const scheduledId = await ctx.scheduler.runAt(NOW + 60 * MINUTE, internal.sends.reconcileQueued, {});
+      await ctx.db.patch(waiting, { scheduledId });
+    });
+    const handMarked = await insert(t, { sentAt: NOW - 11 * MINUTE, to: undefined, campaignId: undefined });
+
+    await t.mutation(internal.sends.reconcileQueued, {});
+
+    expect(await read(t, lost)).toMatchObject({ status: "sent", uncertain: true });
+    expect(await read(t, recent)).toMatchObject({ status: "queued" });
+    expect(await read(t, answered)).toMatchObject({ status: "queued" });
+    expect(await read(t, future)).toMatchObject({ status: "queued" });
+    expect(await read(t, waiting)).toMatchObject({ status: "queued" });
+    expect(await read(t, handMarked)).toMatchObject({ status: "queued" });
   });
 });
