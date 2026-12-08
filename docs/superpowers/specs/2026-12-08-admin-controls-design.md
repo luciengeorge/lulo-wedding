@@ -57,6 +57,9 @@ The page has one main job in January 2027: get every party invited, then chase t
 - Separate pages or tabs were both fine with him; a simple redesign was fine too. He asked for the best design, not the smallest change.
 - Reminders go by WhatsApp too, with a new Meta template (8 December 2026).
 - A party reminded in the last 7 days is skipped, unless the composer's switch says to remind them anyway (8 December 2026).
+- The composer picks the channel per guest: WhatsApp when we have their number, email otherwise. One press may start two runs (8 December 2026).
+- Each team member gets their own login (sign up, verify, then Lucien adds them to `ADMIN_EMAILS`), so rows can say who sent (8 December 2026).
+- No guest ownership: everyone works the whole list. Tabs and the 7-day skip stop double sends (8 December 2026).
 
 ## Design
 
@@ -264,7 +267,7 @@ The row's button does the step for that one party: Send invitation and Send remi
 - One big button, "Send 11 invitations".
 - After it's pressed: "Sending 11 invitations", a progress bar ("4 of 11 out"), and a green banner: "You can close this now. Sending carries on without you. Each guest's row updates by itself when the message arrives, is read, and when they reply." Then Close and "Watch them in Waiting". (The Paper board lacks these two buttons: Paper's tool limit ran out mid-board.)
 
-The automatic channel pick changes the build: one press may start two runs, one per channel. It waits on Lucien's yes; without it, the composer keeps its channel toggle and the summary shows one channel.
+Decided by Lucien: the composer picks the channel per guest, so one press may start two runs, one per channel, each with the composer's own confirm behind it. The channel toggle goes; the previews still show both channels.
 
 **Phones.** The tab cards become chips in one row that scrolls sideways. The hint bar keeps its full-width primary button. Each party is a card: tick box, name, side and seats, the status pill and sub-line, the four labelled dots, and a full-width next-step button. The selection bar sticks to the bottom: "1 selected", "Send reminder to 1", ✕.
 
@@ -286,7 +289,7 @@ My call: two PRs, reminders first.
 1. WhatsApp reminders and the 7-day rule. Small, server-heavy, and it unblocks the Meta approval: once the template wording is agreed, Lucien submits it and approval runs while PR 2 is built.
 2. The controls redesign: tabs, Invitation column, filters popover, page menu, selection bar, renames, funnel to the dashboard.
 
-Both branch off main after #40 and #42 merge, since all three touch the composer and the admin page.
+Both branch off main; #40 and #42 merged on 8 December 2026.
 
 ## Left to the builder
 
@@ -297,9 +300,4 @@ Both branch off main after #40 and #42 merge, since all three touch the composer
 
 ## Open questions
 
-The two earlier ones were answered on 8 December 2026 (see "Decided by Lucien"). New, from "Clear for a first-time team":
-
-1. Composer picks the channel per guest (WhatsApp if we have a number, else email), or keeps the toggle?
-2. Who is on the team, and do they each get their own login? Each one signs up, verifies their email and goes in `ADMIN_EMAILS`.
-3. Does each person look after certain guests (a "Mine" filter), or does everyone work the whole list?
-4. Phones, laptops, or both?
+None. All were answered on 8 December 2026 (see "Decided by Lucien"). My call on devices: both phones and laptops, as the e2e suite already tests.

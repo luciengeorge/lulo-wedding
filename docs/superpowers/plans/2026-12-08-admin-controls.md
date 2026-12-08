@@ -4,7 +4,7 @@ Design: `docs/superpowers/specs/2026-12-08-admin-controls-design.md` (approved 8
 
 ## Shape
 
-Two PRs, not stacked. Both branch off main once #40 and #42 have merged, since all three touch the composer, `convex/whatsapp/send.ts` and the admin page. Line numbers below are from main before #40; find code by the function name.
+Two PRs, not stacked. Both branch off main (#40 and #42 merged 8 December 2026). Line numbers below are from main before #40; find code by the function name.
 
 1. **WhatsApp reminders and the 7-day rule**: server-heavy and small. It goes first so Lucien can submit the reminder template to Meta while PR 2 is built.
 2. **Controls redesign**: tabs, Invitation column, filters popover, page menu, selection bar, renames, funnel to the dashboard.
@@ -57,7 +57,7 @@ Every PR: `pnpm test`, `pnpm typecheck`, `pnpm lint:check`, the e2e specs it tou
 8. "Where it's at" replaces Invited via in `guest-list-table.tsx`: the status pill, the sub-line ("WhatsApp · sent by Sam · 4 days ago", timeline's relative-time formatter), the four dots under a Sent / Arrived / Seen / Replied header, and a "What to do" column with the row's next-step button. Sent by: `createdBy` mapped to the account name, else the email's local part.
    - Check the number and Fix the email open the party drawer on the contact field; Try email instead opens the composer on email for that party.
 8a. Help: the dismissible "New here?" guide (three steps, "Got it" in local storage behind try/catch) and the "What do these colours mean?" popover with the status key and the dots.
-8b. Composer summary (`email-composer.tsx`): opens on "What will happen" (counts per channel, then each skip reason with names), "See exactly what they'll get" for the previews, one big "Send N invitations" button. After pressing: progress ("4 of 11 out"), the green "You can close this now" banner, Close and "Watch them in Waiting". *(waits on Lucien: per-guest channel pick means one press starts up to two runs; without it the toggle stays.)*
+8b. Composer summary (`email-composer.tsx`): opens on "What will happen" (counts per channel, then each skip reason with names), "See exactly what they'll get" for the previews, one big "Send N invitations" button. After pressing: progress ("4 of 11 out"), the green "You can close this now" banner, Close and "Watch them in Waiting". Per-guest channel pick (Lucien, 8 Dec): the toggle goes; on confirm the composer starts a WhatsApp run for guests with a number and an email run for the rest, and the progress counts both.
 8c. Phones: tab chips that scroll sideways, one card per party with a full-width next-step button, selection bar stuck to the bottom.
 9. Dashboard: the stats, funnel strip and Recent sends move to `/admin/dashboard`; /admin keeps the running run's one line.
 10. Renames: "Send email" becomes "Send invitation"; the composer title follows the kind ("Send invitation to 3 parties", "Send reminder to 3 parties").
@@ -74,10 +74,5 @@ Every PR: `pnpm test`, `pnpm typecheck`, `pnpm lint:check`, the e2e specs it tou
 
 ## Unresolved
 
-- Merge #40 + #42 now, so PR 1 can start from main?
 - Invite cards (uncommitted, same files): own PR before PR 1, or after both?
 - Reminder wording above OK, or yours?
-- Composer: pick channel per guest, or keep toggle?
-- Team: who, own logins?
-- Guests split per person, or shared list?
-- Phones, laptops, both?
