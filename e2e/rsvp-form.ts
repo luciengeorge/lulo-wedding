@@ -54,7 +54,7 @@ export function chip(page: Page, legend: string, key: EventKey) {
  */
 export const SEND = /^SEND (OUR|MY) REPLY$/;
 /** Asked when the form goes in with nobody on it, before that counts as a no. */
-export const CONFIRM_DECLINE = /^SEND: (WE|I) CAN'T COME$/;
+export const CONFIRM_DECLINE = /^(WE|I) CAN'T COME$/;
 /** The way back from a stored decline, on the confirmation. */
 export const CAN_COME_AFTER_ALL = /^ACTUALLY, (WE|I) CAN COME$/;
 

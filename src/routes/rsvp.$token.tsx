@@ -416,7 +416,7 @@ function voice(party: { headCount: number }) {
     send: one ? "SEND MY REPLY" : "SEND OUR REPLY",
     notComing: one ? "I can't make it" : "We can't make it",
     checkDecline: one ? "So you can't come?" : "So none of you can come?",
-    sendDecline: one ? "SEND: I CAN'T COME" : "SEND: WE CAN'T COME",
+    sendDecline: one ? "I CAN'T COME" : "WE CAN'T COME",
     canCome: one ? "Actually, I can come" : "Actually, we can come",
   };
 }
