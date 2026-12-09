@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { atTop, grow, isTall, keep, REGROW_SCRIPT, regrow, shrink } from "./height";
+import { atTop, grow, isTall, keep, leaveTop, REGROW_SCRIPT, regrow, shrink } from "./height";
 
 const TALL = 6080;
 const SHORT = 736;
@@ -134,6 +134,24 @@ describe("waiting for the top of the page", () => {
     void atTop(new AbortController().signal).then(() => (there = true));
 
     scrolledTo(200);
+    window.dispatchEvent(new Event("scroll"));
+    await Promise.resolve();
+    expect(there).toBe(false);
+
+    scrolledTo(0);
+    window.dispatchEvent(new Event("scroll"));
+    await Promise.resolve();
+    expect(there).toBe(true);
+  });
+
+  it("does not count a guest the jump bar is taking down the page, until they come back up", async () => {
+    leaveTop();
+    let there = false;
+    void atTop(new AbortController().signal).then(() => (there = true));
+    await Promise.resolve();
+    expect(there).toBe(false);
+
+    scrolledTo(300);
     window.dispatchEvent(new Event("scroll"));
     await Promise.resolve();
     expect(there).toBe(false);

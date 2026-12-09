@@ -13,7 +13,7 @@
 import type { Act, PlaceName } from "./acts";
 
 import { pairFlat, pairingOrder, sampleSketch } from "./flat";
-import { atTop, grow, isTall } from "./height";
+import { atTop, grow, isAtTop, isTall } from "./height";
 import { createPlayer } from "./player";
 import { createScene, type Place } from "./scene";
 import { film, metresPerPixel, towards } from "./timeline";
@@ -105,7 +105,7 @@ export async function mountStory(
   scene.resize(width, height);
   await place();
   // Growing the page under someone part way down it would move what they are reading.
-  const untouched = !isTall(section) && window.scrollY <= 4;
+  const untouched = !isTall(section) && isAtTop();
   if (!signal.aborted && !isTall(section)) await atTop(signal);
   if (signal.aborted) {
     scene.dispose();
