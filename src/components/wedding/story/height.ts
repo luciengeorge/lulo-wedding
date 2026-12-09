@@ -75,11 +75,33 @@ export function keep(section: HTMLElement) {
  */
 export const REGROW_SCRIPT = `(function(s){try{var k=history.state&&history.state.__TSR_key;typeof k=="string"&&sessionStorage.getItem(${JSON.stringify(REMEMBERED)}+k)!==null&&s.parentElement.setAttribute("data-active","")}catch(e){}})(document.currentScript)`;
 
+let leaving = false;
+
+/**
+ * A glide down the page, as the jump bar starts, spends its first frames at
+ * the top. Growing the page then would leave the glide to land where its
+ * section used to be, inside the story. So the guest counts as gone from the
+ * moment they ask, until the page has moved.
+ */
+export function leaveTop() {
+  if (window.scrollY > 4) return;
+  leaving = true;
+  const moved = () => {
+    if (window.scrollY <= 4) return;
+    leaving = false;
+    window.removeEventListener("scroll", moved);
+  };
+  window.addEventListener("scroll", moved, { passive: true });
+}
+
+/** Whether the guest is at the top of the page and staying there. */
+export const isAtTop = () => window.scrollY <= 4 && !leaving;
+
 /** Settles once the guest is at the top of the page, now or when they next come back to it, or `signal` aborts. */
 export function atTop(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const check = () => {
-      if (window.scrollY > 4 && !signal.aborted) return;
+      if (!isAtTop() && !signal.aborted) return;
       window.removeEventListener("scroll", check);
       signal.removeEventListener("abort", check);
       resolve();

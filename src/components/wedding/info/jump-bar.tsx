@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+import { leaveTop } from "@/components/wedding/story/height";
 import { FEATURES } from "@/lib/flags";
 import { cn } from "@/lib/utils";
 
@@ -110,6 +111,8 @@ function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
   if (!target || newTab) return;
   event.preventDefault();
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The story must not grow the page under the glide.
+  if (target.getBoundingClientRect().top > 4) leaveTop();
   target.scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
   target.focus({ preventScroll: true });
 }
