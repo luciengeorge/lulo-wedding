@@ -799,7 +799,7 @@ describe("receiving messages", () => {
           text: undefined,
           location: { latitude: 34, longitude: 35.8, name: "Mzaar", address: "Faraya" },
         }),
-        incoming("wamid.L2", { type: "location", text: undefined, location: { latitude: 34, longitude: 35.8 } }),
+        incoming("wamid.L2", { type: "location", text: undefined, location: { latitude: "34", longitude: "35.8" } }),
         incoming("wamid.C", {
           type: "contacts",
           text: undefined,
@@ -811,8 +811,8 @@ describe("receiving messages", () => {
     );
 
     expect(await messagesOf(t)).toMatchObject([
-      { kind: "location", body: "Mzaar, Faraya" },
-      { kind: "location", body: "34, 35.8" },
+      { kind: "location", body: "Mzaar, Faraya", latitude: 34, longitude: 35.8 },
+      { kind: "location", body: "34, 35.8", latitude: 34, longitude: 35.8 },
       { kind: "contact", body: "Rae Haddad, Cherif Haddad" },
       { kind: "button", body: "Two" },
       { kind: "unsupported" },

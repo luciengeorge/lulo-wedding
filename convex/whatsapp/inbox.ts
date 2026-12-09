@@ -77,7 +77,9 @@ async function alert(ctx: MutationCtx, phone: string, messageId: Id<"whatsappMes
   });
 }
 
-function contentOf(message: Message): Pick<Doc<"whatsappMessages">, "kind" | "body"> & { mediaId?: string } {
+function contentOf(
+  message: Message,
+): Pick<Doc<"whatsappMessages">, "kind" | "body" | "latitude" | "longitude"> & { mediaId?: string } {
   const media = MEDIA.find((kind) => kind === message.type);
   if (media) {
     const file = message[media];
@@ -91,12 +93,13 @@ function contentOf(message: Message): Pick<Doc<"whatsappMessages">, "kind" | "bo
     return { kind: "button", body: reply?.title };
   }
   if (message.type === "location") {
-    const { latitude, longitude, name, address } = message.location ?? {};
+    const { name, address } = message.location ?? {};
+    // Meta's numbers can come as strings.
+    const latitude = Number(message.location?.latitude);
+    const longitude = Number(message.location?.longitude);
+    const at = Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : {};
     const place = [name, address].filter(Boolean).join(", ");
-    return {
-      kind: "location",
-      body: place || (latitude != null && longitude != null ? `${latitude}, ${longitude}` : undefined),
-    };
+    return { kind: "location", body: place || ("latitude" in at ? `${latitude}, ${longitude}` : undefined), ...at };
   }
   if (message.type === "contacts") {
     const names = (message.contacts ?? []).flatMap((contact) => contact.name?.formatted_name ?? []);

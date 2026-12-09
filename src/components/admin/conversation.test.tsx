@@ -262,6 +262,14 @@ describe("Conversation: bubbles", () => {
     expect(screen.getByText(/Photo, saving it/)).toBeInTheDocument();
   });
 
+  it("links a shared location to its exact point, under its name", () => {
+    show([row({ kind: "location", body: "Mzaar", latitude: 34, longitude: 35.8 })]);
+    expect(screen.getByRole("link", { name: "Location: Mzaar" })).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=34%2C35.8",
+    );
+  });
+
   it("names a reaction and an unknown message type", () => {
     show([row({ kind: "reaction", body: "👍" }), row({ kind: "other", body: undefined })]);
     expect(screen.getByText("Reacted 👍")).toBeInTheDocument();

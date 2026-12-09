@@ -282,6 +282,9 @@ export default defineSchema({
     /** Text, caption, file name, reaction emoji, button text, place or contact names. Guest content: never logged. */
     body: v.optional(v.string()),
     mediaStorageId: v.optional(v.id("_storage")),
+    /** Where a shared location is. The body holds its name, which alone can find the wrong place on a map. */
+    latitude: v.optional(v.number()),
+    longitude: v.optional(v.number()),
     /** Meta's id. A reply has none until Meta's answer or a status brings it. */
     waMessageId: v.optional(v.string()),
     at: v.number(),

@@ -43,10 +43,14 @@ function Content({ message }: { message: Message }) {
   const now = useNow();
   const { kind, body, mediaUrl } = message;
   if (kind === "text" || kind === "button") return <p className="whitespace-pre-line">{body}</p>;
-  if (kind === "location" && body) {
+  if (kind === "location" && (body || message.latitude !== undefined)) {
+    const query =
+      message.latitude !== undefined && message.longitude !== undefined
+        ? `${message.latitude},${message.longitude}`
+        : (body ?? "");
     return (
       <a
-        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(body)}`}
+        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`}
         target="_blank"
         rel="noreferrer"
         className="text-whatsapp-link underline underline-offset-2"
