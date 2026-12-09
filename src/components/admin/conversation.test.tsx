@@ -262,6 +262,14 @@ describe("Conversation: bubbles", () => {
     expect(screen.getByText(/Photo, saving it/)).toBeInTheDocument();
   });
 
+  it("links a shared location to its exact point, under its name", () => {
+    show([row({ kind: "location", body: "Mzaar", latitude: 34, longitude: 35.8 })]);
+    expect(screen.getByRole("link", { name: "Location: Mzaar" })).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=34%2C35.8",
+    );
+  });
+
   it("names a reaction and an unknown message type", () => {
     show([row({ kind: "reaction", body: "👍" }), row({ kind: "other", body: undefined })]);
     expect(screen.getByText("Reacted 👍")).toBeInTheDocument();
@@ -351,6 +359,19 @@ describe("messageText", () => {
     expect(messageText({ kind: "audio", body: undefined })).toBe("Voice message");
     expect(messageText({ kind: "video", body: undefined })).toBe("Video");
     expect(messageText({ kind: "document", body: "menu.pdf" })).toBe("Document");
+  });
+
+  it("names a place and a contact card, with or without what they hold", () => {
+    expect(messageText({ kind: "location", body: "Mzaar, Faraya" })).toBe("Location: Mzaar, Faraya");
+    expect(messageText({ kind: "location", body: undefined })).toBe("Location");
+    expect(messageText({ kind: "contact", body: "Rae Haddad" })).toBe("Contact: Rae Haddad");
+    expect(messageText({ kind: "contact", body: undefined })).toBe("Contact");
+  });
+
+  it("says what WhatsApp would not pass on", () => {
+    expect(messageText({ kind: "unsupported", body: undefined })).toBe(
+      "A message WhatsApp does not pass on, like a poll or a view-once photo",
+    );
   });
 
   it("says so for a type we cannot show", () => {

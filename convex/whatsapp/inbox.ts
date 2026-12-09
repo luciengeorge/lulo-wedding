@@ -20,7 +20,15 @@ const MEDIA = ["image", "audio", "video", "document", "sticker"] as const;
 type Media = { id?: string; caption?: string; filename?: string };
 type Message = { id?: string; from?: string; timestamp?: string; type?: string } & {
   [kind in (typeof MEDIA)[number]]?: Media;
-} & { text?: { body?: string }; reaction?: { emoji?: string }; button?: { text?: string } };
+} & {
+  text?: { body?: string };
+  reaction?: { emoji?: string };
+  button?: { text?: string };
+  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
+  location?: { latitude?: number | string; longitude?: number | string; name?: string; address?: string };
+  contacts?: { name?: { formatted_name?: string } }[];
+  errors?: { code?: number }[];
+};
 
 type Change = {
   field?: string;
@@ -69,7 +77,9 @@ async function alert(ctx: MutationCtx, phone: string, messageId: Id<"whatsappMes
   });
 }
 
-function contentOf(message: Message): Pick<Doc<"whatsappMessages">, "kind" | "body"> & { mediaId?: string } {
+function contentOf(
+  message: Message,
+): Pick<Doc<"whatsappMessages">, "kind" | "body" | "latitude" | "longitude"> & { mediaId?: string } {
   const media = MEDIA.find((kind) => kind === message.type);
   if (media) {
     const file = message[media];
@@ -78,7 +88,27 @@ function contentOf(message: Message): Pick<Doc<"whatsappMessages">, "kind" | "bo
   if (message.type === "text") return { kind: "text", body: message.text?.body };
   if (message.type === "reaction") return { kind: "reaction", body: message.reaction?.emoji };
   if (message.type === "button") return { kind: "button", body: message.button?.text };
-  return { kind: "other" };
+  if (message.type === "interactive") {
+    const reply = message.interactive?.button_reply ?? message.interactive?.list_reply;
+    return { kind: "button", body: reply?.title };
+  }
+  if (message.type === "location") {
+    const { name, address } = message.location ?? {};
+    // Meta's numbers can come as strings.
+    const latitude = Number(message.location?.latitude);
+    const longitude = Number(message.location?.longitude);
+    const at = Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : {};
+    const place = [name, address].filter(Boolean).join(", ");
+    return { kind: "location", body: place || ("latitude" in at ? `${latitude}, ${longitude}` : undefined), ...at };
+  }
+  if (message.type === "contacts") {
+    const names = (message.contacts ?? []).flatMap((contact) => contact.name?.formatted_name ?? []);
+    return { kind: "contact", body: names.join(", ") || undefined };
+  }
+  // The type and Meta's code are not guest content, and say what to handle next.
+  logger.info("message type not shown", { type: message.type, code: message.errors?.[0]?.code });
+  // Meta's word for what it does not pass on to a business: polls, view-once media and the like.
+  return { kind: message.type === "unsupported" ? "unsupported" : "other" };
 }
 
 /** A guest's message. Meta repeats webhooks, so its message id is the guard against a second row. */
