@@ -353,6 +353,19 @@ describe("messageText", () => {
     expect(messageText({ kind: "document", body: "menu.pdf" })).toBe("Document");
   });
 
+  it("names a place and a contact card, with or without what they hold", () => {
+    expect(messageText({ kind: "location", body: "Mzaar, Faraya" })).toBe("Location: Mzaar, Faraya");
+    expect(messageText({ kind: "location", body: undefined })).toBe("Location");
+    expect(messageText({ kind: "contact", body: "Rae Haddad" })).toBe("Contact: Rae Haddad");
+    expect(messageText({ kind: "contact", body: undefined })).toBe("Contact");
+  });
+
+  it("says what WhatsApp would not pass on", () => {
+    expect(messageText({ kind: "unsupported", body: undefined })).toBe(
+      "A message WhatsApp does not pass on, like a poll or a view-once photo",
+    );
+  });
+
   it("says so for a type we cannot show", () => {
     expect(messageText({ kind: "other", body: undefined })).toBe("A message type we cannot show");
   });

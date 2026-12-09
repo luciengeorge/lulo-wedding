@@ -33,6 +33,9 @@ const FILE_LABEL = { image: "Photo", sticker: "Sticker", audio: "Voice message",
 export function messageText({ kind, body }: Pick<Message, "kind" | "body">) {
   if (kind === "text" || kind === "button") return body ?? "";
   if (kind === "reaction") return `Reacted ${body ?? ""}`.trim();
+  if (kind === "location") return body ? `Location: ${body}` : "Location";
+  if (kind === "contact") return body ? `Contact: ${body}` : "Contact";
+  if (kind === "unsupported") return "A message WhatsApp does not pass on, like a poll or a view-once photo";
   return kind === "other" ? "A message type we cannot show" : FILE_LABEL[kind];
 }
 
@@ -40,7 +43,21 @@ function Content({ message }: { message: Message }) {
   const now = useNow();
   const { kind, body, mediaUrl } = message;
   if (kind === "text" || kind === "button") return <p className="whitespace-pre-line">{body}</p>;
-  if (kind === "reaction" || kind === "other") return <p className="text-muted-foreground">{messageText(message)}</p>;
+  if (kind === "location" && body) {
+    return (
+      <a
+        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(body)}`}
+        target="_blank"
+        rel="noreferrer"
+        className="text-whatsapp-link underline underline-offset-2"
+      >
+        {messageText(message)}
+      </a>
+    );
+  }
+  if (kind === "reaction" || kind === "location" || kind === "contact" || kind === "unsupported" || kind === "other") {
+    return <p className="text-muted-foreground">{messageText(message)}</p>;
+  }
   if (!mediaUrl) {
     const saving = now - message._creationTime < SAVING_MS;
     return (

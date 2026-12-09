@@ -775,7 +775,7 @@ describe("receiving messages", () => {
           reaction: { message_id: "wamid.X", emoji: "\u{1F44D}" },
         }),
         incoming("wamid.B", { type: "button", text: undefined, button: { text: "Yes" } }),
-        incoming("wamid.L", { type: "location", text: undefined, location: { latitude: 1, longitude: 2 } }),
+        incoming("wamid.O", { type: "order", text: undefined }),
       ),
     );
 
@@ -786,6 +786,37 @@ describe("receiving messages", () => {
       { kind: "other" },
     ]);
     expect(await jobsNamed(t, "whatsapp/send:fetchMedia")).toHaveLength(0);
+  });
+
+  it("keeps a place, a contact card, a reply from a list and what Meta will not pass on", async () => {
+    const t = setup();
+
+    await receive(
+      t,
+      inboundBody(
+        incoming("wamid.L1", {
+          type: "location",
+          text: undefined,
+          location: { latitude: 34, longitude: 35.8, name: "Mzaar", address: "Faraya" },
+        }),
+        incoming("wamid.L2", { type: "location", text: undefined, location: { latitude: 34, longitude: 35.8 } }),
+        incoming("wamid.C", {
+          type: "contacts",
+          text: undefined,
+          contacts: [{ name: { formatted_name: "Rae Haddad" } }, { name: { formatted_name: "Cherif Haddad" } }],
+        }),
+        incoming("wamid.I", { type: "interactive", text: undefined, interactive: { list_reply: { title: "Two" } } }),
+        incoming("wamid.U", { type: "unsupported", text: undefined, errors: [{ code: 131051 }] }),
+      ),
+    );
+
+    expect(await messagesOf(t)).toMatchObject([
+      { kind: "location", body: "Mzaar, Faraya" },
+      { kind: "location", body: "34, 35.8" },
+      { kind: "contact", body: "Rae Haddad, Cherif Haddad" },
+      { kind: "button", body: "Two" },
+      { kind: "unsupported" },
+    ]);
   });
 });
 
