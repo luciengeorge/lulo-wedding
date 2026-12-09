@@ -21,7 +21,7 @@ const ORDER: readonly Act[] = ["terrace", "garden", "mountain", "brunch"];
 export const inOrder = (acts: readonly Act[]): Act[] => ORDER.filter((act) => act === "mountain" || acts.includes(act));
 
 /** The mountain's running time when it is the whole story, the hero's own moment at its start included. */
-export const MOUNTAIN_SECONDS = 20.4;
+export const MOUNTAIN_SECONDS = 19.4;
 /** The hero's moment: the names going, before the dots leave the sketch. As a share of the mountain's time. */
 export const OPENING = 1.4 / MOUNTAIN_SECONDS;
 /** Where the mountain picks up when another place has come before it: the dots have already left the sketch. */
