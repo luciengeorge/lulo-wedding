@@ -349,12 +349,32 @@ test.describe("declining", () => {
     expect((await backend.activity(TOKEN)).sends).toEqual([]);
   });
 
+  test("says no from the button under send, even after starting a yes, and can step back", async ({ page }) => {
+    await backend.seed([party({ token: TOKEN, headCount: 2 })]);
+    await visit(page, `/rsvp/${TOKEN}`);
+    await fillCard(page, "GUEST 1", 0, { first: "Rae", last: "Haddad", days: ["wedding"] });
+
+    await page.getByRole("button", { name: "We can't make it" }).click();
+    await expect(page.getByRole("alert")).toHaveText("So none of you can come?");
+    await page.getByRole("button", { name: "Actually, we can come" }).click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(sendButton(page)).toBeVisible();
+
+    await page.getByRole("button", { name: "We can't make it" }).click();
+    await page.getByRole("button", { name: CONFIRM_DECLINE }).click();
+
+    await expect(page.getByRole("heading", { name: "We will miss you" })).toBeVisible();
+    const reply = await backend.replyFor(TOKEN);
+    expect(reply?.declined).toBe(true);
+    expect(reply?.guests).toEqual([]);
+  });
+
   test("an empty form asks before it counts as a no, and stops asking once a card is filled", async ({ page }) => {
     await backend.seed([party({ token: TOKEN, headCount: 2 })]);
     await visit(page, `/rsvp/${TOKEN}`);
 
     await sendButton(page).click();
-    await expect(page.getByRole("alert")).toContainText("Nobody is filled in. Send this as “We can't make it”?");
+    await expect(page.getByRole("alert")).toHaveText("You haven't filled anyone in. So none of you can come?");
     expect((await backend.replyFor(TOKEN))?.respondedAt).toBeUndefined();
 
     await fillCard(page, "GUEST 1", 0, { first: "Rae", last: "Haddad", days: ["wedding"] });
