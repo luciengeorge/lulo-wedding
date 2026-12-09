@@ -68,15 +68,6 @@ const DANCE_FLOOR: Vec3 = [0, 1.9, 0];
 
 /** A time on the mountain's own clock, given in seconds. */
 const at = (seconds: number) => seconds / MOUNTAIN_SECONDS;
-/** Once round the dance floor: when the camera gets to it, and how long the circle takes. */
-const ROUND = { from: 11, seconds: 6 };
-/** How far round it is, 0 to 1: it sets off gently, and comes to rest as gently. */
-function circled(t: number, ramp = 0.24) {
-  const top = 1 / (1 - ramp);
-  if (t < ramp) return (top * t * t) / (2 * ramp);
-  if (t > 1 - ramp) return 1 - (top * (1 - t) * (1 - t)) / (2 * ramp);
-  return top * (t - ramp / 2);
-}
 
 /*
  * The picture is raised to clear the captions (see `lift`), so a target shows
@@ -87,22 +78,17 @@ const KEYS: Key[] = [
   { at: OPENING, target: FLAT.target, radius: FLAT.radius, elevation: 0, azimuth: 0, fit: 0 },
   // The whole slope, from below, the party at its foot.
   { at: ARRIVED, target: [0, 18.5, -15], radius: 92, elevation: 1, azimuth: 0, fit: 0.8 },
-  { at: at(9.3), target: [0, 17.5, -15], radius: 86, elevation: 2, azimuth: -5, fit: 0.8 },
-  // Down to the dance floor as the light goes, and once round it.
-  ...Array.from({ length: 10 }, (_, i): Key => {
-    const t = i / 9;
-    const near = Math.sin(Math.PI * t);
-    return {
-      at: at(ROUND.from + ROUND.seconds * t),
-      target: DANCE_FLOOR,
-      radius: 21 - 3.5 * near,
-      elevation: 8 + 5 * near,
-      azimuth: 360 * circled(t),
-      fit: 0.85 - 0.05 * near,
-    };
-  }),
+  // As the light goes it drifts right, then sweeps down onto the dance floor's right, high enough to look over
+  // the tables, and on across its front without stopping, towards the tent the brunch is in.
+  { at: at(9.3), target: [0, 17.5, -15], radius: 86, elevation: 2, azimuth: 12, fit: 0.8 },
+  { at: at(10.2), target: [0, 9, -7], radius: 52, elevation: 9, azimuth: 40, fit: 0.82 },
+  { at: at(11), target: DANCE_FLOOR, radius: 24, elevation: 15, azimuth: 32, fit: 0.85 },
+  { at: at(12.7), target: DANCE_FLOOR, radius: 20.5, elevation: 12.5, azimuth: 12, fit: 0.85 },
+  { at: at(14.4), target: DANCE_FLOOR, radius: 19.5, elevation: 10, azimuth: -8, fit: 0.85 },
+  { at: at(16), target: DANCE_FLOOR, radius: 22, elevation: 8, azimuth: -18, fit: 0.85 },
   // Last, from low on the ground: the party, the slope behind it, the moon over the crest.
-  { at: 1, target: [0, 15.5, -46], radius: 81, elevation: -8.5, azimuth: 360, fit: 1 },
+  // Seen from the left, so it looks a little right of the crest to keep the party in a phone's narrow picture.
+  { at: 1, target: [12, 15.5, -46], radius: 81, elevation: -8.5, azimuth: -22, fit: 1 },
 ];
 
 /** The mountain's lines of text, and the stretch of that act each is up for. */
@@ -579,7 +565,7 @@ function brunch(aspect: number): Shot[] {
   const last = posed(mountainOrbit(1, aspect));
   return [
     { at: 0, pos: last.position, look: last.target },
-    { at: 2.2, pos: [-13, TENT.y + 5, 6], look: [TENT.x + 4, TENT.y + 1.5, TENT.back + 4] },
+    { at: 2.2, pos: [-27, TENT.y + 5, 6], look: [TENT.x + 4, TENT.y + 1.5, TENT.back + 4] },
     { at: 3.6, pos: [TENT.x + 7, TENT.y + 3, TENT.front + 14], look: [TENT.x, TENT.y + 1.9, TENT.back + 4], fit: 0.9 },
     // And slowly in on its open side, the whole of it still in the picture.
     {

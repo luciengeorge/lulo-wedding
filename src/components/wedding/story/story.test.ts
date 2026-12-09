@@ -275,16 +275,16 @@ describe("the story by scroll position", () => {
       return Math.atan2(position[0] - target[0], position[2] - target[2]);
     };
     let total = 0;
-    let back = 0;
+    let most = -Infinity;
     for (let p = from, was = angle(from); p < to;) {
       p = Math.min(to, p + 0.0005);
       const now = angle(p);
       const step = Math.atan2(Math.sin(now - was), Math.cos(now - was));
       total += step;
-      back = Math.min(back, step);
+      most = Math.max(most, step);
       was = now;
     }
-    return { turns: total / (2 * Math.PI), back };
+    return { turns: total / (2 * Math.PI), most };
   };
 
   it("comes straight down from the slope to the dance floor, with no stop at either lift on the way", () => {
@@ -301,17 +301,17 @@ describe("the story by scroll position", () => {
     expect(last).toBeLessThan(25);
   });
 
-  it("goes once round the dance floor, the one way, and no more", () => {
+  it("drifts right as the light goes, then sweeps across the dance floor's front the one way, never stopping", () => {
+    const turnsBack = 10.2 / MOUNTAIN_SECONDS;
     const arrives = 11 / MOUNTAIN_SECONDS;
-    const leaves = 17 / MOUNTAIN_SECONDS;
-    const round = swept(arrives, leaves);
-    expect(round.turns).toBeCloseTo(1, 3);
-    expect(round.back).toBeGreaterThan(-1e-9);
+    const leaves = 16 / MOUNTAIN_SECONDS;
+    expect(swept(ARRIVED, turnsBack).turns).toBeCloseTo(40 / 360, 3);
     for (const p of [arrives, (arrives + leaves) / 2, leaves])
       momentAt(p, WIDE).camera.target.forEach((value, k) => expect(value).toBeCloseTo([0, 1.9, 0][k] as number, 6));
-    // It has come to rest where it set off, and backs straight out from there for the last look.
-    expect(Math.abs(swept(leaves, 1).turns)).toBeLessThan(0.001);
-    expect(Math.abs(swept(ARRIVED, arrives).turns)).toBeLessThan(0.05);
+    // From its right to its left, 50 degrees, and it keeps moving all the way to the last look.
+    expect(swept(arrives, leaves).turns).toBeCloseTo(-50 / 360, 3);
+    expect(swept(turnsBack + 0.001, 1 - 0.01).most).toBeLessThan(0);
+    expect(swept(leaves, 1).turns).toBeCloseTo(-4 / 360, 3);
   });
 
   it("shows each line in turn, and the last one to the end", () => {
