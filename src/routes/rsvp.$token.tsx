@@ -368,8 +368,8 @@ function ReplyForm({
 
         {confirmingDecline ? (
           <p role="alert" className="mt-4 font-display text-[15px] leading-[22px] text-ink">
-            {confirmingDecline === "empty" ? "Nobody is filled in. " : null}
-            {`Send this as “${voice(party).notComing}”?`}
+            {confirmingDecline === "empty" ? "You haven't filled anyone in. " : null}
+            {voice(party).checkDecline}
           </p>
         ) : null}
 
@@ -386,7 +386,7 @@ function ReplyForm({
 
         <div className="mt-8 flex flex-col items-center gap-4">
           <PrimaryButton type="submit" disabled={busy}>
-            {busy ? "SENDING" : confirmingDecline ? "YES, SEND" : voice(party).send}
+            {busy ? "SENDING" : confirmingDecline ? voice(party).sendDecline : voice(party).send}
           </PrimaryButton>
           <button
             type="button"
@@ -397,7 +397,7 @@ function ReplyForm({
             }}
             className="font-display text-[17px] text-faded italic underline decoration-faded/40 underline-offset-4 hover:text-ink disabled:opacity-45"
           >
-            {confirmingDecline ? "No, go back" : voice(party).notComing}
+            {confirmingDecline ? voice(party).canCome : voice(party).notComing}
           </button>
         </div>
       </form>
@@ -415,6 +415,8 @@ function voice(party: { headCount: number }) {
   return {
     send: one ? "SEND MY REPLY" : "SEND OUR REPLY",
     notComing: one ? "I can't make it" : "We can't make it",
+    checkDecline: one ? "So you can't come?" : "So none of you can come?",
+    sendDecline: one ? "SEND: I CAN'T COME" : "SEND: WE CAN'T COME",
     canCome: one ? "Actually, I can come" : "Actually, we can come",
   };
 }

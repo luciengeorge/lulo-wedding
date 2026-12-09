@@ -35,7 +35,7 @@ test.describe("a party opening its link", () => {
     await visit(page, `/rsvp/${TOKEN}`);
 
     await page.getByRole("button", { name: "SEND MY REPLY" }).click();
-    await expect(page.getByRole("alert")).toContainText("Send this as “I can't make it”?");
+    await expect(page.getByRole("alert")).toHaveText("You haven't filled anyone in. So you can't come?");
   });
 
   /**

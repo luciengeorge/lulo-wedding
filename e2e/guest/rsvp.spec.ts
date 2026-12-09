@@ -355,8 +355,8 @@ test.describe("declining", () => {
     await fillCard(page, "GUEST 1", 0, { first: "Rae", last: "Haddad", days: ["wedding"] });
 
     await page.getByRole("button", { name: "We can't make it" }).click();
-    await expect(page.getByRole("alert")).toHaveText("Send this as “We can't make it”?");
-    await page.getByRole("button", { name: "No, go back" }).click();
+    await expect(page.getByRole("alert")).toHaveText("So none of you can come?");
+    await page.getByRole("button", { name: "Actually, we can come" }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(sendButton(page)).toBeVisible();
 
@@ -374,7 +374,7 @@ test.describe("declining", () => {
     await visit(page, `/rsvp/${TOKEN}`);
 
     await sendButton(page).click();
-    await expect(page.getByRole("alert")).toContainText("Nobody is filled in. Send this as “We can't make it”?");
+    await expect(page.getByRole("alert")).toHaveText("You haven't filled anyone in. So none of you can come?");
     expect((await backend.replyFor(TOKEN))?.respondedAt).toBeUndefined();
 
     await fillCard(page, "GUEST 1", 0, { first: "Rae", last: "Haddad", days: ["wedding"] });
