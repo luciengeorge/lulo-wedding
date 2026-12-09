@@ -214,8 +214,9 @@ function ReplyForm({
   const [drafts, setDrafts] = useState<GuestDraft[]>(initial);
   const [plusOne, setPlusOne] = useState<GuestDraft | null>(initialPlusOne);
   const [note, setNote] = useState(party.guestNote ?? "");
-  // Set when a party sends cards with nobody on them, which asks before it is read as a no.
-  const [confirmingDecline, setConfirmingDecline] = useState(false);
+  // Asks before a no goes in: "asked" from the can't-make-it button, "empty" when the
+  // cards went in with nobody on them, which might be a slip.
+  const [confirmingDecline, setConfirmingDecline] = useState<"asked" | "empty" | null>(null);
   const [issues, setIssues] = useState<ReplyIssue[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -225,12 +226,12 @@ function ReplyForm({
 
   function editDrafts(next: GuestDraft[]) {
     setDrafts(next);
-    setConfirmingDecline(false);
+    setConfirmingDecline(null);
   }
 
   function editPlusOne(next: GuestDraft | null) {
     setPlusOne(next);
-    setConfirmingDecline(false);
+    setConfirmingDecline(null);
   }
 
   async function send(payload: Omit<SubmitPayload, "token" | "contactEmail" | "guestNote">) {
@@ -250,12 +251,16 @@ function ReplyForm({
     if (busy) return;
     setFormError(null);
 
-    // Nobody coming is a decline. Ticking "can't make it" says so plainly; an
-    // untouched form might be a slip, so that one asks first.
+    // Nobody coming is a decline. The button and ticking "can't make it" say so
+    // plainly; an untouched form might be a slip, so that one asks first.
+    if (confirmingDecline === "asked") {
+      await send({ declined: true, guests: [] });
+      return;
+    }
     if (toReplyGuests(all).every(isBlankCard)) {
       setIssues([]);
       if (!all.some((guest) => guest.notComing) && !confirmingDecline) {
-        setConfirmingDecline(true);
+        setConfirmingDecline("empty");
         return;
       }
       await send({ declined: true, guests: [] });
@@ -363,7 +368,8 @@ function ReplyForm({
 
         {confirmingDecline ? (
           <p role="alert" className="mt-4 font-display text-[15px] leading-[22px] text-ink">
-            Nobody is filled in. Send this as &ldquo;{voice(party).notComing}&rdquo;?
+            {confirmingDecline === "empty" ? "Nobody is filled in. " : null}
+            {`Send this as “${voice(party).notComing}”?`}
           </p>
         ) : null}
 
@@ -378,10 +384,21 @@ function ReplyForm({
           </div>
         ) : null}
 
-        <div className="mt-8">
+        <div className="mt-8 flex flex-col items-center gap-4">
           <PrimaryButton type="submit" disabled={busy}>
             {busy ? "SENDING" : confirmingDecline ? "YES, SEND" : voice(party).send}
           </PrimaryButton>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setIssues([]);
+              setConfirmingDecline(confirmingDecline ? null : "asked");
+            }}
+            className="font-display text-[17px] text-faded italic underline decoration-faded/40 underline-offset-4 hover:text-ink disabled:opacity-45"
+          >
+            {confirmingDecline ? "No, go back" : voice(party).notComing}
+          </button>
         </div>
       </form>
 
