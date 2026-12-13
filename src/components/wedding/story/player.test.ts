@@ -12,6 +12,8 @@ const TRAVEL = STORY - SCREEN;
 let section: HTMLElement;
 let stage: HTMLElement;
 let player: Player;
+let video: HTMLVideoElement;
+let running = false;
 let scrollY = 0;
 
 function height(element: HTMLElement, value: number) {
@@ -32,6 +34,15 @@ function page() {
     <a href="#travel" id="link">Travel</a>`;
   section = document.querySelector<HTMLElement>(".story") as HTMLElement;
   stage = section.querySelector<HTMLElement>('[data-story="stage"]') as HTMLElement;
+  video = document.createElement("video");
+  Object.defineProperty(video, "duration", { value: FILM_SECONDS });
+  running = false;
+  video.play = async () => {
+    running = true;
+  };
+  video.pause = () => {
+    running = false;
+  };
   height(section, STORY);
   height(stage, SCREEN);
   section.getBoundingClientRect = () => ({ top: -scrollY }) as DOMRect;
@@ -41,7 +52,10 @@ const button = (name: string) => stage.querySelector<HTMLButtonElement>(`[data-s
 const film = () => stage.dataset.film;
 /** A second of film, a frame at a time. */
 function run(seconds: number) {
-  for (let frame = 0; frame < seconds * 60; frame++) player.tick(1 / 60);
+  for (let frame = 0; frame < seconds * 60; frame++) {
+    if (running) video.currentTime = Math.min(FILM_SECONDS, video.currentTime + 1 / 60);
+    player.tick();
+  }
 }
 
 beforeEach(() => {
@@ -53,7 +67,7 @@ beforeEach(() => {
     scrollY = typeof x === "number" ? (y as number) : (x.top as number);
   }) as typeof window.scrollTo);
   page();
-  player = createPlayer(section, stage, performance.now(), FILM_SECONDS);
+  player = createPlayer(section, stage, performance.now(), video);
 });
 
 afterEach(() => {
@@ -93,6 +107,15 @@ describe("the film", () => {
     button("toggle").click();
     run(10);
     expect(scrollY).toBeCloseTo(TRAVEL / 2, 0);
+  });
+
+  it("seeks while paused and does not advance past a stalled decoder", () => {
+    scrollY = TRAVEL / 2;
+    player.tick();
+    expect(video.currentTime).toBe(FILM_SECONDS / 2);
+    button("toggle").click();
+    player.tick();
+    expect(scrollY).toBe(TRAVEL / 2);
   });
 
   it("draws how far it has got round its button", () => {
@@ -193,7 +216,7 @@ describe("the first showing", () => {
 
     scrollY = 0;
     page();
-    player = createPlayer(section, stage, performance.now(), FILM_SECONDS);
+    player = createPlayer(section, stage, performance.now(), video);
     player.premiere();
     vi.advanceTimersByTime(10_000);
     run(1);

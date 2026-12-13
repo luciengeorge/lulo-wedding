@@ -501,34 +501,14 @@
   height: var(--story-length, 760svh);
 }
 
-/* As the story starts the dots take the drawing over (controller.ts), and the
- * drawing itself goes, in the time they take to come. It comes back the same
- * way when the guest is at the top again. */
-.lulo-story-stage .lulo-scene img {
-  transition: opacity 280ms ease;
-}
-
-.lulo-story-stage[data-drawn] .lulo-scene img {
-  opacity: 0;
-}
-
-.lulo-story canvas,
-.lulo-story-sky {
+.lulo-story video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: cover;
   opacity: 0;
   pointer-events: none;
-}
-
-/* The light going, then gone: laid over the paper, under the dots. */
-.lulo-story-dusk {
-  background: linear-gradient(to bottom, #4f4a6c 0%, #a87590 38%, #dd9a78 70%, #f2c890 100%);
-}
-
-.lulo-story-night {
-  background: linear-gradient(to bottom, #0d101d 0%, #151528 52%, #2a1e2b 100%);
 }
 
 .lulo-story-captions {
@@ -542,32 +522,17 @@
   pointer-events: none;
 }
 
-/* A soft ground under the words, in whatever the sky is: paper by day, night by night. */
-.lulo-story-captions::before,
 .lulo-story-captions::after {
   position: absolute;
   inset: auto 0 0;
-  height: 46%;
+  height: 42%;
   content: "";
   opacity: 0;
-  transition: opacity 700ms ease;
+  transition: opacity 400ms ease;
+  background: linear-gradient(to top, rgb(20 15 26 / 0.92), rgb(20 15 26 / 0.64) 42%, transparent);
 }
 
-.lulo-story-captions::before {
-  background: linear-gradient(
-    to top,
-    rgb(249 241 229 / 0.94) 0%,
-    rgb(249 241 229 / 0.8) 42%,
-    rgb(249 241 229 / 0) 100%
-  );
-}
-
-.lulo-story-captions::after {
-  background: linear-gradient(to top, rgb(20 15 26 / 0.9) 0%, rgb(20 15 26 / 0.66) 42%, rgb(20 15 26 / 0) 100%);
-}
-
-.lulo-story-stage:not([data-night]) .lulo-story-captions:has([data-on])::before,
-.lulo-story-stage[data-night] .lulo-story-captions:has([data-on])::after {
+.lulo-story-captions:has([data-on])::after {
   opacity: 1;
 }
 
@@ -578,12 +543,12 @@
   z-index: 1;
   max-width: 640px;
   margin-inline: auto;
-  color: var(--color-bark);
+  color: var(--color-paper);
   text-align: center;
   opacity: 0;
   translate: 0 10px;
   transition:
-    opacity 700ms ease,
+    opacity 380ms ease,
     translate 900ms cubic-bezier(0.22, 1, 0.36, 1),
     color 600ms ease;
 }
@@ -594,24 +559,10 @@
 }
 
 .lulo-story-eyebrow {
-  color: var(--color-faded);
-  transition: color 600ms ease;
-}
-
-.lulo-story-turn {
-  color: var(--color-ink);
-  transition: color 600ms ease;
-}
-
-.lulo-story-stage[data-night] .lulo-story-caption {
-  color: var(--color-paper);
-}
-
-.lulo-story-stage[data-night] .lulo-story-eyebrow {
   color: rgb(249 241 229 / 0.7);
 }
 
-.lulo-story-stage[data-night] .lulo-story-turn {
+.lulo-story-turn {
   color: #f6c98a;
 }
 

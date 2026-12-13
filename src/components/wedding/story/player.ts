@@ -1,11 +1,8 @@
 /**
  * Plays the story by itself, as a film.
  *
- * It does so by scrolling the page at a film's pace. The scroll stays the one
- * clock that everything else follows (controller.ts, the jump bar, where a
- * guest is put back on return), and a guest can take over by hand at any
- * moment: whatever they do to the page stops it, and Play picks it up again
- * from where they are.
+ * During playback the video clock drives the scroll. Once a guest takes over,
+ * scrolling seeks through the same film, and Play picks up where they stopped.
  *
  * The first time a browser shows the story it starts on its own, once the hero
  * has had its moment. After that it waits to be asked.
@@ -26,8 +23,8 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 export type Film = "rest" | "playing" | "paused" | "end";
 
 export type Player = {
-  /** Once a frame, with the seconds since the last one. */
-  tick(dt: number): void;
+  /** Synchronise the film and page, returning the caption time in seconds. */
+  tick(): number;
   /** Starts the first showing by itself, unless this browser has seen it. */
   premiere(): void;
   dispose(): void;
@@ -55,9 +52,10 @@ function remember() {
  * pinned inside it. The controls are the stage's own, marked `data-story`:
  * `"toggle"` plays and pauses, `"skip"` skips, and `"ring"` is the circle that
  * shows how far through the film is. `since` is when the page showed the hero,
- * and `seconds` how long this guest's story runs.
+ * and `video` the guest's loaded film.
  */
-export function createPlayer(section: HTMLElement, stage: HTMLElement, since: number, seconds: number): Player {
+export function createPlayer(section: HTMLElement, stage: HTMLElement, since: number, video: HTMLVideoElement): Player {
+  const seconds = video.duration;
   const controls = stage.querySelector<HTMLElement>('[data-story="controls"]');
   const waited = () => performance.now() - since;
   controls?.style.setProperty("--story-controls-in", `${Math.max(0, HERO_ENTRANCE - waited())}ms`);
@@ -66,8 +64,7 @@ export function createPlayer(section: HTMLElement, stage: HTMLElement, since: nu
   const ring = controls?.querySelector<SVGElement>('[data-story="ring"]') ?? null;
 
   let playing = false;
-  /** How far through the story the film is, 0 to 1, and where on the page it last scrolled to. */
-  let at = 0;
+  /** Where playback last scrolled the page to. */
   let sent = 0;
   let opening = 0;
   let film: Film | null = null;
@@ -88,10 +85,14 @@ export function createPlayer(section: HTMLElement, stage: HTMLElement, since: nu
 
   const play = () => {
     window.clearTimeout(opening);
-    at = here();
+    const at = here();
     if (at >= 1) return;
     sent = window.scrollY;
+    if (Math.abs(video.currentTime - at * seconds) > 0.02) video.currentTime = at * seconds;
     playing = true;
+    void video.play().catch(() => {
+      if (video.paused && playing) pause();
+    });
     remember();
     show();
   };
@@ -99,6 +100,7 @@ export function createPlayer(section: HTMLElement, stage: HTMLElement, since: nu
   const pause = () => {
     window.clearTimeout(opening);
     playing = false;
+    video.pause();
     show();
   };
 
@@ -121,24 +123,29 @@ export function createPlayer(section: HTMLElement, stage: HTMLElement, since: nu
   const TAKEOVERS = ["wheel", "touchstart", "pointerdown", "click", "keydown"] as const;
   for (const type of TAKEOVERS) window.addEventListener(type, taken, { capture: true, passive: true });
 
+  const hide = () => {
+    if (document.hidden) pause();
+  };
+  document.addEventListener("visibilitychange", hide);
   const toggle = () => (playing ? pause() : play());
   toggleButton?.addEventListener("click", toggle);
   skipButton?.addEventListener("click", skip);
   show();
 
   return {
-    tick(dt) {
+    tick() {
+      if (playing && Math.abs(window.scrollY - sent) > DRIFT) pause();
       if (playing) {
-        if (Math.abs(window.scrollY - sent) > DRIFT) {
-          pause();
-          return;
-        }
-        at = Math.min(1, at + dt / seconds);
+        const at = video.ended ? 1 : Math.min(1, video.currentTime / seconds);
         sent = top() + travel() * at;
         window.scrollTo(0, sent);
         if (at >= 1) playing = false;
+      } else {
+        const target = here() * seconds;
+        if (Math.abs(video.currentTime - target) > 0.02) video.currentTime = target;
       }
       show();
+      return video.currentTime;
     },
     premiere() {
       if (seen()) return;
@@ -151,6 +158,8 @@ export function createPlayer(section: HTMLElement, stage: HTMLElement, since: nu
     dispose() {
       window.clearTimeout(opening);
       playing = false;
+      video.pause();
+      document.removeEventListener("visibilitychange", hide);
       for (const type of TAKEOVERS) window.removeEventListener(type, taken, { capture: true });
       toggleButton?.removeEventListener("click", toggle);
       skipButton?.removeEventListener("click", skip);

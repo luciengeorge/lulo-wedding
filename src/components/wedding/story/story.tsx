@@ -1,50 +1,30 @@
 import { ScriptOnce, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
-import { type Act, filmSeconds, type Line } from "./acts";
+import type { FilmPart } from "./controller";
+
+import { type Act, type Line, timeline } from "./acts";
 import { atTop, isTall, keep, REGROW_SCRIPT, regrow, shrink } from "./height";
 
 /** Screens of scrolling to a second of story, on top of the one screen the hero is. */
 const SCREENS_A_SECOND = 0.165;
 
-/**
- * The hero, and the story it opens into.
- *
- * At rest this is the hero and nothing else. As the story starts, the pencil
- * sketch behind the names is taken over by dots, one to a pixel; the dots come
- * apart and become the places of this guest's story, one after another, and
- * the page pins while the camera goes through them: the terrace, the garden
- * and the car out of its gate, the slope and the dance floor at night, the tent
- * the morning after. Then the page carries on.
- *
- * It is an extra, and the page is whole without it: it stays the plain hero for
- * anyone who asked for less motion or whose device has no graphics card to draw
- * it with. What draws it (controller.ts, and three.js behind it) is loaded after
- * the page, and the page only grows to hold it once it can play and the guest is
- * at the top; someone who has scrolled on meets it when they next come back up.
- * height.ts has why, and how a guest who leaves and returns lands where they were.
- *
- * Scrolling plays it by hand. It also plays itself, the first time by itself:
- * player.ts, which the buttons here belong to.
- *
- * `acts` are the parts of the story this guest gets (acts.ts), which sets how
- * long it is, and `lines` the text that comes up as it runs, in order. Both
- * are the loader's to give: not every guest is told of every part.
- */
+/** Only grow the page once the film can play. A guest who has moved on gets it on return to the top. */
 export function Story({
   acts,
+  film,
   lines,
   children,
 }: {
   acts: readonly Act[];
+  film: readonly FilmPart[] | null;
   lines: readonly Line[];
   children: ReactNode;
 }) {
-  const length = `${Math.round((1 + filmSeconds(acts) * SCREENS_A_SECOND) * 100)}svh`;
+  const length = `${Math.round((1 + timeline(acts).seconds * SCREENS_A_SECOND) * 100)}svh`;
   // The story is set up once, for the acts the page arrived with.
-  const story = useRef(acts);
+  const story = useRef({ acts, film });
   const ref = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Before the router puts a returning guest back where they were. Child effects run first.
   useLayoutEffect(() => {
@@ -58,11 +38,14 @@ export function Story({
 
   useEffect(() => {
     const section = ref.current;
-    const canvas = canvasRef.current;
-    if (!section || !canvas) return;
+    if (!section) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const tall = isTall(section);
-    if (reduced && !tall) return;
+    const { acts, film } = story.current;
+    if (reduced || !film) {
+      if (tall) shrink(section);
+      return;
+    }
 
     const since = performance.now();
     const stop = new AbortController();
@@ -72,23 +55,13 @@ export function Story({
     void settled
       .then(() => {
         if (signal.aborted) return;
-        const context = reduced
-          ? null
-          : canvas.getContext("webgl2", {
-              alpha: true,
-              antialias: false,
-              powerPreference: "high-performance",
-              // Drawn in software this would crawl. Better no story than a slow one.
-              failIfMajorPerformanceCaveat: true,
-            });
-        if (!context) return shrink(section);
-        return import("./controller").then(({ mountStory }) =>
-          mountStory(section, context, signal, since, story.current),
-        );
+        return import("./controller").then(({ mountStory }) => mountStory(section, signal, since, acts, film));
       })
       // A chunk that fails to load leaves the hero as it was, which is a whole page.
       .catch(() => {
-        if (!signal.aborted) shrink(section);
+        if (signal.aborted) return;
+        stop.abort();
+        shrink(section);
       });
     return () => stop.abort();
   }, []);
@@ -97,12 +70,10 @@ export function Story({
     <div ref={ref} className="lulo-story" style={{ "--story-length": length } as React.CSSProperties}>
       <ScriptOnce>{REGROW_SCRIPT}</ScriptOnce>
       <div data-story="stage" className="lulo-story-stage">
-        <div data-story="dusk" aria-hidden className="lulo-story-sky lulo-story-dusk" />
-        <div data-story="night" aria-hidden className="lulo-story-sky lulo-story-night" />
         <div data-story="hero" className="relative">
           {children}
         </div>
-        <canvas ref={canvasRef} data-story="canvas" aria-hidden />
+        <video data-story="film" aria-hidden muted playsInline preload="auto" disablePictureInPicture />
         <div className="lulo-story-captions">
           {lines.map((line) => (
             <p
