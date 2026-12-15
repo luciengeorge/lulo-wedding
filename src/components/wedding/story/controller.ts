@@ -10,6 +10,11 @@ export function shotAt(shots: readonly Shot[], time: number) {
   return { index, current, weight };
 }
 
+// Let each camera coast through the overlap instead of holding its first or last frame.
+function coast(t: number, blend: number) {
+  return t >= blend ? t : (t + blend) ** 2 / (4 * blend);
+}
+
 export async function openStory(
   canvas: HTMLCanvasElement,
   shots: readonly Shot[],
@@ -77,17 +82,20 @@ export async function openStory(
     world.begin(time, duration, dt);
     const local = Math.max(0, time - current.start);
     if (weight > 0 && before) {
-      const outgoing = Math.min(time, current.start) - shots[index - 1].start;
+      const prior = shots[index - 1];
+      const delta = time - current.start;
       // Both approaches to the ceremony continue along the same path.
       // Keep one viewpoint while the two sets exchange light and scenery.
       const through = current.part === "walk" || current.part === "aisle";
+      const outgoing = prior.end - prior.start - (through ? Math.max(-delta, 0) : coast(-delta, current.blend));
+      const incoming = through ? local : coast(delta, current.blend);
       const view = through
         ? time < current.start
           ? { book: before.book, local: outgoing }
           : { book: asset.book, local }
         : undefined;
       world.draw(before, outgoing, clock, x, y, 0, true, view);
-      world.draw(asset, local, clock, x, y, weight, false, view);
+      world.draw(asset, incoming, clock, x, y, weight, false, view);
     } else world.draw(asset, local, clock, x, y, 0, false);
     return true;
   };

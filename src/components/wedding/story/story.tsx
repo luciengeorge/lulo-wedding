@@ -28,12 +28,11 @@ export function Story({ acts, scenes, lines, children }: Invitation & { children
 
   useEffect(() => {
     if (!canvas.current || !scenes) return;
-    const { captions, seconds } = timeline(acts);
+    const { captions } = timeline(acts);
     let last = -1;
     const instance = createPlayer(canvas.current, acts, scenes, setState, (time) => {
       if (rail.current) {
         rail.current.value = String(time);
-        rail.current.parentElement?.style.setProperty("--progress", String(time / seconds));
       }
       const index = captions.findIndex(([start, end]) => time >= start && time < end);
       if (index !== last) {
@@ -103,7 +102,7 @@ export function Story({ acts, scenes, lines, children }: Invitation & { children
                   <span className="lulo-story-eyebrow font-display text-xs leading-4 font-semibold tracking-caps uppercase lg:text-[13px]">
                     {line.eyebrow}
                   </span>
-                  <span className="font-display text-[26px] leading-[32px] text-balance lg:text-[40px] lg:leading-[48px]">
+                  <span className="lulo-story-line font-display text-balance">
                     {line.text} <em className="lulo-story-turn block">{line.turn}</em>
                   </span>
                 </p>
@@ -131,9 +130,7 @@ export function Story({ acts, scenes, lines, children }: Invitation & { children
             </label>
             <div className="lulo-story-controls">
               <button type="button" aria-label="Close story" onClick={dismiss}>
-                <svg aria-hidden viewBox="0 0 16 16" className="size-4 stroke-current" strokeWidth="1.5">
-                  <path d="M2 2l12 12M14 2L2 14" />
-                </svg>
+                Back
               </button>
               <button
                 type="button"

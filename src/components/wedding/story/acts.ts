@@ -27,13 +27,13 @@ export function timeline(acts: readonly Act[]) {
   }
   const road = frames / 25;
   if (wedding) {
-    add("drive", 123, 0.24);
-    add("convoy", 74, 0.14);
+    add("drive", 123, 0.42);
+    add("convoy", 74, 0.29);
   }
   const mountain = frames / 25;
-  add("mountain", 275, frames ? 0.29 : 0);
+  add("mountain", 275, frames ? 0.56 : 0);
   const morning = frames / 25;
-  if (acts.includes("brunch")) add("brunch", 125, 0.35);
+  if (acts.includes("brunch")) add("brunch", 125, 0.59);
   const seconds = frames / 25;
   const captions: [number, number][] = [];
   if (terrace) captions.push([0.6, 4.7]);

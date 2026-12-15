@@ -62,6 +62,7 @@ export function createPlayer(
     frame = 0;
     source?.abort();
     draw = undefined;
+    stage.style.removeProperty("--leave");
     stage.removeAttribute("data-world");
     if (state !== "rest" && state !== "failed") show(failed ? "failed" : "rest");
   }
@@ -73,10 +74,11 @@ export function createPlayer(
   function tick(now: number) {
     frame = 0;
     if (!draw || document.hidden) return;
-    const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+    const dt = last ? Math.max(0, Math.min(0.1, (now - last) / 1000)) : 0;
     last = now;
-    x += (aimX - x) * Math.min(1, dt * 9);
-    y += (aimY - y) * Math.min(1, dt * 9);
+    const ease = 1 - Math.exp(-dt * 7.5);
+    x += (aimX - x) * ease;
+    y += (aimY - y) * ease;
     const next = state === "playing" ? time + dt : time;
     if (next >= duration) return schedule();
     try {
@@ -91,6 +93,7 @@ export function createPlayer(
     stage.style.setProperty("--bloom", String(smooth(colour * 1.7)));
     stage.style.setProperty("--ink", String(smooth(colour * 4.6)));
     stage.style.setProperty("--words", String(smooth((colour - 0.45) * 3)));
+    stage.style.setProperty("--progress", String(time / duration));
     position(time);
     if (state === "playing" || Math.abs(x - aimX) + Math.abs(y - aimY) > 0.002) invalidate();
   }
@@ -132,7 +135,7 @@ export function createPlayer(
 
   function toggle() {
     if (state === "paused") {
-      last = 0;
+      last = aimX = aimY = 0;
       show("playing");
       invalidate();
     } else pause();
@@ -142,6 +145,7 @@ export function createPlayer(
     if (!draw || !Number.isFinite(seconds)) return;
     pause();
     time = Math.max(0, Math.min(seconds, duration - 1 / 25));
+    stage.style.setProperty("--progress", String(time / duration));
     position(time);
     invalidate();
   }
@@ -152,7 +156,15 @@ export function createPlayer(
   }
 
   function leave() {
-    if (window.scrollY > 4) close();
+    if (window.scrollY <= 4) {
+      stage.style.removeProperty("--leave");
+      return;
+    }
+    if (!draw) return close();
+    const rect = stage.getBoundingClientRect();
+    if (rect.bottom <= 0 || window.scrollY >= rect.height - 1) return close();
+    pause();
+    stage.style.setProperty("--leave", String(smooth(window.scrollY / rect.height)));
   }
 
   // Only horizontal drags scrub. Vertical swipes stay with the page.
@@ -178,10 +190,12 @@ export function createPlayer(
   stage.addEventListener(
     "pointermove",
     (event) => {
-      if (draw && (event.pointerType === "mouse" || drag?.looking)) {
+      if (draw && !drag?.moved && (event.target as Element).closest("button, label, input")) return;
+      if (draw && ((!drag && event.pointerType === "mouse") || drag?.looking)) {
         const rect = stage.getBoundingClientRect();
-        aimX = (2 * (event.clientX - rect.left)) / rect.width - 1;
-        aimY = 1 - (2 * (event.clientY - rect.top)) / rect.height;
+        const lean = Math.max(-1, Math.min(1, (2 * (event.clientX - rect.left)) / rect.width - 1));
+        aimX = lean * (state === "paused" ? 2.25 : 0.55);
+        aimY = Math.max(-1, Math.min(1, 1 - (2 * (event.clientY - rect.top)) / rect.height));
         invalidate();
       }
       if (drag?.id !== event.pointerId) return;
@@ -226,6 +240,7 @@ export function createPlayer(
   stage.addEventListener(
     "pointerleave",
     () => {
+      if (state === "paused") return;
       aimX = aimY = 0;
       invalidate();
     },

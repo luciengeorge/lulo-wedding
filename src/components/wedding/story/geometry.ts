@@ -16,10 +16,22 @@ export type Book = {
   center: Direction | null;
 };
 
+async function download(part: string, signal: AbortSignal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal.throwIfAborted();
+    try {
+      const response = await fetch("/scenes/" + part + ".bin", { signal });
+      if (response.ok) return await response.arrayBuffer();
+      if (response.status < 500) throw new Error("Missing scene");
+    } catch (error) {
+      if (attempt || !(error instanceof TypeError)) throw error;
+    }
+  }
+  throw new Error("Scene unavailable");
+}
+
 export async function loadScene({ part, key }: SceneKey, signal: AbortSignal) {
-  const response = await fetch("/scenes/" + part + ".bin", { signal });
-  if (!response.ok) throw new Error("Missing scene");
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = new Uint8Array(await download(part, signal));
   const raw = Uint8Array.from(atob(key), (c) => c.charCodeAt(0));
   const aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
   const compressed = await crypto.subtle.decrypt(
@@ -85,7 +97,30 @@ export function decode(buffer: ArrayBuffer) {
   geometry.setAttribute("normal", new BufferAttribute(normals, 3));
   geometry.setAttribute("pigment", new BufferAttribute(pigment, 4));
   geometry.setAttribute("meta", new BufferAttribute(meta, 4));
+  // Draw tulle after the opaque shapes so its folds let light through.
+  let solid = indices;
+  for (let i = 0; i < solid;) {
+    if (pigment[4 * index[i] + 3] !== 11) {
+      i += 3;
+      continue;
+    }
+    solid -= 3;
+    for (let j = 0; j < 3; j++) {
+      const tmp = index[i + j];
+      index[i + j] = index[solid + j];
+      index[solid + j] = tmp;
+    }
+  }
   geometry.setIndex(new BufferAttribute(index, 1));
+  geometry.addGroup(0, solid, 0);
+  if (solid < indices) geometry.addGroup(solid, indices - solid, 1);
+
+  const dots = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(geometry.attributes)) dots.setAttribute(name, attribute);
+  const countInk = Math.min(vertices, 42000);
+  const samples = new Uint32Array(countInk);
+  for (let i = 0; i < countInk; i++) samples[i] = Math.floor((i * vertices) / countInk);
+  dots.setIndex(new BufferAttribute(samples, 1));
 
   // Three RGBA texels per joint hold an affine transform, one row per pose.
   const count = frames * bones * 12;
@@ -100,10 +135,12 @@ export function decode(buffer: ArrayBuffer) {
   poses.needsUpdate = true;
   return {
     geometry,
+    dots,
     poses,
     frames,
     book,
     dispose() {
+      dots.dispose();
       geometry.dispose();
       poses.dispose();
     },

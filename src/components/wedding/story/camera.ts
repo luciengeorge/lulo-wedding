@@ -77,18 +77,45 @@ export function frameCamera(
     tangent *= 1 - 0.15 * smoothstep(local, 3.55, 5) * phone;
     target.z -= 0.095 * smoothstep(local, 0.31, 1.8) * (1 - smoothstep(local, 2.3, 4));
   }
+  // Tilt from the last string of lights to the moon, where the breakfast plate will appear.
+  if (id === 4 && local > 9) {
+    const rise = smoothstep(local, 9, 10.88);
+    const moon = new Vector3(47, 132, 54).sub(eye).setLength(eye.distanceTo(target)).add(eye);
+    target.lerp(moon, rise);
+    tangent *= 1 - 0.35 * rise;
+  }
   const dist = eye.distanceTo(target);
   const side = new Vector3().subVectors(target, eye).cross(camera.up).normalize();
   const drift = Math.min(0.58, dist * 0.083) + (book.path ? Math.max(0, dist * 0.034 - 0.35) : 0);
-  eye.addScaledVector(side, (dx + 0.064 * Math.sin(clock * 0.49)) * drift);
+  // The plaza and dance floor have room to arc around the couple. In the
+  // passage, stay on the path and just lean to either side.
+  let arc = 0;
+  if (id === 4) arc = 0.17 * smoothstep(local, 1.85, 3.8) * (1 - smoothstep(local, 7.9, 9.3));
+  if (id === 1) arc = 0.082 * smoothstep(frame, book.camera.length - 51, book.camera.length - 20);
+  if (id === 3) arc = 0.052;
+  eye.addScaledVector(side, (clamp(dx, -1, 1) + 0.064 * Math.sin(clock * 0.49)) * drift);
+  if (arc) {
+    eye
+      .sub(target)
+      .applyAxisAngle(new Vector3(0, 0, 1), arc * dx)
+      .add(target);
+  }
   eye.z += dy * drift * 0.51;
   camera.position.copy(eye);
+  // Leave room for the invitation's text below the floating scene.
+  tangent *= lerp(1.42, 1.19, phone);
   camera.fov = MathUtils.radToDeg(2 * Math.atan(tangent));
   camera.lookAt(target);
   camera.updateProjectionMatrix();
+  // Match the couple's heads across the change from standing to seated.
+  let lift = lerp(0.12, 0.1, phone);
+  if (id === 1) lift -= lerp(0.063, 0.012, phone) * smoothstep(frame, book.camera.length - 32, book.camera.length - 4);
+  camera.projectionMatrix.elements[9] -= lift * 2;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   const direction = camera.getWorldDirection(new Vector3());
   const across = direction.clone().cross(camera.up).normalize();
   const upward = across.clone().cross(direction);
+  direction.addScaledVector(upward, -2 * lift * tangent);
   const focus = id === 0 ? dist * (1 - 0.51 * smoothstep(t, 0.41, 0.64) * (1 - smoothstep(t, 0.83, 1))) : dist;
   return {
     target,

@@ -136,6 +136,22 @@ describe("leaving the scene", () => {
     expect(schedule.scrollIntoView).not.toHaveBeenCalled();
   });
 
+  it("lets the scene drift up with the page until the schedule takes over", async () => {
+    mount();
+    await player.play();
+    const stage = canvas.parentElement!;
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+    vi.stubGlobal("scrollY", 300);
+    window.dispatchEvent(new Event("scroll"));
+    expect(state).toBe("paused");
+    expect(stage.style.getPropertyValue("--leave")).toBe("0.5");
+    expect(schedule.scrollIntoView).not.toHaveBeenCalled();
+    vi.stubGlobal("scrollY", 600);
+    window.dispatchEvent(new Event("scroll"));
+    expect(state).toBe("rest");
+    expect(stage).not.toHaveAttribute("data-world");
+  });
+
   it("stops rendering when paused, and keeps a hidden tab paused", async () => {
     const draw = vi.fn(() => true);
     vi.mocked(openStory).mockResolvedValue(draw);
