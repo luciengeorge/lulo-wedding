@@ -235,7 +235,6 @@ export const releaseForRetry = internalMutation({
         cancelKind: "stopped",
         error: STOPPED,
       });
-      if (send.campaignId) await ctx.db.patch(send.campaignId, { status: "cancelled", cancelledAt: Date.now() });
       return false;
     }
     await ctx.db.patch(sendId, { whatsAppAttempt: undefined });

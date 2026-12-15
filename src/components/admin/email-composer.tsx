@@ -129,6 +129,7 @@ export function progressText(campaign: CampaignSummary): string {
     campaign.status === "cancelled"
       ? [`Stopped: ${campaign.sent} sent`, `${campaign.stopped} not sent`]
       : [campaign.status === "done" ? `${campaign.sent} sent` : `${campaign.sent} of ${campaign.total} sent`];
+  if (campaign.status === "cancelled" && campaign.remaining > 0) parts.push(`${campaign.remaining} may still go out`);
   if (campaign.skipped.length > 0) parts.push(`${campaign.skipped.length} skipped at send time`);
   if (campaign.failed > 0) parts.push(`${campaign.failed} failed`);
   if (campaign.uncertain > 0) parts.push(`${campaign.uncertain} may not have gone`);
@@ -839,6 +840,18 @@ function Progress({
   );
 }
 
+function stopMessage(stopped: number, inFlight: number, channel?: Channel) {
+  const pending = inFlight > 0 ? `${inFlight} ${inFlight === 1 ? "message" : "messages"} may still go out.` : "";
+  if (stopped === 0) return pending || "Nothing left to stop.";
+  const result =
+    channel === "whatsapp"
+      ? `${numberCount(stopped)} will not get it on WhatsApp.`
+      : channel === "email"
+        ? `${partyCount(stopped)} will not be emailed.`
+        : `${stopped} will not go out.`;
+  return [`Stopped. ${result}`, pending].filter(Boolean).join(" ");
+}
+
 /** Stops every run of one press, the same as Stop on each. */
 function StopRuns({ campaignIds }: { campaignIds: Id<"campaigns">[] }) {
   const cancel = useMutation(api.admin.cancelCampaign);
@@ -853,7 +866,8 @@ function StopRuns({ campaignIds }: { campaignIds: Id<"campaigns">[] }) {
         try {
           const results = await Promise.all(campaignIds.map((campaignId) => cancel({ campaignId })));
           const stopped = results.reduce((total, result) => total + result.stopped, 0);
-          toast.success(stopped === 0 ? "Everything had already gone out." : `Stopped. ${stopped} will not go out.`);
+          const inFlight = results.reduce((total, result) => total + result.inFlight, 0);
+          toast.success(stopMessage(stopped, inFlight));
         } catch (error) {
           toast.error("Could not stop sending", { description: convexErrorMessage(error) });
         } finally {
@@ -886,14 +900,8 @@ export function StopButton({
       onClick={async () => {
         setStopping(true);
         try {
-          const { stopped } = await cancel({ campaignId });
-          toast.success(
-            stopped === 0
-              ? "Everything had already gone out."
-              : channel === "whatsapp"
-                ? `Stopped. ${numberCount(stopped)} will not get it on WhatsApp.`
-                : `Stopped. ${partyCount(stopped)} will not be emailed.`,
-          );
+          const { stopped, inFlight } = await cancel({ campaignId });
+          toast.success(stopMessage(stopped, inFlight, channel ?? "email"));
         } catch (error) {
           toast.error("Could not stop sending", { description: convexErrorMessage(error) });
         } finally {

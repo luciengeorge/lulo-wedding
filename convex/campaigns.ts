@@ -416,23 +416,25 @@ export const STOPPED = "Stopped before it was sent.";
  * Stops a run: every message not yet handed to Resend or Meta is cancelled and
  * marked so, WhatsApp messages waiting for a later day included. A call in
  * progress still counts as reached until Meta refuses it.
- * Returns how many were stopped.
+ * Count calls still with Meta separately from messages we could recall.
  */
 export async function stopCampaign(
   ctx: MutationCtx,
   campaign: Doc<"campaigns">,
   stopReason?: "spam" | "quality",
-): Promise<number> {
+): Promise<{ stopped: number; inFlight: number }> {
   const rows = await ctx.db
     .query("sends")
     .withIndex("by_campaign", (q) => q.eq("campaignId", campaign._id))
     .collect();
 
   let stopped = 0;
+  let inFlight = 0;
   for (const row of rows) {
     if (row.status !== "queued") continue;
     if (row.whatsAppAttempt) {
       await ctx.db.patch(row._id, { whatsAppAttempt: "stopping" });
+      inFlight++;
       continue;
     }
     if (row.scheduledId !== undefined) await ctx.scheduler.cancel(row.scheduledId);
@@ -442,14 +444,14 @@ export async function stopCampaign(
   }
 
   // A run that had already gone out in full is finished, not stopped.
-  if (stopped > 0) {
+  if (stopped > 0 || inFlight > 0) {
     await ctx.db.patch(campaign._id, {
       status: "cancelled",
       cancelledAt: Date.now(),
       ...(stopReason ? { stopReason } : {}),
     });
   }
-  return stopped;
+  return { stopped, inFlight };
 }
 
 /** Meta holding a message back: 131048 for spam, 131049 so people do not get too many business messages. */
@@ -481,11 +483,14 @@ export async function brakeWhatsApp(
   const open = (await ctx.db.query("campaigns").collect()).filter(
     (campaign) => campaign.status === "sending" && campaign.channel === "whatsapp",
   );
-  let stopped = 0;
-  for (const campaign of open) stopped += await stopCampaign(ctx, campaign, reason);
+  let affected = 0;
+  for (const campaign of open) {
+    const { stopped, inFlight } = await stopCampaign(ctx, campaign, reason);
+    affected += stopped + inFlight;
+  }
   if (trippedBy) {
     await ctx.db.patch(trippedBy, { status: "cancelled", cancelledAt: Date.now(), stopReason: reason });
-  } else if (stopped === 0) {
+  } else if (affected === 0) {
     return;
   }
 

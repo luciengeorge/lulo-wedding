@@ -315,7 +315,10 @@ describe("sendInvite against Meta", () => {
     });
     const sending = t.action(internal.whatsapp.send.sendInvite, { sendId, to, params: PARAMS });
     const answer = await posted;
-    await t.mutation(api.admin.cancelCampaign, { campaignId: campaignId! });
+    expect(await t.mutation(api.admin.cancelCampaign, { campaignId: campaignId! })).toEqual({
+      stopped: 0,
+      inFlight: 1,
+    });
     return { sendId, partyId, answer, sending };
   }
 

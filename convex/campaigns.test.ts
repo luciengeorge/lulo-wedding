@@ -513,7 +513,7 @@ describe("cancelCampaign", () => {
     const rows = await sendsTable(t);
     await t.mutation(internal.campaigns.dispatch, { sendId: rows[0]._id });
 
-    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 2 });
+    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 2, inFlight: 0 });
 
     const after = await sendsTable(t);
     expect(after.map((row) => row.status).sort()).toEqual(["cancelled", "cancelled", "queued"]);
@@ -1104,7 +1104,7 @@ describe("WhatsApp runs", () => {
     await t.mutation(internal.campaigns.dispatch, { sendId: rows[0]._id, limit: 12 });
     expect((await inviteJobs(t)).length).toBe(1);
 
-    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 5 });
+    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 5, inFlight: 0 });
 
     const after = await sendsTable(t);
     for (const row of after) {
