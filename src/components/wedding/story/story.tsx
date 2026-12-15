@@ -21,10 +21,11 @@ export function Story({ acts, film, lines, children }: Invitation & { children: 
   const video = useRef<HTMLVideoElement>(null);
   const player = useRef<ReturnType<typeof createPlayer> | null>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLInputElement>(null);
   const focus = useRef<"toggle" | "watch" | null>(null);
   const [state, setState] = useState<Film>("rest");
   const [caption, setCaption] = useState(-1);
-  const { captions } = timeline(acts);
+  const { captions, seconds } = timeline(acts);
   const active = state === "playing" || state === "paused";
 
   useEffect(() => {
@@ -57,6 +58,11 @@ export function Story({ acts, film, lines, children }: Invitation & { children: 
     if (!active) return;
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") dismiss();
+      if (event.target !== toggle.current || !video.current) return;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        player.current?.seek(video.current.currentTime + (event.key === "ArrowRight" ? 1 : -1));
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -81,11 +87,13 @@ export function Story({ acts, film, lines, children }: Invitation & { children: 
           preload="auto"
           disablePictureInPicture
           onTimeUpdate={(event) => {
-            const { currentTime, parentElement } = event.currentTarget;
+            const { currentTime } = event.currentTarget;
+            if (rail.current) rail.current.value = String(currentTime);
             setCaption(captions.findIndex(([start, end]) => currentTime >= start && currentTime < end));
-            parentElement?.style.setProperty("--progress", String(player.current?.progress() ?? 0));
+            rail.current?.parentElement?.style.setProperty("--progress", String(player.current?.progress() ?? 0));
           }}
         />
+        <canvas className="lulo-story-world" aria-hidden />
         {active ? (
           <>
             <div className="lulo-story-captions">
@@ -105,6 +113,26 @@ export function Story({ acts, film, lines, children }: Invitation & { children: 
                 </p>
               ))}
             </div>
+            <label className="lulo-route">
+              <input
+                ref={rail}
+                aria-label="Story position"
+                type="range"
+                min={0}
+                max={seconds}
+                step={0.04}
+                defaultValue={0}
+                onInput={(event) => player.current?.seek(event.currentTarget.valueAsNumber)}
+              />
+              <span aria-hidden className="lulo-cable">
+                {captions.map(([start]) => (
+                  <i key={start} style={{ left: `${(start / seconds) * 100}%` }} />
+                ))}
+                <svg viewBox="0 0 28 29" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M11 2h6m-3 0v5q0 2-3 3l-3 1q-3 1-3 5v6q0 3 3 3h12q3 0 3-3v-6q0-5-5-5h-7M5 20h18M14 12v8" />
+                </svg>
+              </span>
+            </label>
             <div className="lulo-story-controls">
               <button type="button" aria-label="Close story" onClick={dismiss}>
                 <svg aria-hidden viewBox="0 0 16 16" className="size-4 stroke-current" strokeWidth="1.5">
@@ -118,9 +146,6 @@ export function Story({ acts, film, lines, children }: Invitation & { children: 
                 aria-label={state === "playing" ? "Pause story" : "Resume story"}
                 onClick={() => player.current?.toggle()}
               >
-                <svg aria-hidden viewBox="0 0 44 44" className="lulo-story-ring">
-                  <circle cx="22" cy="22" r="21.25" pathLength="1" />
-                </svg>
                 {state === "playing" ? (
                   <svg aria-hidden viewBox="0 0 12 12" className="size-3 fill-current">
                     <path d="M2.2 1.2h2.7v9.6H2.2zM7.1 1.2h2.7v9.6H7.1z" />

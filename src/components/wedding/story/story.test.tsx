@@ -54,3 +54,24 @@ it("does not preload the movie when the guest has data saver on", () => {
   );
   expect(loadFilm).not.toHaveBeenCalled();
 });
+
+it("allows keyboard and slider travel within the invited cut", async () => {
+  const { container } = render(
+    <Story acts={["mountain"]} film={[{ part: "mountain", key: "sample" }]} lines={[]}>
+      <WatchStory />
+    </Story>,
+  );
+  const video = container.querySelector("video")!;
+  vi.spyOn(video, "duration", "get").mockReturnValue(11);
+  fireEvent.click(screen.getByRole("button", { name: "Watch our story" }));
+  const toggle = await screen.findByRole("button", { name: "Pause story" });
+  const route = screen.getByRole("slider", { name: "Story position" });
+  expect(route).toHaveAttribute("max", "11");
+  fireEvent.keyDown(toggle, { key: "ArrowRight" });
+  expect(video.currentTime).toBe(1);
+  expect(toggle).toHaveAccessibleName("Resume story");
+  fireEvent.input(route, { target: { value: "4.4" } });
+  expect(video.currentTime).toBeCloseTo(4.4);
+  fireEvent.keyDown(route, { key: "Escape" });
+  expect(screen.queryByRole("slider")).toBeNull();
+});

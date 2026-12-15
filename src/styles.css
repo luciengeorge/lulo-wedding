@@ -497,6 +497,7 @@
 }
 
 .lulo-story video,
+.lulo-story-world,
 .lulo-story-captions {
   position: absolute;
   inset: 0;
@@ -527,6 +528,78 @@
 
 .lulo-story:is([data-film="playing"], [data-film="paused"]) video {
   opacity: 1;
+}
+
+/* The chairlifts separate as the party comes forward through the paper. */
+.lulo-story-world {
+  visibility: hidden;
+}
+
+.lulo-story[data-world] {
+  .lulo-story-world {
+    visibility: visible;
+  }
+
+  &[data-film] video {
+    opacity: 0;
+    transition: none;
+  }
+
+  .lulo-story-cover[inert] {
+    position: relative;
+    z-index: 1;
+    visibility: visible;
+    opacity: 1;
+    transition: none;
+    pointer-events: none;
+  }
+
+  .lulo-hero > :not(.lulo-scene) {
+    opacity: calc(1 - var(--ink));
+    translate: 0 calc(-28px * var(--ink));
+  }
+
+  .lulo-scene img {
+    opacity: calc(1 - var(--bloom));
+    transform-origin: center 91%;
+  }
+
+  .lulo-scene-party {
+    transform: translateY(calc(-13% * var(--bloom))) scale(calc(1 + var(--bloom) * 1.45));
+  }
+
+  .lulo-scene-teleski {
+    transform: translateX(calc(-30% * var(--bloom))) scale(calc(1 + var(--bloom) * 0.35));
+  }
+
+  .lulo-scene-chairlift {
+    transform: translateX(calc(30% * var(--bloom))) scale(calc(1 + var(--bloom) * 0.35));
+  }
+
+  .lulo-story-captions {
+    z-index: 2;
+    opacity: var(--words);
+  }
+
+  .lulo-story-controls,
+  .lulo-route {
+    z-index: 2;
+    opacity: max(0.4, var(--bloom));
+  }
+
+  &[data-film="paused"] :is(.lulo-story-controls, .lulo-route) {
+    opacity: 1;
+  }
+}
+
+.lulo-story:is([data-film="playing"], [data-film="paused"]) {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
 }
 
 .lulo-watch {
@@ -562,6 +635,7 @@
   position: absolute;
   inset: auto 0 0;
   height: 42%;
+  mask-image: linear-gradient(to top, transparent, black 10%);
   content: "";
   opacity: 0;
   transition: opacity 400ms ease;
@@ -575,7 +649,7 @@
 .lulo-story-caption {
   position: absolute;
   inset-inline: 24px;
-  bottom: clamp(28px, 7svh, 76px);
+  bottom: clamp(54px, 9svh, 84px);
   z-index: 1;
   max-width: 640px;
   margin-inline: auto;
@@ -623,16 +697,51 @@
   backdrop-filter: blur(6px);
 }
 
-.lulo-story-ring {
+.lulo-route {
   position: absolute;
-  inset: 0;
-  rotate: -90deg;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-dasharray: 1 2;
-  stroke-dashoffset: calc(1 - var(--progress, 0));
-  transition: stroke-dashoffset 250ms linear;
+  inset: auto clamp(26px, 5vw, 88px) 9px;
+  height: 44px;
+  color: var(--color-paper);
+  filter: drop-shadow(0 1px 2px var(--story-night));
+}
+
+.lulo-route input {
+  position: absolute;
+  inset: 0 -12px;
+  width: calc(100% + 24px);
+  height: 100%;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.lulo-route:has(:focus-visible) {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+
+.lulo-cable {
+  position: absolute;
+  inset: 10px 0 auto;
+  height: 1px;
+  background: linear-gradient(to right, currentColor calc(100% * var(--progress, 0)), rgb(255 255 255 / 36%) 0);
+  pointer-events: none;
+}
+
+.lulo-cable i {
+  position: absolute;
+  translate: -50% -40%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.lulo-cable svg {
+  position: absolute;
+  left: calc(var(--progress, 0) * 100%);
+  width: 24px;
+  translate: -50% -1.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {

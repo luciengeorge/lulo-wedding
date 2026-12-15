@@ -1,11 +1,12 @@
 /**
  * STORY_FILM_KEY set, pnpm exec tsx scripts/pack-film.ts <private directory>
  * Inputs are matching silent H.264 chapters, e.g. mountain-wide.mp4 and mountain-phone.mp4.
+ * Optional companion files: <chapter>-<layout>.depth.gz, one packed 128 × 72 map per frame.
  * Keep the original renders outside the checkout.
  */
 import { execFileSync } from "node:child_process";
 import { createCipheriv, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,6 +23,14 @@ function split(file: Buffer) {
   const start = file.indexOf("mdat") + 4;
   if (start < 8 || file.readUInt32BE(start - 8) !== file.length - start + 8) throw new Error("Expected one final mdat");
   return { header: file.subarray(0, start), samples: file.subarray(start) };
+}
+
+function seal(secret: string, part: string, name: string, bytes: Buffer) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", partKey(secret, part), iv);
+  if (name.endsWith(".depth")) cipher.setAAD(Buffer.from(name));
+  const sealed = Buffer.concat([iv, cipher.update(bytes), cipher.final(), cipher.getAuthTag()]);
+  writeFileSync(join(folder, name + ".bin"), sealed);
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "film-"));
@@ -69,10 +78,11 @@ try {
       for (const [index, bytes] of [header, ...chunks].entries()) {
         const part = names[index];
         if (saved.has(part)) continue;
-        const iv = randomBytes(12);
-        const cipher = createCipheriv("aes-256-gcm", partKey(secret, part), iv);
-        const sealed = Buffer.concat([iv, cipher.update(bytes), cipher.final(), cipher.getAuthTag()]);
-        writeFileSync(join(folder, `${part}-${layout}.bin`), sealed);
+        const name = `${part}-${layout}`;
+        seal(secret, part, name, bytes);
+        if (index !== 0 && existsSync(join(source, name + ".depth.gz"))) {
+          seal(secret, part, name + ".depth", readFileSync(join(source, name + ".depth.gz")));
+        }
         saved.add(part);
       }
     }

@@ -27,6 +27,7 @@ export function createPlayer(video: HTMLVideoElement, film: readonly FilmPart[],
   let loaded: Promise<void> | undefined;
   let state: Film = "rest";
   let startingAutomatically = false;
+  let drag: { id: number; x: number; y: number; time: number; moved: boolean; looking: boolean } | undefined;
 
   function show(next: Film) {
     state = next;
@@ -38,6 +39,7 @@ export function createPlayer(video: HTMLVideoElement, film: readonly FilmPart[],
   }
 
   function close() {
+    drag = undefined;
     cancelOpening();
     request++;
     if (state === "rest" || state === "failed") return;
@@ -100,6 +102,13 @@ export function createPlayer(video: HTMLVideoElement, film: readonly FilmPart[],
     else pause();
   }
 
+  function seek(seconds: number) {
+    if ((state !== "playing" && state !== "paused") || !Number.isFinite(video.duration)) return;
+    request++;
+    pause();
+    video.currentTime = Math.max(0, Math.min(seconds, video.duration - 1 / 25));
+  }
+
   function takeOver() {
     if (state === "loading" && startingAutomatically) close();
     else cancelOpening();
@@ -109,7 +118,55 @@ export function createPlayer(video: HTMLVideoElement, film: readonly FilmPart[],
     if (window.scrollY > 4) close();
   }
 
-  // Page scrolling always belongs to the guest. The film only owns its own clock.
+  // Only horizontal drags scrub. Vertical swipes stay with the page.
+  const stage = video.parentElement!;
+  stage.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!event.isPrimary || event.button !== 0 || (state !== "playing" && state !== "paused")) return;
+      if ((event.target as Element).closest("button, label, input")) return;
+      // On touch screens a paused picture doubles as a viewfinder.
+      const looking = state === "paused" && event.pointerType === "touch" && stage.hasAttribute("data-world");
+      drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        time: video.currentTime,
+        moved: false,
+        looking,
+      };
+      stage.setPointerCapture(event.pointerId);
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "pointermove",
+    (event) => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = drag.x - event.clientX;
+      if (!drag.moved && Math.abs(dx) < Math.max(7, Math.abs(event.clientY - drag.y))) return;
+      drag.moved = true;
+      if (!drag.looking) seek(drag.time + (dx / stage.clientWidth) * Math.min(video.duration, 12));
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "pointerup",
+    (event) => {
+      if (drag?.id !== event.pointerId) return;
+      if (!drag.moved && Math.abs(event.clientY - drag.y) < 7) toggle();
+      drag = undefined;
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "lostpointercapture",
+    () => {
+      drag = undefined;
+    },
+    { signal },
+  );
+
   window.addEventListener("scroll", leave, { signal, passive: true });
   for (const event of ["pointerdown", "keydown", "wheel", "touchstart", "focusin"]) {
     window.addEventListener(event, takeOver, { signal, passive: true, capture: true });
@@ -149,6 +206,7 @@ export function createPlayer(video: HTMLVideoElement, film: readonly FilmPart[],
   return {
     play,
     toggle,
+    seek,
     dismiss: close,
     progress: () => (video.duration > 0 ? video.currentTime / video.duration : 0),
     dispose() {

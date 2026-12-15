@@ -195,6 +195,27 @@ describe("the invitation and schedule", () => {
     expect(state).toBe("paused");
   });
 
+  it("scrubs in both directions and resumes from the chosen frame", async () => {
+    mount();
+    vi.spyOn(video, "duration", "get").mockReturnValue(11);
+    player.seek(3);
+    expect(video.currentTime).toBe(0);
+    await player.play();
+    player.seek(13);
+    expect(state).toBe("paused");
+    expect(video.currentTime).toBeCloseTo(10.96);
+    video.dispatchEvent(new Event("ended"));
+    expect(schedule.scrollIntoView).not.toHaveBeenCalled();
+    player.seek(-1);
+    expect(video.currentTime).toBe(0);
+    player.seek(5);
+    player.toggle();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state).toBe("playing");
+    expect(video.currentTime).toBe(5);
+    expect(loadFilm).toHaveBeenCalledOnce();
+  });
+
   it("shows a plain invitation if a chapter cannot be loaded", async () => {
     vi.mocked(loadFilm).mockRejectedValueOnce(new Error("Unavailable"));
     mount();
