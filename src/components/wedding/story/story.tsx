@@ -129,7 +129,7 @@ export function Story({ acts, scenes, lines, children }: Invitation & { children
               </span>
             </label>
             <div className="lulo-story-controls">
-              <button type="button" aria-label="Close story" onClick={dismiss}>
+              <button type="button" onClick={dismiss}>
                 Back
               </button>
               <button

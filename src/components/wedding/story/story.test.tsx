@@ -32,7 +32,7 @@ it("keeps the invitation visible without a scene key", () => {
   expect(openStory).not.toHaveBeenCalled();
 });
 
-it("returns focus to the invitation when Escape closes the story", async () => {
+it.each(["Escape", "Back"])("returns focus to the invitation when %s closes the story", async (action) => {
   render(
     <Story acts={["mountain"]} scenes={[{ part: "mountain", key: "sample" }]} lines={[]}>
       <WatchStory />
@@ -41,7 +41,8 @@ it("returns focus to the invitation when Escape closes the story", async () => {
   const watch = screen.getByRole("button", { name: "Watch our story" });
   fireEvent.click(watch);
   await waitFor(() => expect(screen.getByRole("button", { name: "Pause story" })).toHaveFocus());
-  fireEvent.keyDown(window, { key: "Escape" });
+  if (action === "Escape") fireEvent.keyDown(window, { key: "Escape" });
+  else fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(watch).toHaveFocus();
 });
 

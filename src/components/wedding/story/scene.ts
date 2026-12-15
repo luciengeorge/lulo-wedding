@@ -261,10 +261,11 @@ export function createWorld(canvas: HTMLCanvasElement) {
   }
   return {
     begin(time: number, duration: number, dt: number) {
-      if (dt > 0.03 && quality > 0.66 && ++slowFrames >= 10) {
+      // A phone in low power mode can hold a steady 30 fps.
+      if (dt > 0.045 && quality > 0.66 && ++slowFrames >= 10) {
         quality *= 0.8;
         slowFrames = 0;
-      } else if (dt < 0.023) slowFrames = Math.max(0, slowFrames - 1);
+      } else if (dt < 0.04) slowFrames = Math.max(0, slowFrames - 1);
       resize();
       set("progress", clamp(time / 5.2, 0, 1));
       set("closing", smoothstep(time, duration - 0.92, duration));
