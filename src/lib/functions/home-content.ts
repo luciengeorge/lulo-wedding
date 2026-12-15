@@ -10,6 +10,7 @@ import { getAdminSession } from "@/lib/functions/admin-session";
 import { useGuestSession } from "@/lib/guest-session.server";
 import { createLogger } from "@/lib/logger";
 import { type EventFlags, invitedNames, RSVP_EVENTS } from "@/lib/rsvp-rules";
+import { scenesFor } from "@/lib/story-scenes.server";
 import { FAQS, storyFor, TRAVEL_NOTES, WEDDING_EVENTS } from "@/lib/wedding-details.server";
 import { showTo } from "@/lib/wedding-info";
 
@@ -62,6 +63,7 @@ export const getHomeContent = createServerFn({ method: "GET" })
           ? keys.map((key) => scheduleEvent(key, invitation ? invitedNames(invitation, invitation.guests, key) : []))
           : [scheduleEvent("wedding", [])];
 
+      const story = storyFor(keys);
       return {
         guest: preview || admin ? null : (invitation?.displayName ?? null),
         preview: preview?.displayName ?? null,
@@ -69,7 +71,7 @@ export const getHomeContent = createServerFn({ method: "GET" })
         faqs: showTo(FAQS, keys),
         travelNotes: showTo(TRAVEL_NOTES, keys),
         // The hero's story follows the guest's own days, and its lines go with it.
-        story: storyFor(keys),
+        story: { ...story, scenes: scenesFor(story.acts) },
       };
     });
   });
