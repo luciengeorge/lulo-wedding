@@ -130,8 +130,7 @@ export const FAQS: readonly Faq[] = [
  * the terrace is the pre-wedding's and the tent is the brunch's, and their
  * lines go to the guests whose story has them and nobody else. A page with no
  * party behind it gets the mountain alone. When each line is up is in
- * story/timeline.ts, in the same order, and how many each act has is in
- * story/acts.ts.
+ * story/acts.ts, in the same order.
  */
 export function storyFor(invitedTo: readonly WeddingEvent["key"][]): { acts: Act[]; lines: Line[] } {
   // The terrace for the pre-wedding, the garden for the ceremony, the mountain for everyone, the tent for the brunch.

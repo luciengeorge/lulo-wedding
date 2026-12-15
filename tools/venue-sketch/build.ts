@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 
 import { type Stroke, draw } from "./hand.ts";
+import { foothills } from "./hills.ts";
 import { type Layer, PARTY } from "./party.ts";
 import {
   CH,
@@ -32,8 +33,8 @@ const OUT = new URL("../../public/art/venue/", import.meta.url);
 
 /** Pencil, paper and colour washes. Stroke widths are in the drawing's own units. */
 const BASE =
-  "svg{color:rgb(62 47 38/.85);fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.3}" +
-  ".far{stroke-width:.91}.near{stroke-width:1.625}" +
+  "svg{color:rgb(62 47 38/.85);fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.38}" +
+  ".far{stroke-width:1}.near{stroke-width:1.85}" +
   ".body{fill:#f8efe3;fill-opacity:.94;stroke:none}.wash{stroke:none;fill-opacity:.88}" +
   // The page asks for a still drawing by loading the file as `#still`: a
   // browser does not reliably pass its reduced motion setting on to an image.
@@ -98,30 +99,35 @@ function rides(
   reverse: boolean,
   phase: number,
 ) {
-  let out = "";
+  const id = reverse ? "down" : "up";
+  let out = `<defs><g id="${id}">${inner}</g></defs>`;
   for (let i = 0; i < count; i++) {
     const delay = -(((i + phase) / count) * dur).toFixed(2);
-    out += `<g class="ride" style="transform-origin:${vp[0]}px ${vp[1]}px;animation:${anim} ${dur}s linear ${delay}s infinite${reverse ? " reverse" : ""}">${inner}</g>`;
+    out += `<g class="ride" style="transform-origin:${vp[0]}px ${vp[1]}px;animation:${anim} ${dur}s linear ${delay}s infinite${reverse ? " reverse" : ""}"><use href="#${id}"/></g>`;
   }
   return out;
 }
 
 function chairlift(variant: Variant) {
   const chair = (body: string, strokes: Stroke[], seed: number, at: [number, number]) =>
-    `<g transform="translate(${at[0] - 30} ${at[1]})"><path class="body" d="${body}"/>${paths(strokes, seed, variant)}</g>`;
+    `<g transform="translate(${at[0] - 30} ${at[1]})"><path class="wash" fill="#a03732" d="${body}"/>${paths(strokes, seed, variant)}</g>`;
   return (
+    foothills(false, variant === "wide") +
+    '<path class="wash" fill="#b86645" style="fill-opacity:.52" d="M418 411l16 -10 17 10zM455 405l22 -15 21 15zM504 414l15 -10 15 10z"/>' +
     paths(RIGHT, 17, variant) +
-    rides(CH.vp, "ride", 54, 6, chair(CHAIR_DOWN_BODY, CHAIR_DOWN, 7, CH.down), true, 0.5) +
-    rides(CH.vp, "ride", 54, 6, chair(CHAIR_UP_BODY, CHAIR_UP, 5, CH.up), false, 0.2)
+    rides(CH.vp, "ride", 64, 8, chair(CHAIR_DOWN_BODY, CHAIR_DOWN, 7, CH.down), true, 0.5) +
+    rides(CH.vp, "ride", 64, 8, chair(CHAIR_UP_BODY, CHAIR_UP, 5, CH.up), false, 0.2)
   );
 }
 
 function teleski(variant: Variant) {
-  const tow = paths(EMPTY_TOW, 3, variant);
+  const tow =
+    '<ellipse cx="288.6" cy="871" rx="6" ry="2.6" class="wash" fill="#a03732"/>' + paths(EMPTY_TOW, 3, variant);
   return (
+    foothills(true, variant === "wide") +
     paths(LEFT, 23, variant) +
-    rides(TK.vp, "ride", 46, 5, tow, true, 0.4) +
-    rides(TK.vp, "ride", 46, 5, `<g transform="translate(${TK.up[0] - TK.down[0]} 0)">${tow}</g>`, false, 0.62) +
+    rides(TK.vp, "ride", 56, 7, tow, true, 0.4) +
+    rides(TK.vp, "ride", 56, 7, `<g transform="translate(${TK.up[0] - TK.down[0]} 0)">${tow}</g>`, false, 0.62) +
     paths(LEFT_FRONT, 29, variant)
   );
 }
@@ -146,7 +152,13 @@ function party(variant: Variant) {
       .join("");
     return `<g class="mv" style="transform-origin:${m.o[0].toFixed(1)}px ${m.o[1].toFixed(1)}px;animation:${m.name} ${+m.dur.toFixed(3)}s ${m.ease ?? "ease-in-out"} ${+(m.delay ?? 0).toFixed(3)}s infinite${m.alt ? " alternate" : ""}${vars}">${inner}</g>`;
   };
-  return PARTY.map(render).join("");
+  const light =
+    '<radialGradient id="light"><stop stop-color="#f8bd66" stop-opacity=".24"/><stop offset="1" stop-color="#f1ae53" stop-opacity="0"/></radialGradient>';
+  return (
+    light +
+    '<ellipse cx="320" cy="878" rx="340" ry="104" fill="url(#light)" stroke="none"/>' +
+    PARTY.map(render).join("")
+  );
 }
 
 function write(name: string, box: Box, css: string, inner: string) {

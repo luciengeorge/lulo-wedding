@@ -16,6 +16,7 @@ regenerate; never edit the SVG files directly.
   with a seeded wobble, so the same input always gives the same lines.
 - `slope.ts` holds the two lifts and the slope. Each lift has a vanishing
   point; chairs and tows ride by being scaled about it.
+- `hills.ts` paints the light washes, cedars and tufts of grass behind the lifts.
 - `party.ts` holds the dance floor, DJ, tables, fairy lights and guests. People
   are built from a skeleton, so a pose is a few angles, or a point for a hand
   to reach.

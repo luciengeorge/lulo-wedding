@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { leaveTop } from "@/components/wedding/story/height";
 import { FEATURES } from "@/lib/flags";
 import { cn } from "@/lib/utils";
 
@@ -14,14 +13,6 @@ export const INFO_SECTIONS = [
   { id: "registry", label: "Registry" },
 ] as const;
 
-/**
- * The bar that follows the reader down the page.
- *
- * It sits at the foot of the first screen, under the hero, so a guest on a
- * phone can see there is more below, then sticks to the top once scrolled to.
- * While the hero's story plays it holds to the foot of the screen, so the
- * sections and RSVP stay in reach the whole way down.
- */
 export function JumpBar() {
   const active = useActiveSection();
   const linksRef = useRef<HTMLDivElement>(null);
@@ -30,7 +21,7 @@ export function JumpBar() {
   // the strip itself, not scrollIntoView, which would also move the page.
   useEffect(() => {
     const strip = linksRef.current;
-    const link = active ? strip?.querySelector<HTMLElement>(`[data-section="${active}"]`) : null;
+    const link = strip?.querySelector<HTMLElement>(`[data-section="${active ?? "schedule"}"]`);
     if (!strip || !link || strip.scrollWidth <= strip.clientWidth) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     strip.scrollTo({
@@ -42,7 +33,7 @@ export function JumpBar() {
   return (
     <nav
       aria-label="On this page"
-      className="sticky top-0 bottom-0 z-30 flex h-(--jump-h) items-center border-b border-rule bg-paper lg:px-12"
+      className="sticky top-0 z-30 flex h-(--jump-h) shrink-0 items-center border-b border-rule bg-paper lg:px-12"
     >
       {/* Name from xl up: at 1024px the side columns must narrow for the links to fit. */}
       <a
@@ -69,7 +60,7 @@ export function JumpBar() {
             aria-current={active === section.id ? "location" : undefined}
             onClick={(event) => jumpTo(event, section.id)}
             className={cn(
-              "shrink-0 border-b pb-0.5 font-display text-xs font-semibold tracking-[0.18em] whitespace-nowrap uppercase transition-colors lg:text-[13px]",
+              "flex h-11 shrink-0 items-center border-b pb-0.5 font-display text-xs font-semibold tracking-[0.18em] whitespace-nowrap uppercase transition-colors lg:text-[13px]",
               active === section.id ? "border-ink text-ink" : "border-transparent text-faded hover:text-ink",
             )}
           >
@@ -84,7 +75,7 @@ export function JumpBar() {
         <div className="flex shrink-0 justify-end lg:w-[140px] xl:w-[220px]">
           <Link
             to="/rsvp"
-            className="flex h-(--jump-h) items-center bg-ink px-[18px] font-display text-xs font-semibold tracking-[0.18em] text-paper transition-opacity hover:opacity-90 lg:h-10 lg:rounded-[3px] lg:px-6 lg:text-[13px]"
+            className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-display text-xs font-semibold tracking-[0.18em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper lg:mr-0 lg:h-10 lg:px-6 lg:text-[13px]"
           >
             RSVP
           </Link>
@@ -111,8 +102,6 @@ function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
   if (!target || newTab) return;
   event.preventDefault();
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // The story must not grow the page under the glide.
-  if (target.getBoundingClientRect().top > 4) leaveTop();
   target.scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
   target.focus({ preventScroll: true });
 }
