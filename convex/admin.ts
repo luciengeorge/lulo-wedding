@@ -1583,14 +1583,14 @@ export const startWhatsAppRun = internalMutation({
  */
 export const cancelCampaign = mutation({
   args: { campaignId: v.id("campaigns") },
-  returns: v.object({ stopped: v.number() }),
+  returns: v.object({ stopped: v.number(), inFlight: v.number() }),
   handler: async (ctx, { campaignId }) => {
     await requireAdmin(ctx);
 
     const campaign = await ctx.db.get(campaignId);
     if (!campaign) throw new ConvexError("That send no longer exists");
-    if (campaign.status === "cancelled") return { stopped: 0 };
-    return { stopped: await stopCampaign(ctx, campaign) };
+    if (campaign.status === "cancelled") return { stopped: 0, inFlight: 0 };
+    return await stopCampaign(ctx, campaign);
   },
 });
 

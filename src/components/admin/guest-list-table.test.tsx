@@ -529,6 +529,26 @@ describe("GuestListTable tabs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear whose" }));
     expect(filteredCount()).toBe(2);
   });
+
+  it("drops parties that leave the tab but keeps those hidden by other filters", () => {
+    const { rerender } = render(<Harness rows={mixed} tab="waiting" />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 2 matching parties" }));
+    fireEvent.click(screen.getByRole("button", { name: "Only Laura" }));
+
+    const updated = mixed.map((row) => (row._id === "p2" ? { ...row, respondedAt: now } : row));
+    rerender(<Harness rows={updated} tab="waiting" />);
+    expect(screen.getByLabelText("Selected ids").textContent).toBe("p3");
+
+    rerender(<Harness rows={mixed} tab="waiting" />);
+    expect(screen.getByRole("checkbox", { name: "Select Waiting Haddad" })).not.toBeChecked();
+  });
+
+  it("clears selection when the URL changes tabs without a tab click", () => {
+    const { rerender } = render(<Harness rows={mixed} tab="waiting" />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Waiting Haddad" }));
+    rerender(<Harness rows={mixed} tab="all" />);
+    expect(screen.getByLabelText("Selected ids").textContent).toBe("");
+  });
 });
 
 describe("GuestCardList", () => {

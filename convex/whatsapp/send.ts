@@ -8,7 +8,14 @@ import { maskPhone, parsePhones } from "../../src/lib/phones";
 import { internal } from "../_generated/api";
 import { action, internalAction, internalMutation, internalQuery, query, type QueryCtx } from "../_generated/server";
 import { startArgs, startResult } from "../admin";
-import { campaignKind, guestsOf, invitedEventLines, WHATSAPP_DEFAULT_LIMIT, whatsAppInviteParams } from "../campaigns";
+import {
+  campaignKind,
+  guestsOf,
+  invitedEventLines,
+  STOPPED,
+  WHATSAPP_DEFAULT_LIMIT,
+  whatsAppInviteParams,
+} from "../campaigns";
 import { cardUrl, STAND_IN } from "../cards/store";
 import { requireAdmin } from "../lib/adminAuth";
 import { whatsAppError } from "../sends";
@@ -203,6 +210,38 @@ export const stillQueued = internalQuery({
   handler: async (ctx, { sendId }) => (await ctx.db.get(sendId))?.status === "queued",
 });
 
+/** Claim after the card is ready, in the same transaction as the last check for Stop. */
+export const claimAttempt = internalMutation({
+  args: { sendId: v.id("sends") },
+  returns: v.boolean(),
+  handler: async (ctx, { sendId }) => {
+    const send = await ctx.db.get(sendId);
+    if (send?.status !== "queued" || send.whatsAppAttempt) return false;
+    await ctx.db.patch(sendId, { whatsAppAttempt: "posting" });
+    return true;
+  },
+});
+
+export const releaseForRetry = internalMutation({
+  args: { sendId: v.id("sends") },
+  returns: v.boolean(),
+  handler: async (ctx, { sendId }) => {
+    const send = await ctx.db.get(sendId);
+    if (send?.status !== "queued" || !send.whatsAppAttempt) return false;
+    if (send.whatsAppAttempt === "stopping") {
+      await ctx.db.patch(sendId, {
+        whatsAppAttempt: undefined,
+        status: "cancelled",
+        cancelKind: "stopped",
+        error: STOPPED,
+      });
+      return false;
+    }
+    await ctx.db.patch(sendId, { whatsAppAttempt: undefined });
+    return true;
+  },
+});
+
 export const capture = internalMutation({
   args: { to: v.string(), params },
   returns: v.null(),
@@ -281,6 +320,7 @@ export const sendInvite = internalAction({
     if (!(await ctx.runQuery(internal.whatsapp.send.stillQueued, { sendId }))) return null;
 
     if (capturing()) {
+      if (!(await ctx.runMutation(internal.whatsapp.send.claimAttempt, { sendId }))) return null;
       await ctx.runMutation(internal.whatsapp.send.capture, { to, params: values });
       await ctx.runMutation(internal.sends.markSent, { sendId });
       return null;
@@ -310,9 +350,12 @@ export const sendInvite = internalAction({
       message = { kind, to, params: values, image: card.url, callbackData: sendId };
     }
 
+    if (!(await ctx.runMutation(internal.whatsapp.send.claimAttempt, { sendId }))) return null;
     const outcome = await sendTemplate(config, message);
     if (outcome.kind === "failed" && outcome.limited && tries < TRIES) {
-      await again(retryDelay(outcome.errorCode, tries), { tries: tries + 1, cardWaits });
+      if (await ctx.runMutation(internal.whatsapp.send.releaseForRetry, { sendId })) {
+        await again(retryDelay(outcome.errorCode, tries), { tries: tries + 1, cardWaits });
+      }
     } else if (outcome.kind === "sent") {
       await ctx.runMutation(internal.sends.markSent, { sendId, waMessageId: outcome.waMessageId });
     } else if (outcome.kind === "failed") {

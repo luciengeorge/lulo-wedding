@@ -521,6 +521,18 @@ describe("the brakes", () => {
     expect(await alerts(t)).toHaveLength(1);
   });
 
+  it("keeps the quality warning when the only pending call is rate limited after Stop", async () => {
+    const t = setup();
+    const { campaignId } = await openRun(t, 1);
+    const sendId = await insertSend(t, { status: "queued", campaignId });
+    await t.mutation(internal.whatsapp.send.claimAttempt, { sendId });
+
+    await receive(t, qualityBody("FLAGGED"));
+    expect(await t.mutation(internal.whatsapp.send.releaseForRetry, { sendId })).toBe(false);
+    expect(await campaignOf(t, campaignId)).toMatchObject({ status: "cancelled", stopReason: "quality" });
+    expect(await alerts(t)).toHaveLength(1);
+  });
+
   it("leaves a run that already went out in full as it was", async () => {
     const t = setup();
     const { campaignId } = await openRun(t, 2);

@@ -169,6 +169,8 @@ export default defineSchema({
      * no status ever came. Counted as reached, so nothing sends it twice unasked.
      */
     uncertain: v.optional(v.boolean()),
+    /** Stop can suppress a retry, but cannot recall a request already with Meta. */
+    whatsAppAttempt: v.optional(v.union(v.literal("posting"), v.literal("stopping"))),
     /** The send run this message belongs to, for one sent from the /admin composer. */
     campaignId: v.optional(v.id("campaigns")),
     /**

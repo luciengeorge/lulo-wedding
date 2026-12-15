@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Id } from "@/../convex/_generated/dataModel";
 
 import type { CampaignSummary } from "./email-composer";
 
-import { EmailComposerDialog, progressText, skippedLines } from "./email-composer";
+import { EmailComposerDialog, progressText, skippedLines, StopButton } from "./email-composer";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -68,6 +69,11 @@ describe("a run's progress", () => {
 
     const sending = campaign({ status: "sending", sent: 5, remaining: 14, skipped: [skippedAmal] });
     expect(progressText(sending)).toBe("5 of 20 sent · 1 skipped at send time");
+  });
+
+  it("shows messages still on their way after Stop", () => {
+    const run = campaign({ status: "cancelled", sent: 17, stopped: 2, remaining: 1 });
+    expect(progressText(run)).toBe("Stopped: 17 sent · 2 not sent · 1 may still go out");
   });
 });
 
@@ -144,7 +150,7 @@ describe("EmailComposerDialog", () => {
     mocks.mutations = {
       startCampaign: vi.fn().mockResolvedValue({ campaignId: "em1" }),
       sendTestEmail: vi.fn(),
-      cancelCampaign: vi.fn().mockResolvedValue({ stopped: 1 }),
+      cancelCampaign: vi.fn().mockResolvedValue({ stopped: 1, inFlight: 0 }),
     };
     localStorage.clear();
   });
@@ -334,6 +340,13 @@ describe("EmailComposerDialog", () => {
     expect(within(bubble).queryByRole("img")).not.toBeInTheDocument();
   });
 
+  it("does not say everything went out while WhatsApp is still answering", async () => {
+    mocks.mutations.cancelCampaign.mockResolvedValue({ stopped: 0, inFlight: 1 });
+    render(<StopButton campaignId={campaign().campaignId} channel="whatsapp" />);
+    fireEvent.click(screen.getByRole("button", { name: "Stop sending" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 message may still go out."));
+  });
+
   it("starts one run per channel on one press, each with its own request id, and follows both", async () => {
     campaigns = [
       campaign({
@@ -375,8 +388,10 @@ describe("EmailComposerDialog", () => {
     expect(progress).toHaveTextContent("Email: 1 sent");
     expect(progress).toHaveTextContent("You can close this now.");
 
+    mocks.mutations.cancelCampaign.mockResolvedValueOnce({ stopped: 0, inFlight: 1 });
     fireEvent.click(within(progress).getByRole("button", { name: "Stop sending" }));
     await waitFor(() => expect(mocks.mutations.cancelCampaign).toHaveBeenCalledTimes(2));
+    expect(toast.success).toHaveBeenCalledWith("Stopped. 1 will not go out. 1 message may still go out.");
     fireEvent.click(within(progress).getByRole("button", { name: "Watch them in Waiting" }));
     expect(onWatchWaiting).toHaveBeenCalled();
   });

@@ -175,6 +175,10 @@ describe("skipReasonFor", () => {
     it("waits 7 days after any reminder that reached them, whichever channel it went on", () => {
       expect(ask([invited, reminded(3)], { channel: "whatsapp" })).toBe("remindedRecently");
       expect(ask([invited, reminded(3, { channel: "whatsapp" })])).toBe("remindedRecently");
+      expect(ask([invited, reminded(7, { sentAt: now - 7 * DAY + 1 })], { channel: "whatsapp" })).toBe(
+        "remindedRecently",
+      );
+      expect(ask([invited, reminded(7)], { channel: "whatsapp" })).toBeNull();
       expect(ask([invited, reminded(8)], { channel: "whatsapp" })).toBeNull();
       expect(ask([invited, reminded(8, { channel: "whatsapp" })])).toBeNull();
     });
@@ -509,7 +513,7 @@ describe("cancelCampaign", () => {
     const rows = await sendsTable(t);
     await t.mutation(internal.campaigns.dispatch, { sendId: rows[0]._id });
 
-    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 2 });
+    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 2, inFlight: 0 });
 
     const after = await sendsTable(t);
     expect(after.map((row) => row.status).sort()).toEqual(["cancelled", "cancelled", "queued"]);
@@ -1100,7 +1104,7 @@ describe("WhatsApp runs", () => {
     await t.mutation(internal.campaigns.dispatch, { sendId: rows[0]._id, limit: 12 });
     expect((await inviteJobs(t)).length).toBe(1);
 
-    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 5 });
+    expect(await t.mutation(api.admin.cancelCampaign, { campaignId })).toEqual({ stopped: 5, inFlight: 0 });
 
     const after = await sendsTable(t);
     for (const row of after) {
