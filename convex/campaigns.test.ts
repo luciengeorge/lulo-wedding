@@ -175,6 +175,10 @@ describe("skipReasonFor", () => {
     it("waits 7 days after any reminder that reached them, whichever channel it went on", () => {
       expect(ask([invited, reminded(3)], { channel: "whatsapp" })).toBe("remindedRecently");
       expect(ask([invited, reminded(3, { channel: "whatsapp" })])).toBe("remindedRecently");
+      expect(ask([invited, reminded(7, { sentAt: now - 7 * DAY + 1 })], { channel: "whatsapp" })).toBe(
+        "remindedRecently",
+      );
+      expect(ask([invited, reminded(7)], { channel: "whatsapp" })).toBeNull();
       expect(ask([invited, reminded(8)], { channel: "whatsapp" })).toBeNull();
       expect(ask([invited, reminded(8, { channel: "whatsapp" })])).toBeNull();
     });

@@ -408,8 +408,6 @@ function GuestListPage() {
             value={tab}
             counts={counts}
             onChange={(next) => {
-              // A selection made under another tab would be sent the wrong message.
-              table.resetRowSelection(true);
               void navigate({ search: (prev) => ({ ...prev, tab: next === "all" ? undefined : next }) });
             }}
           >

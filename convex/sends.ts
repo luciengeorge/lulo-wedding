@@ -168,6 +168,7 @@ export function applyWhatsAppStatus<R extends WhatsAppStatusRow>(
     ...change,
     waMessageId: send.waMessageId ?? event.id,
     uncertain: undefined,
+    whatsAppAttempt: undefined,
     ...(inFlight ? { cancelKind: undefined, error: change.error } : {}),
     ...(recovered ? { failedAt: undefined, error: undefined, errorCode: undefined } : {}),
   };
@@ -216,8 +217,14 @@ export const markFailed = internalMutation({
   returns: v.null(),
   handler: async (ctx, { sendId, error, errorCode }) => {
     const send = await ctx.db.get(sendId);
-    if (!send || send.status === "delivered" || send.status === "read") return null;
-    await ctx.db.patch(sendId, { status: "failed", failedAt: Date.now(), error, errorCode });
+    if (!send || send.status === "delivered" || send.status === "read" || send.status === "cancelled") return null;
+    await ctx.db.patch(sendId, {
+      status: "failed",
+      failedAt: Date.now(),
+      error,
+      errorCode,
+      whatsAppAttempt: undefined,
+    });
     if (send.channel === "whatsapp" && send.campaignId) await checkSpamBrake(ctx, send.campaignId);
     return null;
   },
@@ -241,7 +248,7 @@ export const markSent = internalMutation({
           ? { status: "sent", uncertain: true }
           : {}
         : { status: advance(send.status, "sent") };
-    if (Object.keys(patch).length > 0) await ctx.db.patch(sendId, patch);
+    if (Object.keys(patch).length > 0) await ctx.db.patch(sendId, { ...patch, whatsAppAttempt: undefined });
     return null;
   },
 });
@@ -333,7 +340,7 @@ export const reconcileQueued = internalMutation({
       if (send.channel === "whatsapp") {
         const apiSend = send.campaignId !== undefined && !send.waMessageId && send.scheduledId === undefined;
         if (apiSend && send.sentAt < now - UNCERTAIN_AFTER_MS) {
-          await ctx.db.patch(send._id, { status: "sent", uncertain: true });
+          await ctx.db.patch(send._id, { status: "sent", uncertain: true, whatsAppAttempt: undefined });
         }
         continue;
       }

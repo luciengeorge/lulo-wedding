@@ -304,6 +304,58 @@ describe("sendInvite against Meta", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "failed", errorCode: 130429 });
   });
 
+  async function stopDuringPost(t: T) {
+    const to = "+442079460123";
+    const sendId = await insertRow(t, { to });
+    const { partyId, campaignId } = (await read(t, sendId))!;
+    await t.run((ctx) => ctx.db.patch(partyId, { contactPhone: to }));
+
+    const posted = new Promise<(response: Response) => void>((resolve) => {
+      fetchMock.mockImplementationOnce(() => new Promise<Response>((answer) => resolve(answer)));
+    });
+    const sending = t.action(internal.whatsapp.send.sendInvite, { sendId, to, params: PARAMS });
+    const answer = await posted;
+    await t.mutation(api.admin.cancelCampaign, { campaignId: campaignId! });
+    return { sendId, partyId, answer, sending };
+  }
+
+  it("keeps a number out of a new run when Stop lands while Meta is answering", async () => {
+    const t = setup();
+    const { sendId, partyId, answer, sending } = await stopDuringPost(t);
+    const restart = t.mutation(internal.admin.startWhatsAppRun, {
+      kind: "invite",
+      partyIds: [partyId],
+      clientRequestId: "restart",
+      limit: 250,
+    });
+    try {
+      await expect(restart).rejects.toThrow("Nobody in this selection");
+    } finally {
+      answer(accepted());
+      await sending;
+    }
+    expect(await read(t, sendId)).toMatchObject({ status: "sent", waMessageId: "wamid.TEST1" });
+  });
+
+  it("keeps an uncertain result when Stop lands before a server error", async () => {
+    const t = setup();
+    const { sendId, answer, sending } = await stopDuringPost(t);
+    answer(reply(502, {}));
+    await sending;
+    expect(await read(t, sendId)).toMatchObject({ status: "sent", uncertain: true });
+  });
+
+  it("does not retry if Stop lands during a call that Meta rate limits", async () => {
+    const t = setup();
+    const { sendId, partyId, answer, sending } = await stopDuringPost(t);
+    answer(refused(429, 130429));
+    await sending;
+    expect(await jobs(t)).toHaveLength(0);
+    expect(await read(t, sendId)).toMatchObject({ status: "cancelled", cancelKind: "stopped" });
+    const plan = await t.query(api.admin.prepareSend, { kind: "invite", partyIds: [partyId] });
+    expect(plan.whatsApp).toHaveLength(1);
+  });
+
   it("does not post again when Stop lands between tries", async () => {
     const t = setup();
     const sendId = await insertRow(t);

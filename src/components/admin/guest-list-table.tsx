@@ -1,4 +1,4 @@
-import type { ColumnFiltersState, FilterFn, SortFn, Updater } from "@tanstack/react-table";
+import type { ColumnFiltersState, FilterFn, RowSelectionState, SortFn, Updater } from "@tanstack/react-table";
 
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -408,6 +408,18 @@ export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListT
     setFilters(next.filter((filter) => filter.id !== "status"));
   };
 
+  // A tab decides which message to send. Search and the other filters only hide rows.
+  const [selectionTab, setSelectionTab] = useState(tab);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const selectedCount = Object.keys(rowSelection).length;
+  if (selectionTab !== tab) {
+    setSelectionTab(tab);
+    setRowSelection({});
+  } else if (rows && selectedCount > 0) {
+    const kept = rows.filter((row) => rowSelection[row._id] && (tab === "all" || tabOf(row) === tab));
+    if (kept.length !== selectedCount) setRowSelection(Object.fromEntries(kept.map((row) => [row._id, true])));
+  }
+
   return useTable({
     features,
     columns,
@@ -419,8 +431,9 @@ export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListT
     // list back to insertion order, which for a guest list reads as "broken".
     enableSortingRemoval: false,
     initialState: { sorting: [{ id: "party", desc: false }], columnVisibility: HIDDEN },
-    state: { columnFilters },
+    state: { columnFilters, rowSelection },
     onColumnFiltersChange,
+    onRowSelectionChange: setRowSelection,
   });
 }
 

@@ -414,9 +414,8 @@ export const STOPPED = "Stopped before it was sent.";
 
 /**
  * Stops a run: every message not yet handed to Resend or Meta is cancelled and
- * marked so, WhatsApp messages waiting for a later day included. A WhatsApp
- * message already with the send action is caught too, since the action looks
- * again before each call to Meta. Emails on their way are left to finish.
+ * marked so, WhatsApp messages waiting for a later day included. A call in
+ * progress still counts as reached until Meta refuses it.
  * Returns how many were stopped.
  */
 export async function stopCampaign(
@@ -432,6 +431,10 @@ export async function stopCampaign(
   let stopped = 0;
   for (const row of rows) {
     if (row.status !== "queued") continue;
+    if (row.whatsAppAttempt) {
+      await ctx.db.patch(row._id, { whatsAppAttempt: "stopping" });
+      continue;
+    }
     if (row.scheduledId !== undefined) await ctx.scheduler.cancel(row.scheduledId);
     else if (row.channel !== "whatsapp") continue;
     await ctx.db.patch(row._id, { status: "cancelled", cancelKind: "stopped", scheduledId: undefined, error: STOPPED });
