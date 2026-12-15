@@ -5,7 +5,7 @@ import { AdminBar } from "@/components/wedding/admin-bar";
 import { InfoSections } from "@/components/wedding/info/info-sections";
 import { JumpBar } from "@/components/wedding/info/jump-bar";
 import { Monogram } from "@/components/wedding/monogram";
-import { Story } from "@/components/wedding/story/story";
+import { Story, WatchStory } from "@/components/wedding/story/story";
 import { VenueSketch } from "@/components/wedding/venue-sketch";
 import { FEATURES } from "@/lib/flags";
 import { getAdminSession } from "@/lib/functions/admin-session";
@@ -51,10 +51,10 @@ function Home() {
       className="flex min-h-svh w-full flex-col bg-paper [background-image:url('/art/paper-tile.webp')] bg-[length:560px_428px] bg-repeat"
     >
       {preview ? <PreviewBar name={preview} /> : null}
+      <JumpBar />
       <Story {...story}>
         <Hero guest={guest} />
       </Story>
-      <JumpBar />
       <InfoSections {...content} />
       <Closing />
     </div>
@@ -75,15 +75,11 @@ function PreviewBar({ name }: { name: string }) {
   );
 }
 
-/**
- * The save-the-date, kept as the first screen. One bar's height short of it, so
- * the jump bar shows at the foot and a guest can tell there is more below.
- */
 function Hero({ guest }: { guest: string | null }) {
   const { isAdmin } = Route.useRouteContext();
 
   return (
-    <div className="lulo-hero relative flex min-h-[calc(100svh-var(--jump-h))] w-full flex-col overflow-hidden text-ink">
+    <div className="lulo-hero relative flex min-h-[var(--cover-h)] w-full flex-col overflow-hidden text-ink">
       <VenueSketch />
       <OliveBranch />
 
@@ -94,7 +90,7 @@ function Hero({ guest }: { guest: string | null }) {
           on a short screen the content moves up instead, and below about 660px
           tall the type and gaps shrink with the height (the svh sizes) so the
           whole save-the-date fits. Wide screens: sized off --hero-u. */}
-      <div className="relative z-10 flex min-h-[calc(100svh-var(--jump-h))] flex-col items-center justify-center px-6 text-center before:flex-1 after:min-h-[calc(var(--scene-party)*0.147+12px)] after:flex-1 lg:pb-[calc(var(--scene-party)*0.15)] lg:after:min-h-0">
+      <div className="relative z-10 flex min-h-[var(--cover-h)] flex-col items-center justify-center px-6 text-center before:flex-1 after:min-h-[calc(var(--scene-party)*0.147+12px)] after:flex-1 lg:pb-[calc(var(--scene-party)*0.17)] lg:after:min-h-0">
         {guest ? <Welcome name={guest} /> : null}
         <Monogram className="w-[min(56px,8svh)] lg:w-[calc(var(--hero-u)*9.1)] short:w-[7svh]" />
 
@@ -134,17 +130,7 @@ function Hero({ guest }: { guest: string | null }) {
           FARAYA · LEBANON
         </p>
 
-        {FEATURES.rsvp ? (
-          <Link
-            to="/rsvp"
-            className="lulo-rise relative mt-[min(28px,3.8svh)] flex h-[46px] items-center rounded-[3px] border border-ink px-[26px] font-display text-sm font-semibold tracking-[0.16em] transition-colors hover:bg-ink hover:text-paper lg:mt-[calc(var(--hero-u)*3.1)] lg:h-[52px] lg:px-8 lg:text-[15px] compact:h-10 short:h-9 short:px-[22px]"
-            style={{ "--rise-delay": "2200ms" } as React.CSSProperties}
-          >
-            {/* Keeps a full-size tap target when the button is drawn short. */}
-            <span aria-hidden className="absolute inset-x-0 top-1/2 h-11 -translate-y-1/2" />
-            RSVP
-          </Link>
-        ) : null}
+        <WatchStory />
       </div>
     </div>
   );
@@ -161,10 +147,10 @@ function Welcome({ name }: { name: string }) {
 
   return (
     <div
-      className="lulo-rise mb-[min(32px,4.4svh)] flex flex-col items-center gap-1 lg:mb-[calc(var(--hero-u)*3.1)] compact:mb-2 compact:flex-row compact:flex-wrap compact:items-baseline compact:justify-center compact:gap-x-3"
+      className="lulo-rise mb-[min(26px,3.8svh)] flex flex-col items-center gap-1 lg:mb-[calc(var(--hero-u)*3.1)] compact:mb-2 compact:flex-row compact:flex-wrap compact:items-baseline compact:justify-center compact:gap-x-3"
       style={{ "--rise-delay": "1300ms" } as React.CSSProperties}
     >
-      <p className="font-display text-[17px] leading-6 text-bark lg:text-[19px]">
+      <p className="max-w-[72vw] font-display text-[17px] leading-6 text-balance wrap-anywhere text-bark lg:text-[19px]">
         Welcome, <span className="font-medium">{name}</span>
       </p>
       <button
@@ -186,7 +172,7 @@ function OliveBranch() {
   return (
     <div
       aria-hidden
-      className="lulo-sway pointer-events-none absolute -top-9 -left-12 w-[min(168px,25svh)] lg:-top-13 lg:-left-16 lg:w-[262px]"
+      className="lulo-sway pointer-events-none absolute -top-9 -left-12 w-[min(144px,32vw,20svh)] lg:-top-13 lg:-left-16 lg:w-[min(242px,24svh)]"
       style={{ "--sway-duration": "13s" } as React.CSSProperties}
     >
       <img alt="" src="/art/olive-branch.webp" className="lulo-grow block w-full" />

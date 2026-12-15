@@ -96,7 +96,7 @@ function chalet(x: number, gy: number, wd: number, ht: number, w: Weight, chimne
     );
     out.push(
       curve(
-        [cx + wd * 0.05, peak - 2, cx + wd * 0.0, peak - 12, cx + wd * 0.14, peak - 21, cx + wd * 0.06, peak - 32],
+        [cx + wd * 0.05, peak - 2, cx, peak - 12, cx + wd * 0.14, peak - 21, cx + wd * 0.06, peak - 32],
         "far",
         0.3,
       ),

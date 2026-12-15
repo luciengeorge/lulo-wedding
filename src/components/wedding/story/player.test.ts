@@ -1,246 +1,206 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createPlayer, type Player } from "./player";
+import { loadFilm } from "./controller";
+import { createPlayer, type Film } from "./player";
 
-const FILM_SECONDS = 40;
+vi.mock("./controller", () => ({ loadFilm: vi.fn() }));
 
-const SCREEN = 800;
-const STORY = SCREEN * 7.6;
-/** The story's own scroll: from its top to where its stage stops being pinned. */
-const TRAVEL = STORY - SCREEN;
-
-let section: HTMLElement;
-let stage: HTMLElement;
-let player: Player;
 let video: HTMLVideoElement;
-let running = false;
-let scrollY = 0;
+let schedule: HTMLElement;
+let player: ReturnType<typeof createPlayer>;
+let state: Film;
+let hidden = false;
+let reduced = false;
 
-function height(element: HTMLElement, value: number) {
-  Object.defineProperty(element, "offsetHeight", { value, configurable: true });
+function mount() {
+  state = "rest";
+  player = createPlayer(video, [], (next) => {
+    state = next;
+  });
 }
 
-/** The page as the browser would have it: a story at the top of the document, scrolled to `scrollY`. */
-function page() {
-  document.body.innerHTML = `
-    <div class="story">
-      <div data-story="stage">
-        <div data-story="controls">
-          <button data-story="skip">Skip</button>
-          <button data-story="toggle"><svg><circle data-story="ring" /></svg></button>
-        </div>
-      </div>
-    </div>
-    <a href="#travel" id="link">Travel</a>`;
-  section = document.querySelector<HTMLElement>(".story") as HTMLElement;
-  stage = section.querySelector<HTMLElement>('[data-story="stage"]') as HTMLElement;
-  video = document.createElement("video");
-  Object.defineProperty(video, "duration", { value: FILM_SECONDS });
-  running = false;
-  video.play = async () => {
-    running = true;
-  };
-  video.pause = () => {
-    running = false;
-  };
-  height(section, STORY);
-  height(stage, SCREEN);
-  section.getBoundingClientRect = () => ({ top: -scrollY }) as DOMRect;
-}
-
-const button = (name: string) => stage.querySelector<HTMLButtonElement>(`[data-story="${name}"]`) as HTMLButtonElement;
-const film = () => stage.dataset.film;
-/** A second of film, a frame at a time. */
-function run(seconds: number) {
-  for (let frame = 0; frame < seconds * 60; frame++) {
-    if (running) video.currentTime = Math.min(FILM_SECONDS, video.currentTime + 1 / 60);
-    player.tick();
-  }
+async function wait() {
+  await vi.advanceTimersByTimeAsync(5500);
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
-  window.localStorage.clear();
-  scrollY = 0;
-  Object.defineProperty(window, "scrollY", { get: () => scrollY, configurable: true });
-  vi.spyOn(window, "scrollTo").mockImplementation(((x: number | ScrollToOptions, y?: number) => {
-    scrollY = typeof x === "number" ? (y as number) : (x.top as number);
-  }) as typeof window.scrollTo);
-  page();
-  player = createPlayer(section, stage, performance.now(), video);
+  hidden = false;
+  reduced = false;
+  localStorage.clear();
+  document.body.innerHTML = '<div><video></video></div><section id="schedule" tabindex="-1"></section>';
+  video = document.querySelector("video")!;
+  schedule = document.querySelector("#schedule")!;
+  video.play = vi.fn().mockResolvedValue(undefined);
+  video.pause = vi.fn();
+  schedule.scrollIntoView = vi.fn();
+  vi.stubGlobal("scrollY", 0);
+  vi.stubGlobal(
+    "scrollTo",
+    vi.fn(() => vi.stubGlobal("scrollY", 0)),
+  );
+  vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  vi.mocked(loadFilm).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   player.dispose();
-  vi.useRealTimers();
+  document.body.replaceChildren();
   vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-describe("the film", () => {
-  it("waits on the hero until it is asked", () => {
-    run(3);
-
-    expect(film()).toBe("rest");
-    expect(scrollY).toBe(0);
-  });
-
-  it("plays the whole story in its running time, and stops on the last frame", () => {
-    button("toggle").click();
-    run(FILM_SECONDS / 2);
-    expect(film()).toBe("playing");
-    expect(scrollY).toBeCloseTo(TRAVEL / 2, 0);
-
-    run(FILM_SECONDS / 2 + 1);
-    expect(film()).toBe("end");
-    expect(scrollY).toBeCloseTo(TRAVEL, 0);
-  });
-
-  it("pauses where it is, and picks up from there", () => {
-    button("toggle").click();
-    run(10);
-    button("toggle").click();
-    const paused = scrollY;
-    run(5);
-    expect(film()).toBe("paused");
-    expect(scrollY).toBe(paused);
-
-    button("toggle").click();
-    run(10);
-    expect(scrollY).toBeCloseTo(TRAVEL / 2, 0);
-  });
-
-  it("seeks while paused and does not advance past a stalled decoder", () => {
-    scrollY = TRAVEL / 2;
-    player.tick();
-    expect(video.currentTime).toBe(FILM_SECONDS / 2);
-    button("toggle").click();
-    player.tick();
-    expect(scrollY).toBe(TRAVEL / 2);
-  });
-
-  it("draws how far it has got round its button", () => {
-    const ring = stage.querySelector<SVGElement>('[data-story="ring"]') as SVGElement;
-    button("toggle").click();
-    run(FILM_SECONDS / 4);
-
-    expect(Number(ring.style.strokeDashoffset)).toBeCloseTo(0.75, 1);
-  });
-
-  it("skips past the story to what comes after it", () => {
-    button("toggle").click();
-    run(5);
-    button("skip").click();
-
-    expect(scrollY).toBe(STORY);
-    run(1);
-    expect(film()).toBe("end");
-  });
-});
-
-describe("a guest taking over", () => {
-  beforeEach(() => {
-    button("toggle").click();
-    run(5);
-  });
-
-  it.each(["wheel", "touchstart", "pointerdown"])("stops it with a %s on the page", (type) => {
-    document.body.dispatchEvent(new Event(type, { bubbles: true }));
-    const left = scrollY;
-    run(2);
-
-    expect(film()).toBe("paused");
-    expect(scrollY).toBe(left);
-  });
-
-  it("stops it by following a link, which then scrolls the page itself", () => {
-    (document.getElementById("link") as HTMLElement).dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    run(1);
-
-    expect(film()).toBe("paused");
-  });
-
-  it("stops it with a key that scrolls, and not with one that does not", () => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-    run(1);
-    expect(film()).toBe("playing");
-
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    run(1);
-    expect(film()).toBe("paused");
-  });
-
-  it("stops it by moving the page some other way, as dragging the scroll bar does", () => {
-    scrollY += 400;
-    run(1);
-
-    expect(film()).toBe("paused");
-    expect(scrollY).toBeCloseTo((TRAVEL * 5) / FILM_SECONDS + 400, 0);
-  });
-
-  it("is not stopped by its own buttons being pressed", () => {
-    button("skip").dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    button("skip").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
-    run(1);
-
-    expect(film()).toBe("playing");
-  });
-
-  it("is stopped by a scroll that starts on its buttons", () => {
-    button("skip").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    run(1);
-    expect(film()).toBe("paused");
-
-    button("toggle").click();
-    button("toggle").dispatchEvent(new Event("wheel", { bubbles: true }));
-    run(1);
-    expect(film()).toBe("paused");
-  });
-});
-
-describe("the first showing", () => {
-  it("starts by itself once the hero has had its moment", () => {
-    player.premiere();
-    vi.advanceTimersByTime(4000);
-    run(1);
-    expect(film()).toBe("rest");
-
-    vi.advanceTimersByTime(1500);
-    run(1);
-    expect(film()).toBe("playing");
-  });
-
-  it("happens once: a browser that has seen it is not shown it again unasked", () => {
-    player.premiere();
-    vi.advanceTimersByTime(6000);
+describe("the first visit", () => {
+  it("waits for the invitation, then plays once without moving the page", async () => {
+    mount();
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(loadFilm).not.toHaveBeenCalled();
+    await wait();
+    expect(state).toBe("playing");
+    expect(window.scrollTo).not.toHaveBeenCalled();
     player.dispose();
-
-    scrollY = 0;
-    page();
-    player = createPlayer(section, stage, performance.now(), video);
-    player.premiere();
-    vi.advanceTimersByTime(10_000);
-    run(1);
-
-    expect(film()).toBe("rest");
+    mount();
+    await wait();
+    expect(loadFilm).toHaveBeenCalledTimes(1);
+    expect(state).toBe("rest");
   });
 
-  it("is called off by a guest who moves first", () => {
-    player.premiere();
-    vi.advanceTimersByTime(2000);
-    document.body.dispatchEvent(new Event("wheel", { bubbles: true }));
-    vi.advanceTimersByTime(10_000);
-    run(1);
-
-    expect(film()).toBe("rest");
-    expect(window.localStorage.length).toBe(0);
+  it("survives a development Strict Mode cleanup before the first showing", async () => {
+    mount();
+    player.dispose();
+    mount();
+    await wait();
+    expect(video.play).toHaveBeenCalledOnce();
   });
 
-  it("does not start under a guest who has already scrolled on", () => {
-    player.premiere();
-    scrollY = 300;
-    vi.advanceTimersByTime(6000);
-    run(1);
+  it.each(["wheel", "pointerdown", "keydown", "touchstart", "focusin"])("waits for a tap after %s", async (event) => {
+    mount();
+    await vi.advanceTimersByTimeAsync(100);
+    document.body.dispatchEvent(new Event(event, { bubbles: true }));
+    await wait();
+    expect(loadFilm).not.toHaveBeenCalled();
+    await player.play();
+    expect(state).toBe("playing");
+  });
 
-    expect(film()).toBe("paused");
+  it("does not start while the guest is reading details or after scrolling back", async () => {
+    mount();
+    await vi.advanceTimersByTimeAsync(100);
+    vi.stubGlobal("scrollY", 320);
+    window.dispatchEvent(new Event("scroll"));
+    vi.stubGlobal("scrollY", 0);
+    await wait();
+    expect(loadFilm).not.toHaveBeenCalled();
+  });
+
+  it.each(["reduced motion", "data saver", "hidden tab", "returning"])("waits for a tap with %s", async (reason) => {
+    if (reason === "reduced motion") reduced = true;
+    if (reason === "data saver") vi.stubGlobal("navigator", { connection: { saveData: true } });
+    if (reason === "hidden tab") hidden = true;
+    if (reason === "returning") localStorage.setItem("lulo-story-seen", "1");
+    mount();
+    await wait();
+    expect(loadFilm).not.toHaveBeenCalled();
+    hidden = false;
+    await player.play();
+    expect(video.play).toHaveBeenCalledOnce();
+  });
+
+  it("keeps manual play available when autoplay is blocked", async () => {
+    vi.mocked(video.play).mockRejectedValueOnce(new Error("Blocked"));
+    mount();
+    await wait();
+    expect(state).toBe("rest");
+    await player.play();
+    expect(state).toBe("playing");
+    expect(loadFilm).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the invitation and schedule", () => {
+  it("leaves scroll position alone through playback and dismisses on a swipe", async () => {
+    mount();
+    await wait();
+    video.currentTime = 6;
+    video.dispatchEvent(new Event("timeupdate"));
+    vi.stubGlobal("scrollY", 130);
+    window.dispatchEvent(new Event("scroll"));
+    expect(state).toBe("rest");
+    expect(video.pause).toHaveBeenCalled();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    expect(schedule.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it.each(["scroll", "keydown", "pointerdown"])("cancels a slow automatic start on %s", async (event) => {
+    let ready!: () => void;
+    vi.mocked(loadFilm).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        ready = resolve;
+      }),
+    );
+    mount();
+    await wait();
+    expect(state).toBe("loading");
+    if (event === "scroll") vi.stubGlobal("scrollY", 300);
+    window.dispatchEvent(new Event(event));
+    vi.stubGlobal("scrollY", 0);
+    expect(vi.mocked(loadFilm).mock.calls[0][2].aborted).toBe(true);
+    ready();
+    await wait();
+    expect(video.play).not.toHaveBeenCalled();
+    expect(state).toBe("rest");
+    await player.play();
+    expect(state).toBe("playing");
+    expect(loadFilm).toHaveBeenCalledTimes(2);
+  });
+
+  it("finishes on the schedule and replays from the beginning without downloading again", async () => {
+    mount();
+    await player.play();
+    vi.spyOn(video, "duration", "get").mockReturnValue(36.08);
+    video.currentTime = 18.04;
+    expect(player.progress()).toBeCloseTo(0.5);
+    video.dispatchEvent(new Event("ended"));
+    expect(state).toBe("rest");
+    expect(schedule.scrollIntoView).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(schedule);
+    await player.play();
+    expect(video.currentTime).toBe(0);
+    expect(loadFilm).toHaveBeenCalledOnce();
+  });
+
+  it("closes on the invitation without moving to the schedule", async () => {
+    mount();
+    await player.play();
+    player.dismiss();
+    expect(state).toBe("rest");
+    expect(schedule.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("pauses on a hidden tab and resumes from the same point", async () => {
+    mount();
+    await player.play();
+    video.currentTime = 12;
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(state).toBe("paused");
+    hidden = false;
+    player.toggle();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state).toBe("playing");
+    expect(video.currentTime).toBe(12);
+    player.toggle();
+    expect(state).toBe("paused");
+  });
+
+  it("shows a plain invitation if a chapter cannot be loaded", async () => {
+    vi.mocked(loadFilm).mockRejectedValueOnce(new Error("Unavailable"));
+    mount();
+    await wait();
+    expect(state).toBe("failed");
+    expect(schedule.scrollIntoView).not.toHaveBeenCalled();
+    expect(video.play).not.toHaveBeenCalled();
   });
 });

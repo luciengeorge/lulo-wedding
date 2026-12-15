@@ -1,169 +1,162 @@
-/**
- * Plays the story by itself, as a film.
- *
- * During playback the video clock drives the scroll. Once a guest takes over,
- * scrolling seeks through the same film, and Play picks up where they stopped.
- *
- * The first time a browser shows the story it starts on its own, once the hero
- * has had its moment. After that it waits to be asked.
- */
+import { type FilmPart, loadFilm } from "./controller";
 
-/** How long the hero is left alone before the first showing starts, from when the page showed it. */
-const HERO_HOLD = 5000;
-/** The hero's own entrance is nearly over by now, and the buttons can join it. */
-const HERO_ENTRANCE = 2600;
-/** At least this long after the story is ready to play, however late that was. */
-const SETTLE = 1200;
-/** The page is somewhere other than where the film last put it: someone else is scrolling. */
-const DRIFT = 3;
 const SEEN = "lulo-story-seen";
-const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+const HERO_HOLD = 5000;
 
-/** Where the film is: not begun, running, stopped part way, or over. Drives which controls show. */
-export type Film = "rest" | "playing" | "paused" | "end";
+export type Film = "rest" | "loading" | "playing" | "paused" | "failed";
 
-export type Player = {
-  /** Synchronise the film and page, returning the caption time in seconds. */
-  tick(): number;
-  /** Starts the first showing by itself, unless this browser has seen it. */
-  premiere(): void;
-  dispose(): void;
-};
-
-function seen(): boolean {
+function firstVisit() {
   try {
-    return window.localStorage.getItem(SEEN) !== null;
+    if (window.localStorage.getItem(SEEN)) return false;
+    window.localStorage.setItem(SEEN, "1");
+    return true;
   } catch {
-    // No storage to remember in: every visit is a first one.
+    // Without storage we cannot tell whether this guest has seen the invitation.
     return false;
   }
 }
 
-function remember() {
-  try {
-    window.localStorage.setItem(SEEN, "1");
-  } catch {
-    // As above.
-  }
-}
-
-/**
- * `section` is the tall block the story scrolls through and `stage` the screen
- * pinned inside it. The controls are the stage's own, marked `data-story`:
- * `"toggle"` plays and pauses, `"skip"` skips, and `"ring"` is the circle that
- * shows how far through the film is. `since` is when the page showed the hero,
- * and `video` the guest's loaded film.
- */
-export function createPlayer(section: HTMLElement, stage: HTMLElement, since: number, video: HTMLVideoElement): Player {
-  const seconds = video.duration;
-  const controls = stage.querySelector<HTMLElement>('[data-story="controls"]');
-  const waited = () => performance.now() - since;
-  controls?.style.setProperty("--story-controls-in", `${Math.max(0, HERO_ENTRANCE - waited())}ms`);
-  const toggleButton = controls?.querySelector<HTMLButtonElement>('[data-story="toggle"]') ?? null;
-  const skipButton = controls?.querySelector<HTMLButtonElement>('[data-story="skip"]') ?? null;
-  const ring = controls?.querySelector<SVGElement>('[data-story="ring"]') ?? null;
-
-  let playing = false;
-  /** Where playback last scrolled the page to. */
-  let sent = 0;
+export function createPlayer(video: HTMLVideoElement, film: readonly FilmPart[], change: (state: Film) => void) {
+  const stop = new AbortController();
+  const { signal } = stop;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
   let opening = 0;
-  let film: Film | null = null;
-  let ringed = -1;
+  let request = 0;
+  let source = new AbortController();
+  let loaded: Promise<void> | undefined;
+  let state: Film = "rest";
+  let startingAutomatically = false;
 
-  const top = () => section.getBoundingClientRect().top + window.scrollY;
-  const travel = () => Math.max(1, section.offsetHeight - stage.offsetHeight);
-  const here = () => Math.min(1, Math.max(0, (window.scrollY - top()) / travel()));
+  function show(next: Film) {
+    state = next;
+    change(next);
+  }
 
-  const show = () => {
-    const progress = here();
-    const next: Film = playing ? "playing" : progress <= 0.0005 ? "rest" : progress >= 0.9995 ? "end" : "paused";
-    if (next !== film) stage.dataset.film = film = next;
-    // The ring's length is 1 (`pathLength`), so what is left of it to draw is what is left of the film.
-    // A hair more than that, or the rounding leaves a speck of it showing before the film has begun.
-    if (ring && Math.abs(progress - ringed) > 0.0005) ring.style.strokeDashoffset = String(1.002 - (ringed = progress));
-  };
-
-  const play = () => {
+  function cancelOpening() {
     window.clearTimeout(opening);
-    const at = here();
-    if (at >= 1) return;
-    sent = window.scrollY;
-    if (Math.abs(video.currentTime - at * seconds) > 0.02) video.currentTime = at * seconds;
-    playing = true;
-    void video.play().catch(() => {
-      if (video.paused && playing) pause();
-    });
-    remember();
-    show();
-  };
+  }
 
-  const pause = () => {
-    window.clearTimeout(opening);
-    playing = false;
+  function close() {
+    cancelOpening();
+    request++;
+    if (state === "rest" || state === "failed") return;
+    if (state === "loading" && !video.readyState) {
+      source.abort();
+      source = new AbortController();
+      loaded = undefined;
+    }
     video.pause();
-    show();
-  };
+    show("rest");
+  }
 
-  /** Past the story, to whatever the page has after it. */
-  const skip = () => {
-    pause();
-    remember();
-    window.scrollTo({ top: top() + section.offsetHeight, behavior: "smooth" });
-  };
+  function schedule() {
+    close();
+    const target = document.getElementById("schedule");
+    target?.scrollIntoView({ behavior: reduced.matches ? "instant" : "smooth" });
+    target?.focus({ preventScroll: true });
+  }
 
-  // Anything a guest does to the page is them taking over. Pressing the film's own buttons is not that.
-  const taken = (event: Event) => {
-    const own = event.target instanceof Node && controls?.contains(event.target);
-    if (event instanceof KeyboardEvent) {
-      // Space scrolls a page, except on a button, which it presses.
-      if (!SCROLL_KEYS.has(event.key) || (own && event.key === " ")) return;
-    } else if (own && event.type !== "wheel") return;
-    pause();
-  };
-  const TAKEOVERS = ["wheel", "touchstart", "pointerdown", "click", "keydown"] as const;
-  for (const type of TAKEOVERS) window.addEventListener(type, taken, { capture: true, passive: true });
+  async function play(automatic = false) {
+    cancelOpening();
+    startingAutomatically = automatic;
+    const id = ++request;
+    if (!automatic) window.scrollTo({ top: 0, behavior: "instant" });
+    show("loading");
+    try {
+      loaded ??= loadFilm(video, film, source.signal);
+      await loaded;
+    } catch {
+      if (id === request) {
+        source.abort();
+        show("failed");
+      }
+      return;
+    }
+    if (signal.aborted || id !== request) return;
+    if (window.scrollY > 4 || document.hidden) return close();
+    video.currentTime = 0;
+    await resume(id);
+  }
 
-  const hide = () => {
-    if (document.hidden) pause();
-  };
-  document.addEventListener("visibilitychange", hide);
-  const toggle = () => (playing ? pause() : play());
-  toggleButton?.addEventListener("click", toggle);
-  skipButton?.addEventListener("click", skip);
-  show();
+  async function resume(id: number) {
+    try {
+      await video.play();
+      if (id === request) show("playing");
+    } catch {
+      // A browser may refuse autoplay. Leave the invitation ready for a tap.
+      if (id === request) show("rest");
+    }
+  }
+
+  function pause() {
+    if (state !== "playing") return;
+    video.pause();
+    show("paused");
+  }
+
+  function toggle() {
+    if (state === "paused") void resume(++request);
+    else pause();
+  }
+
+  function takeOver() {
+    if (state === "loading" && startingAutomatically) close();
+    else cancelOpening();
+  }
+
+  function leave() {
+    if (window.scrollY > 4) close();
+  }
+
+  // Page scrolling always belongs to the guest. The film only owns its own clock.
+  window.addEventListener("scroll", leave, { signal, passive: true });
+  for (const event of ["pointerdown", "keydown", "wheel", "touchstart", "focusin"]) {
+    window.addEventListener(event, takeOver, { signal, passive: true, capture: true });
+  }
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) return;
+      cancelOpening();
+      if (state === "loading") close();
+      else pause();
+    },
+    { signal },
+  );
+  video.addEventListener(
+    "ended",
+    () => {
+      if (state === "playing") schedule();
+    },
+    { signal },
+  );
+  queueMicrotask(() => {
+    if (
+      !signal.aborted &&
+      firstVisit() &&
+      !reduced.matches &&
+      !connection?.saveData &&
+      window.scrollY <= 4 &&
+      !location.hash
+    ) {
+      opening = window.setTimeout(() => {
+        if (!document.hidden && window.scrollY <= 4 && !reduced.matches) void play(true);
+      }, HERO_HOLD);
+    }
+  });
 
   return {
-    tick() {
-      if (playing && Math.abs(window.scrollY - sent) > DRIFT) pause();
-      if (playing) {
-        const at = video.ended ? 1 : Math.min(1, video.currentTime / seconds);
-        sent = top() + travel() * at;
-        window.scrollTo(0, sent);
-        if (at >= 1) playing = false;
-      } else {
-        const target = here() * seconds;
-        if (Math.abs(video.currentTime - target) > 0.02) video.currentTime = target;
-      }
-      show();
-      return video.currentTime;
-    },
-    premiere() {
-      if (seen()) return;
-      const wait = Math.max(SETTLE, HERO_HOLD - waited());
-      opening = window.setTimeout(() => {
-        // Opened in a tab nobody is looking at, or scrolled on already: it waits to be asked.
-        if (!document.hidden && window.scrollY <= 4) play();
-      }, wait);
-    },
+    play,
+    toggle,
+    dismiss: close,
+    progress: () => (video.duration > 0 ? video.currentTime / video.duration : 0),
     dispose() {
-      window.clearTimeout(opening);
-      playing = false;
+      request++;
+      cancelOpening();
       video.pause();
-      document.removeEventListener("visibilitychange", hide);
-      for (const type of TAKEOVERS) window.removeEventListener(type, taken, { capture: true });
-      toggleButton?.removeEventListener("click", toggle);
-      skipButton?.removeEventListener("click", skip);
-      delete stage.dataset.film;
+      stop.abort();
+      source.abort();
     },
   };
 }

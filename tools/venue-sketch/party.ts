@@ -131,7 +131,7 @@ type Fig = {
   /** How far the skirt is thrown sideways, and how wide it flies. */
   swish?: number;
   flare?: number;
-  hair?: "bun" | "long";
+  hair?: "bun" | "long" | "short";
   veil?: boolean;
   phones?: boolean;
   /** A phone held up in that hand, filming. */
@@ -478,7 +478,23 @@ function figure(f: Fig): Layer {
       0.02,
     );
   dot(head, f.skin, skull, "mid", 0.04);
-  head.fills?.push([f.hc, fill(cap(skull, hx, hy, rx, ry, -turn, rear ? 0.7 : -0.25))]);
+  if (f.hair === "short") {
+    // Close around the ear and nape, with a low, gently parted top.
+    const crop = [
+      [-1, -0.3],
+      [-0.8, -0.83],
+      [-0.26, -1],
+      [0.44, -0.95],
+      [0.94, -0.54],
+      [1, 0.42],
+      [0.54, 0.58],
+      [0.5, 0],
+      [0.1, -0.35],
+    ];
+    head.fills?.push([f.hc, fill(crop.flatMap(([u, v]) => [hx + u * rx, hy + v * ry]))]);
+  } else {
+    head.fills?.push([f.hc, fill(cap(skull, hx, hy, rx, ry, -turn, rear ? 0.7 : -0.25))]);
+  }
   if (f.hair === "long" && rear) {
     put(
       head,
@@ -526,34 +542,94 @@ function figure(f: Fig): Layer {
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [x0, y0, x1, y0, x1, y1, x0, y1, x0, y0];
 
-// The floor: a low wooden deck, seen from just above its edge.
-const FLOOR_BACK = 904;
+// The aisle meets one corner of the square. The far corner points to the DJ.
+const FLOOR_BACK = 891;
+const MID = 910;
 const FLOOR_FRONT = 932;
-const deck = [C - 152, FLOOR_BACK, C + 152, FLOOR_BACK, C + 174, FLOOR_FRONT, C - 174, FLOOR_FRONT];
-const deckEdge = rect(C - 174, FLOOR_FRONT, C + 174, 935.4);
-const floor: Layer = {
-  body: fill(deck) + fill(deckEdge),
-  fills: [
-    [WOOD, fill(deck)],
-    [WOOD_DARK, fill(deckEdge)],
-  ],
-  strokes: [
-    line([C - 152, FLOOR_BACK, C + 152, FLOOR_BACK], "mid", 0.3),
-    lines(
-      [
-        [C - 152, FLOOR_BACK, C - 174, FLOOR_FRONT],
-        [C + 152, FLOOR_BACK, C + 174, FLOOR_FRONT],
-      ],
-      "mid",
-      0.2,
-    ),
-    line(deckEdge, "near", 0.3),
-  ],
-};
+const floor = part();
+const parquet = (width: number, depth: number) => [
+  C - width,
+  MID,
+  C,
+  MID - depth,
+  C + width,
+  MID,
+  C,
+  MID + depth,
+  C - width,
+  MID,
+];
+put(floor, WOOD_DARK, [
+  C - 185,
+  MID,
+  C,
+  FLOOR_FRONT,
+  C + 185,
+  MID,
+  C + 185,
+  MID + 3,
+  C,
+  FLOOR_FRONT + 3,
+  C - 185,
+  MID + 3,
+]);
+put(floor, WOOD, [C - 185, MID, C, FLOOR_BACK, C + 185, MID, C, FLOOR_FRONT]);
+floor.strokes.push(lines([parquet(154, 17), parquet(75, 8)], "far", 0.09));
+
+for (const x of [-135, -112, -70, -8, 9, 72, 114, 135]) {
+  const front = Math.abs(x) > 30 && Math.abs(x) < 120;
+  floor.fills?.push([TAUPE, fill(ellipse(C + x, front ? 916 : MID, 11, 1.8)), 0.25]);
+}
+
+// Two slatted bars follow the back edges. Their lights lead into the garland.
+const bars = [-1, 1].map((side) => {
+  const bar = part();
+  const x = (u: number) => C + side * u;
+  put(bar, TAUPE, [x(64), 875, x(171), 886, x(171), 907, x(64), 895]);
+  for (let i = 0; i < 17; i++) {
+    const u = 69 + i * 6;
+    const y = 876 + (u - 64) * 0.106;
+    bar.strokes.push(line([x(u), y + 3, x(u), y + 18], "far", 0.05));
+  }
+  put(bar, WOOD, [x(59), 871, x(168), 882, x(176), 887, x(64), 876]);
+  for (let i = 0; i < 7; i++) {
+    const u = 71 + i * 15;
+    const y = 873 + (u - 64) * 0.106;
+    if (i % 2 === 0) {
+      put(
+        bar,
+        OLIVE,
+        [
+          x(u - 2),
+          y,
+          x(u - 2),
+          y - 6,
+          x(u - 1),
+          y - 7,
+          x(u - 1),
+          y - 10,
+          x(u + 1),
+          y - 10,
+          x(u + 1),
+          y - 7,
+          x(u + 2),
+          y - 6,
+          x(u + 2),
+          y,
+        ],
+        "far",
+      );
+    } else {
+      put(bar, WHITE, rect(x(u - 1.6), y - 6, x(u + 1.6), y), "far");
+      dot(bar, MUSTARD, ellipse(x(u), y - 7.5, 1.3, 1.9));
+    }
+  }
+  return bar;
+});
 
 // The DJ, on a platform a little up the slope, behind the middle of the floor.
 const DJ_X = C;
-const STAGE = 878;
+const STAGE = 872;
 const riser = rect(DJ_X - 44, STAGE, DJ_X + 44, FLOOR_BACK - 1);
 const boxes = [rect(DJ_X - 43, STAGE - 36, DJ_X - 28, STAGE - 1), rect(DJ_X + 28, STAGE - 36, DJ_X + 43, STAGE - 1)];
 // Each speaker: a cone that thumps on the beat, and rings of sound that spread up and away from it.
@@ -596,7 +672,7 @@ const stage: Layer = {
 };
 // One hand on the headphones, one on the decks: nothing above the head, so the booth stays low.
 const dj = figure({
-  x: DJ_X,
+  x: DJ_X - 9,
   gy: STAGE,
   h: 48,
   kind: "suit",
@@ -632,7 +708,7 @@ const mixer = [DJ_X - 3.5, STAGE - 24.5, DJ_X - 3.5, STAGE - 29, DJ_X + 3.5, STA
 const decks: Layer = {
   body: fill(booth),
   fills: [
-    [RED, fill(booth)],
+    [RED, fill(booth), 0.63],
     [BARK, fill(lip)],
     ...platters.map((pl): Fill => [BARK, fill(pl)]),
     [SLATE, fill(mixer)],
@@ -647,7 +723,7 @@ const decks: Layer = {
   ],
 };
 
-// A round dinner table on the snow beside the floor: two guests behind it, one at each side.
+// The ends of the angled banquet tables, with a floral centrepiece on each.
 type Seat = "suit" | "bun" | "long";
 const GROUND = 929;
 let seated = 0;
@@ -783,7 +859,8 @@ function table(tx: number, behind: [Seat, Seat], sides: [Seat, Seat] | [], only:
     if (kind === "bun") dot(sit, who.hc, ellipse(hx + s * 2.6, hy - 2.8, 1.5, 1.4));
   });
 
-  const round = ellipse(tx, top, 22, 3.2);
+  const reach = tx < C ? -14 : 14;
+  const surface = [tx - 22, top, tx - 22 + reach, top - 5, tx + 22 + reach, top - 5, tx + 22, top, tx - 22, top];
   const cloth = [tx - 22, top, tx - 24.5, gy - 2.5, tx + 24.5, gy - 2.5, tx + 22, top];
   const flowers = [
     ellipse(tx - 2.6, top - 4, 2.1, 2),
@@ -792,10 +869,11 @@ function table(tx: number, behind: [Seat, Seat], sides: [Seat, Seat] | [], only:
   ];
   const tbl: Layer = {
     only,
-    body: fill(cloth) + fill(round) + flowers.map(fill).join(""),
+    body: fill(cloth) + fill(surface) + flowers.map(fill).join(""),
     fills: [
+      [TAUPE, fill(ellipse(tx, gy - 1, 38, 2.6)), 0.19],
       [WHITE, fill(cloth)],
-      [WHITE, fill(round)],
+      [WHITE, fill(surface)],
       [FOLIAGE, fill(flowers[0])],
       [ROSE, fill(flowers[1])],
       [RED, fill(flowers[2])],
@@ -838,10 +916,15 @@ function table(tx: number, behind: [Seat, Seat], sides: [Seat, Seat] | [], only:
         "far",
         0.15,
       ),
-      blobs([round], "near", 0.05),
+      line(surface, "near", 0.08),
       blobs(flowers, "near", 0.04),
     ],
   };
+  for (const side of [-1, 1]) {
+    const x = tx + side * 12;
+    tbl.strokes.push(line([x, top - 4, x, top - 13], "mid", 0.15));
+    tbl.fills?.push([AMBER, fill(ellipse(x, top - 15, 1.45, 2.8))]);
+  }
   return [sit, tbl];
 }
 const tables: Layer[] = [
@@ -860,8 +943,8 @@ const snow: Layer = {
   strokes: [
     lines(
       [
-        [C - 700, 930.6, C - 174, 931],
-        [C + 174, 931, C + 700, 930.6],
+        [C - 700, 930.6, C - 34, 931],
+        [C + 34, 931, C + 700, 930.6],
       ],
       "near",
       0.2,
@@ -871,9 +954,8 @@ const snow: Layer = {
 
 // The guests stand in a ring round the two of them: those behind face us, those at the ends are
 // side on, and those in front have their backs to us, with a gap left so we can see the middle.
-const MID = 921;
-const RING_BACK = 911;
-const RING_FRONT = 929;
+const RING_BACK = 903;
+const RING_FRONT = 921;
 const half = BEAT;
 const dancers: Layer[] = [
   // Behind.
@@ -990,14 +1072,15 @@ const dancers: Layer[] = [
   figure({
     x: C + 9,
     gy: MID,
-    h: 51,
+    h: 58,
     kind: "suit",
     face: "left",
-    c: BLACK,
+    c: NAVY,
+    hair: "short",
     skin: SKIN[1],
     hc: HAIR[1],
-    armL: { to: [C - 4.5, MID - 29] },
-    armR: { to: [C - 0.2, MID - 40.5] },
+    armL: { to: [C - 4.5, MID - 33] },
+    armR: { to: [C - 0.2, MID - 46.5] },
     legL: [8, -2],
     legR: [4, 2],
     lean: -2,
@@ -1007,31 +1090,33 @@ const dancers: Layer[] = [
   figure({
     x: C - 8,
     gy: MID,
-    h: 46,
+    h: 53,
     kind: "gown",
     face: "right",
     c: WHITE,
     skin: SKIN[1],
     hc: HAIR[1],
     hair: "bun",
-    armL: { to: [C + 0.6, MID - 40.5] },
-    armR: { to: [C + 7.5, MID - 41.5] },
+    armL: { to: [C + 0.6, MID - 46.5] },
+    armR: { to: [C + 7.5, MID - 47.5] },
     lean: 2,
-    swish: -0.04,
+    swish: -0.075,
+    flare: 0.25,
     veil: true,
     groove: { s: 1.7, d: 0.7, r: 1, beats: 4 },
   }),
   figure({
     x: C + 9,
     gy: MID,
-    h: 51,
+    h: 58,
     kind: "suit",
     face: "left",
-    c: BLACK,
+    c: NAVY,
+    hair: "short",
     skin: SKIN[1],
     hc: HAIR[1],
-    armL: { to: [C - 4.5, MID - 29] },
-    armR: { to: [C - 0.2, MID - 40.5] },
+    armL: { to: [C - 4.5, MID - 33] },
+    armR: { to: [C - 0.2, MID - 46.5] },
     lean: -2,
     just: "L",
     groove: { s: 1.7, d: 0.7, r: 1, beats: 4 },
@@ -1039,7 +1124,7 @@ const dancers: Layer[] = [
   // In front, backs to us.
   figure({
     x: C - 112,
-    gy: RING_FRONT - 1,
+    gy: RING_FRONT - 4,
     h: 56,
     kind: "suit",
     face: "back",
@@ -1097,7 +1182,7 @@ const dancers: Layer[] = [
   }),
   figure({
     x: C + 114,
-    gy: RING_FRONT - 1,
+    gy: RING_FRONT - 4,
     h: 50,
     kind: "dress",
     face: "back",
@@ -1119,9 +1204,9 @@ const dancers: Layer[] = [
 
 // Fairy lights: a string swagged between two poles at the back corners of the floor, low in the
 // middle so it stays clear of the button above; on wide screens it carries on over the tables.
-const GLOW = "#f3b83f";
-const BULB = "#fbe08a";
-function garland(x0: number, y0: number, x1: number, y1: number, sag: number, only?: "wide"): Layer {
+const GLOW = "#f1a333";
+const BULB = "#fff8d8";
+function garland(x0: number, y0: number, x1: number, y1: number, sag: number, only?: "wide", spacing = 11): Layer {
   const at = (t: number): V => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag * 4 * t * (1 - t)];
   const wire: number[] = [];
   for (let i = 0; i <= 16; i++) wire.push(...at(i / 16));
@@ -1130,12 +1215,12 @@ function garland(x0: number, y0: number, x1: number, y1: number, sag: number, on
     ...part(),
     motion: { name: "twinkle", o: [x0, y0], dur: BEAT * 3, delay: -g * BEAT * 2, alt: true },
   }));
-  const count = Math.round(Math.abs(x1 - x0) / 11);
+  const count = Math.round(Math.abs(x1 - x0) / spacing);
   for (let i = 1; i < count; i++) {
     const [bx, by] = at(i / count);
     const set = sets[i % 3];
-    set.fills?.push([GLOW, fill(ellipse(bx, by + 2.6, 4.4, 4.4)), 0.3]);
-    dot(set, BULB, ellipse(bx, by + 2.6, 1.5, 1.8), "far", 0.03);
+    set.fills?.push([GLOW, fill(ellipse(bx, by + 4, 9, 9)), 0.13], [GLOW, fill(ellipse(bx, by + 4, 5, 5)), 0.37]);
+    dot(set, BULB, ellipse(bx, by + 4, 2, 2.5), "far", 0.1);
   }
   return { body: "", strokes: [curve(wire, "far", 0.1)], only, kids: sets };
 }
@@ -1162,6 +1247,7 @@ const lights: Layer[] = [
   garland(C - 398, 813, C - 144, 801, 13, "wide"),
   garland(C + 144, 801, C + 398, 813, 13, "wide"),
   garland(C - 144, 801, C + 144, 801, 16),
+  garland(C - 144, 801, C + 144, 801, 4, undefined, 15),
 ];
 
-export const PARTY: Layer[] = [...lights, stage, dj, decks, snow, floor, ...tables, ...dancers];
+export const PARTY: Layer[] = [...lights, stage, dj, decks, snow, floor, ...bars, ...tables, ...dancers];

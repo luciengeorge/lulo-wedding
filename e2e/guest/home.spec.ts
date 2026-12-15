@@ -33,6 +33,7 @@ test.describe("a guest who found their name", () => {
     await expect(page.getByText("Welcome, Rae & Cherif")).toBeVisible();
     const section = schedule(page);
     await expect(section.getByRole("heading", { name: "The weekend" })).toBeVisible();
+    await expect(section.locator("video, img")).toHaveCount(0);
     await expect(section.getByRole("heading", { name: /Brunch/ })).toBeVisible();
     await expect(section.getByRole("heading", { name: /Pre-wedding/ })).toHaveCount(0);
     expect((await backend.activity("e2e-home-lookup")).visits).toEqual([{ source: "lookup" }]);
@@ -71,24 +72,21 @@ test.describe("any guest", () => {
     await expect(page.locator('#stay img[src^="/art/hotel/"]')).toBeAttached();
   });
 
-  /**
-   * The hero opens into a scroll-through of the venue, where the device can draw
-   * it. That is not tested here: whether a test machine has a graphics card is
-   * not something a test should turn on. What must hold everywhere is that
-   * asking for less motion leaves the plain page, one screen of hero and no more.
-   */
   test("who asked for less motion gets the plain hero, with the sections straight under it", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await asWeddingGuest(page);
 
     const story = page.locator(".lulo-story");
-    await expect(story).not.toHaveAttribute("data-active");
+    await expect(story).toHaveAttribute("data-film", "rest");
     const { height, screen } = await story.evaluate((element) => ({
       height: element.getBoundingClientRect().height,
       screen: window.innerHeight,
     }));
     expect(height).toBeLessThanOrEqual(screen);
-    await expect(page.getByRole("navigation", { name: "On this page" })).toBeInViewport();
+    const nav = page.getByRole("navigation", { name: "On this page" });
+    await expect(nav).toBeInViewport();
+    await nav.getByRole("link", { name: "Schedule" }).click();
+    await expect(schedule(page)).toBeInViewport();
   });
 
   test("shows what is not confirmed yet as such", async ({ page }) => {
@@ -127,6 +125,7 @@ test.describe("a party whose invitation this device has opened", () => {
 
     const section = schedule(page);
     await expect(section.getByRole("heading", { name: "The weekend" })).toBeVisible();
+    await expect(section.locator("video, img")).toHaveCount(0);
     await expect(section.getByRole("listitem")).toHaveCount(3);
     await expect(section.getByRole("heading", { name: /Pre-wedding/ })).toBeVisible();
     await expect(section.getByRole("heading", { name: /Brunch/ })).toBeVisible();

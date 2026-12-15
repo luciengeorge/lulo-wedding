@@ -408,8 +408,7 @@
  * which case width decides. The party sits under the type, so on a short screen
  * it shrinks with the height, down to 120px: under about 520px tall on a phone
  * (200svh - 520px), and sooner on desktop (300svh - 1550px), whose type is
- * bigger. The desktop hero's type is sized off --hero-u, 1% of the screen's
- * height. */
+ * bigger. Scale the desktop type to the available cover height. */
 .lulo-hero {
   --scene-party: min(139.2vw, 68.6svh - 36px, max(344svh - 1981px, 45svh));
   --scene-lift: calc(var(--scene-party) * 0.897);
@@ -418,7 +417,7 @@
 
 @media (min-width: 64rem), (min-aspect-ratio: 13/10) {
   .lulo-hero {
-    --scene-lift: min(100svh - var(--jump-h), 60.6vw + 80px);
+    --scene-lift: min(var(--cover-h), 60.6vw + 80px);
     --scene-party: min(var(--scene-lift), max(120px, 200svh - 520px));
     --scene-bleed: 80px;
   }
@@ -426,7 +425,7 @@
 
 @media (min-width: 64rem) {
   .lulo-hero {
-    --hero-u: min(1svh, 10px);
+    --hero-u: min(calc(var(--cover-h) / 93), 10px);
     --scene-party: min(var(--scene-lift), max(120px, 300svh - 1550px));
   }
 }
@@ -485,41 +484,78 @@
   }
 }
 
-/* The story the hero opens into (src/components/wedding/story). Until its
- * script has switched it on, with `data-active`, none of this shows and the
- * hero is the whole of it. Switched on, the block is several screens tall and
- * its stage pins to the top, so scrolling plays the story instead of moving
- * the page. The jump bar holds to the foot of the screen meanwhile. */
-.lulo-story-stage {
-  position: sticky;
-  top: 0;
-  overflow: hidden;
+/* Keep the first hint of the schedule visible. The drawing and the film share one footprint. */
+.lulo-story {
+  --cover-h: calc(100svh - var(--jump-h) - clamp(56px, 11svh, 108px));
+  --story-night: rgb(20 15 26 / 0.6);
 }
 
-/* As long as this guest's story is: set by story.tsx. */
-.lulo-story[data-active] {
-  height: var(--story-length, 760svh);
+@media (max-height: 680px) {
+  .lulo-story {
+    --cover-h: calc(100svh - var(--jump-h));
+  }
 }
 
-.lulo-story video {
+.lulo-story video,
+.lulo-story-captions {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  pointer-events: none;
+}
+
+.lulo-story video {
   object-fit: cover;
   opacity: 0;
-  pointer-events: none;
+  transition: opacity 450ms ease;
 }
 
-.lulo-story-captions {
-  display: none;
+.lulo-story-cover {
+  transition:
+    opacity 400ms ease,
+    visibility 0s;
 }
 
-.lulo-story[data-active] .lulo-story-captions {
-  position: absolute;
-  inset: 0;
-  display: block;
-  pointer-events: none;
+.lulo-story-cover[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 450ms ease,
+    visibility 0s 450ms;
+}
+
+.lulo-story:is([data-film="playing"], [data-film="paused"]) video {
+  opacity: 1;
+}
+
+.lulo-watch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: min(2.4svh, 20px);
+  font: 500 clamp(18px, 2.4svh, 22px) var(--font-display);
+  cursor: pointer;
+}
+
+.lulo-watch span {
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+
+.lulo-watch:hover span {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+.lulo-watch:disabled {
+  cursor: progress;
+}
+
+#schedule {
+  padding-top: clamp(24px, 4svh, 44px);
 }
 
 .lulo-story-captions::after {
@@ -566,141 +602,25 @@
   color: #f6c98a;
 }
 
-/* The film's buttons (player.ts), top right of the stage: a round one that
- * plays and pauses, with how far the film has got drawn round its edge, and a
- * quiet Skip beside it. What they show follows `data-film` on the stage. */
 .lulo-story-controls {
-  --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
-  display: none;
-}
-
-.lulo-story-stage[data-film] .lulo-story-controls {
   position: absolute;
-  top: clamp(12px, 2.4svh, 24px);
-  right: clamp(12px, 2.5vw, 32px);
-  z-index: 20;
+  inset: clamp(12px, 2.4svh, 24px) clamp(12px, 2.5vw, 32px) auto auto;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--color-faded);
-  /* A little of the paper round the words, so they read over the drawing. */
-  text-shadow:
-    0 0 2px var(--color-paper),
-    0 0 12px var(--color-paper);
-  /* Last on to the hero, after the names; the delay is set by player.ts. */
-  animation: lulo-story-controls-in 900ms ease-out var(--story-controls-in, 0ms) backwards;
-  transition: color 600ms ease;
-}
-
-@keyframes lulo-story-controls-in {
-  from {
-    opacity: 0;
-  }
-}
-
-/* The couple's own bar sits in the same corner of the hero. */
-.lulo-story-stage:has([data-admin-bar]) .lulo-story-controls {
-  top: 72px;
-}
-
-/* Hidden, not removed: coming back from the end must not play the entrance again. */
-.lulo-story-stage[data-film="end"] .lulo-story-controls {
-  visibility: hidden;
-}
-
-.lulo-story-skip,
-.lulo-story-toggle {
-  display: flex;
-  height: 44px;
-  align-items: center;
-  border-radius: 22px;
-  /* A button does not take these from around it. */
-  letter-spacing: inherit;
-  text-shadow: inherit;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-:is(.lulo-story-skip, .lulo-story-toggle):focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-/* Skip has nothing to skip until the film is under way. */
-.lulo-story-skip {
   gap: 8px;
-  padding-inline: 12px;
-  visibility: hidden;
-  opacity: 0;
-  transition:
-    opacity 200ms ease,
-    visibility 0s 200ms,
-    color 160ms ease;
+  color: var(--color-paper);
+  font: 500 17px var(--font-display);
 }
 
-.lulo-story-skip svg {
-  transition: translate 200ms var(--ease-press);
-}
-
-.lulo-story-stage:is([data-film="playing"], [data-film="paused"]) .lulo-story-skip {
-  visibility: visible;
-  opacity: 1;
-  transition-delay: 0s;
-}
-
-.lulo-story-toggle {
-  position: relative;
-}
-
-/* "Play the story" on the hero, where nothing says yet what there is to play.
- * It hangs off the button's left, over the place Skip takes once the film runs. */
-.lulo-story-first {
-  position: absolute;
-  right: 100%;
-  margin-right: 14px;
-  visibility: hidden;
-  white-space: nowrap;
-  opacity: 0;
-  transition:
-    opacity 200ms ease,
-    visibility 0s 200ms,
-    color 160ms ease;
-}
-
-@media (min-width: 40rem) {
-  .lulo-story-stage[data-film="rest"] .lulo-story-first {
-    visibility: visible;
-    opacity: 1;
-    transition-delay: 0s;
-  }
-}
-
-.lulo-story-stage[data-film="playing"] .lulo-story-says-play,
-.lulo-story-stage:not([data-film="playing"]) .lulo-story-says-pause {
-  display: none;
-}
-
-.lulo-story-disc {
+.lulo-story-controls button {
   position: relative;
   display: grid;
-  width: 44px;
+  min-width: 44px;
   height: 44px;
   place-items: center;
-  border-radius: 50%;
-  background: rgb(249 241 229 / 0.8);
-  /* A hairline of the ink, which the ring then draws over as the film runs. */
-  box-shadow: inset 0 0 0 1px rgb(155 13 23 / 0.26);
-  color: var(--color-ink);
+  border-radius: 22px;
+  cursor: pointer;
+  background: var(--story-night);
   backdrop-filter: blur(6px);
-  transition:
-    scale 160ms var(--ease-press),
-    background-color 200ms ease,
-    box-shadow 200ms ease,
-    color 600ms ease;
-}
-
-.lulo-story-toggle:active .lulo-story-disc {
-  scale: 0.94;
 }
 
 .lulo-story-ring {
@@ -710,73 +630,16 @@
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
-}
-
-.lulo-story-ring circle {
   stroke-dasharray: 1 2;
-  stroke-dashoffset: 1.002;
+  stroke-dashoffset: calc(1 - var(--progress, 0));
+  transition: stroke-dashoffset 250ms linear;
 }
 
-/* Both icons sit in the one place; the one that does not apply steps back. */
-.lulo-story-icon {
-  width: 12px;
-  height: 12px;
-  grid-area: 1 / 1;
-  fill: currentColor;
-  transition:
-    opacity 160ms ease,
-    scale 160ms var(--ease-press),
-    filter 160ms ease;
-}
-
-/* A triangle looks centred a little right of where its box is. */
-.lulo-story-icon-play {
-  translate: 1px 0;
-}
-
-.lulo-story-stage[data-film="playing"] .lulo-story-icon-play,
-.lulo-story-stage:not([data-film="playing"]) .lulo-story-icon-pause {
-  scale: 0.7;
-  opacity: 0;
-  filter: blur(2px);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .lulo-story-skip:hover,
-  .lulo-story-toggle:hover .lulo-story-first {
-    color: var(--color-ink);
-  }
-
-  .lulo-story-skip:hover svg {
-    translate: 0 2px;
-  }
-
-  .lulo-story-toggle:hover .lulo-story-disc {
-    background: var(--color-paper);
-    box-shadow: inset 0 0 0 1px rgb(155 13 23 / 0.6);
-  }
-}
-
-.lulo-story-stage[data-night] .lulo-story-controls {
-  color: rgb(249 241 229 / 0.82);
-  text-shadow:
-    0 0 2px #0d101d,
-    0 0 12px #0d101d;
-}
-
-.lulo-story-stage[data-night] .lulo-story-disc {
-  background: rgb(20 15 26 / 0.5);
-  box-shadow: inset 0 0 0 1px rgb(249 241 229 / 0.26);
-  color: #f6c98a;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .lulo-story-stage[data-night] .lulo-story-skip:hover {
-    color: var(--color-paper);
-  }
-
-  .lulo-story-stage[data-night] .lulo-story-toggle:hover .lulo-story-disc {
-    background: rgb(20 15 26 / 0.72);
-    box-shadow: inset 0 0 0 1px rgb(246 201 138 / 0.7);
+@media (prefers-reduced-motion: reduce) {
+  .lulo-story video,
+  .lulo-story-cover,
+  .lulo-story-cover[inert],
+  .lulo-story-caption {
+    transition: none;
   }
 }
