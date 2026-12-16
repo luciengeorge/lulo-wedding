@@ -483,9 +483,9 @@
   }
 }
 
-/* The invitation and nav fill the viewport together, including the preview banner when present. */
+/* Fill the first screen with the invitation and nav. Keep their height stable as the browser toolbar hides. */
 .lulo-invitation {
-  --cover-h: calc(100dvh - var(--jump-h));
+  --cover-h: calc(100svh - var(--jump-h));
   min-height: var(--cover-h);
 }
 
