@@ -46,7 +46,10 @@ export function showTo<T extends Tagged>(items: readonly T[], invited: readonly 
     }));
 }
 
-export type FaqBlock = { type: "paragraph"; text: string } | { type: "list"; items: readonly string[] };
+export type FaqBlock =
+  | { type: "paragraph"; text: string }
+  | { type: "list"; items: readonly string[] }
+  | { type: "taxi" };
 
 export type Faq = Tagged & { question: string; answer: readonly FaqBlock[] };
 

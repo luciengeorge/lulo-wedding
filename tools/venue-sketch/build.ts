@@ -21,7 +21,9 @@ import {
   EMPTY_TOW,
   LEFT,
   LEFT_FRONT,
+  type Lift,
   RIGHT,
+  spokes,
   TK,
   VIEW,
 } from "./slope.ts";
@@ -87,7 +89,7 @@ function rideFrames(name: string, top: number) {
     const opacity = i === 0 || i === 12 ? "opacity:0;" : "";
     css += `${+(p * 100).toFixed(2)}%{${opacity}transform:scale(${(1 / (1 + k * p)).toFixed(3)})}`;
   }
-  return `${css}3%{opacity:1}95%{opacity:1}}`;
+  return `${css}3%{opacity:1}95%{opacity:1}}@keyframes turn{to{transform:rotate(1turn)}}`;
 }
 
 function rides(
@@ -108,6 +110,15 @@ function rides(
   return out;
 }
 
+/** The uphill cable pulls opposite sides of the two wheels. Only the spokes turn. */
+function driveWheel(lift: Lift, radius: number, seconds: number, start: number) {
+  const [x, y] = lift.up;
+  const cx = (x + lift.down[0]) / 2;
+  const direction = x > cx ? "reverse" : "normal";
+  const [d] = draw([spokes(radius, start)], 47);
+  return `<g transform="translate(${cx} ${y}) scale(1 .19)"><path class="mv" style="stroke-width:3.4;animation:turn ${seconds}s linear infinite ${direction}" d="${d}"/></g>`;
+}
+
 function chairlift(variant: Variant) {
   const chair = (body: string, strokes: Stroke[], seed: number, at: [number, number]) =>
     `<g transform="translate(${at[0] - 30} ${at[1]})"><path class="wash" fill="#a03732" d="${body}"/>${paths(strokes, seed, variant)}</g>`;
@@ -115,6 +126,7 @@ function chairlift(variant: Variant) {
     foothills(false, variant === "wide") +
     '<path class="wash" fill="#b86645" style="fill-opacity:.52" d="M418 411l16 -10 17 10zM455 405l22 -15 21 15zM504 414l15 -10 15 10z"/>' +
     paths(RIGHT, 17, variant) +
+    driveWheel(CH, 41, 6, 15) +
     rides(CH.vp, "ride", 64, 8, chair(CHAIR_DOWN_BODY, CHAIR_DOWN, 7, CH.down), true, 0.5) +
     rides(CH.vp, "ride", 64, 8, chair(CHAIR_UP_BODY, CHAIR_UP, 5, CH.up), false, 0.2)
   );
@@ -128,7 +140,8 @@ function teleski(variant: Variant) {
     paths(LEFT, 23, variant) +
     rides(TK.vp, "ride", 56, 7, tow, true, 0.4) +
     rides(TK.vp, "ride", 56, 7, `<g transform="translate(${TK.up[0] - TK.down[0]} 0)">${tow}</g>`, false, 0.62) +
-    paths(LEFT_FRONT, 29, variant)
+    paths(LEFT_FRONT, 29, variant) +
+    driveWheel(TK, 38, 5, 20)
   );
 }
 

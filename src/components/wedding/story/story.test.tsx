@@ -38,7 +38,7 @@ it.each(["Escape", "Back"])("returns focus to the invitation when %s closes the 
       <WatchStory />
     </Story>,
   );
-  const watch = screen.getByRole("button", { name: "Watch our story" });
+  const watch = screen.getByRole("button", { name: "Experience the weekend" });
   fireEvent.click(watch);
   await waitFor(() => expect(screen.getByRole("button", { name: "Pause story" })).toHaveFocus());
   if (action === "Escape") fireEvent.keyDown(window, { key: "Escape" });
@@ -62,7 +62,7 @@ it("allows keyboard and slider travel within the invited cut", async () => {
       <WatchStory />
     </Story>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Watch our story" }));
+  fireEvent.click(screen.getByRole("button", { name: "Experience the weekend" }));
   const toggle = await screen.findByRole("button", { name: "Pause story" });
   const route = screen.getByRole("slider", { name: "Story position" });
   expect(route).toHaveAttribute("max", "11");

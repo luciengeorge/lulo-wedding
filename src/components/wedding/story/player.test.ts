@@ -172,14 +172,14 @@ describe("leaving the scene", () => {
     expect(state).toBe("paused");
   });
 
-  it("returns to the schedule at the end of the invited route", async () => {
+  it("leaves the invitation in place when the film ends", async () => {
     mount();
     await player.play();
     player.seek(10.8);
     player.toggle();
     await vi.advanceTimersByTimeAsync(600);
-    expect(schedule.scrollIntoView).toHaveBeenCalledOnce();
-    expect(schedule).toHaveFocus();
+    expect(schedule.scrollIntoView).not.toHaveBeenCalled();
+    expect(schedule).not.toHaveFocus();
     expect(state).toBe("rest");
   });
 

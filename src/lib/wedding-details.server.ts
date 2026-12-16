@@ -62,6 +62,15 @@ export const TRAVEL_NOTES: readonly TravelNote[] = [
 
 export const FAQS: readonly Faq[] = [
   {
+    question: "Can I bring a plus-one?",
+    answer: [
+      {
+        type: "paragraph",
+        text: "Space is limited, so we can only welcome the guests included in your invitation. Thank you for understanding.",
+      },
+    ],
+  },
+  {
     question: "What's the weather like in July?",
     answer: [
       {
@@ -86,10 +95,8 @@ export const FAQS: readonly Faq[] = [
         type: "paragraph",
         text: "For your convenience, we have arranged shuttle services between the InterContinental Mzaar Hotel and the wedding venue.",
       },
-      {
-        type: "paragraph",
-        text: "Alternatively, if you prefer to book a taxi, you can contact Snow Taxi at +961 3 583 068 / +961 3 065 131 / +961 76 583 068 and for guests driving to the venue, valet parking will be available on-site.",
-      },
+      { type: "taxi" },
+      { type: "paragraph", text: "Valet parking will also be available on-site." },
     ],
   },
   {

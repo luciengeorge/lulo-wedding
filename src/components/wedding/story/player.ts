@@ -80,7 +80,7 @@ export function createPlayer(
     x += (aimX - x) * ease;
     y += (aimY - y) * ease;
     const next = state === "playing" ? time + dt : time;
-    if (next >= duration) return schedule();
+    if (next >= duration) return close();
     try {
       if (!draw(next, clock, x, y, dt)) return invalidate();
     } catch {
@@ -96,13 +96,6 @@ export function createPlayer(
     stage.style.setProperty("--progress", String(time / duration));
     position(time);
     if (state === "playing" || Math.abs(x - aimX) + Math.abs(y - aimY) > 0.002) invalidate();
-  }
-
-  function schedule() {
-    close();
-    const target = document.getElementById("schedule");
-    target?.scrollIntoView({ behavior: reduced.matches ? "instant" : "smooth" });
-    target?.focus({ preventScroll: true });
   }
 
   async function play(automatic = false) {

@@ -309,6 +309,27 @@ function Item({
   );
 }
 
+function TaxiContact() {
+  return (
+    <p className={body}>
+      Alternatively, if you prefer to book a taxi, you can contact{" "}
+      <strong className="font-semibold">{TAXI.name}</strong> at{" "}
+      {TAXI.numbers.map((number, index) => (
+        <Fragment key={number}>
+          {index > 0 ? " / " : null}
+          <a
+            href={telHref(number)}
+            className="whitespace-nowrap text-ink underline decoration-amber underline-offset-4"
+          >
+            {number}
+          </a>
+        </Fragment>
+      ))}
+      .
+    </p>
+  );
+}
+
 function Travel({ events, notes }: { events: readonly ScheduleEvent[]; notes: readonly ShownTravelNote[] }) {
   const withShuttle = events.filter((event) => event.shuttle);
   const onlyWedding = withShuttle.length === 1 && withShuttle[0]?.key === "wedding";
@@ -367,22 +388,7 @@ function Travel({ events, notes }: { events: readonly ScheduleEvent[]; notes: re
           </p>
         </Item>
         <Item title="Taxi">
-          <p className={body}>
-            Alternatively, if you prefer to book a taxi, you can contact{" "}
-            <strong className="font-semibold">{TAXI.name}</strong> at{" "}
-            {TAXI.numbers.map((number, index) => (
-              <Fragment key={number}>
-                {index > 0 ? " / " : null}
-                <a
-                  href={telHref(number)}
-                  className="whitespace-nowrap text-ink underline decoration-amber underline-offset-4"
-                >
-                  {number}
-                </a>
-              </Fragment>
-            ))}
-            .
-          </p>
+          <TaxiContact />
         </Item>
         {notes.map((note) => (
           <Item key={note.title} title={note.title} onlyFor={note.onlyFor}>
@@ -482,6 +488,8 @@ function Stay() {
 
 function FaqAnswerBlock({ block }: { block: FaqBlock }) {
   switch (block.type) {
+    case "taxi":
+      return <TaxiContact />;
     case "paragraph":
       return <p className={body}>{block.text}</p>;
     case "list":
