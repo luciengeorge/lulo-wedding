@@ -259,7 +259,13 @@ void main(){
     party+=vec3(.82,.36,.15)*shone+.17*vec3(.46,.51,1.)*exp(-length(p.xy-vec2(3.2,-2.))*.61);
     party*=.72+.28*sh;
    }
-   if(kind==10.)party=vec3(4.,2.8,1.88);
+   if(kind==10.){
+    // Light the far side of the sphere. A little earthshine keeps the outline for the cut to the plate.
+    float phase=dot(N,normalize(vec3(-.52,.84,-.23)));
+    vec3 silver=vec3(1.04,1.29,1.63)*(.76+.34*sat(phase));
+    vec3 earthshine=vec3(.027,.019,.074)+vec3(.018,.016,.033)*sat(-phase);
+    party=mix(earthshine,silver,smoothstep(-.05,.09,phase));
+   }
    if(kind==3.||kind==8.||kind==15.)party=vec3(6.,3.27,1.41);
    if(kind==14.)party=vec3(2.1,1.07,.46)*(.86+.31*sin(clock*3.1+p.y*5.12));
    if(info.w>.62&&info.w<1.&&kind!=14.)party+=vec3(.62,.27,.12);
@@ -313,6 +319,8 @@ void main(){
    if(kind==10.||kind==14.||kind==15.)fog*=.08;
  }
  rgb=mix(rgb,mist,fog*.79);
+ // Paint the moon at the same depth as its patch of sky.
+ if(chapter==4.&&kind==10.)dst=147.;
  gl_FragColor=vec4(rgb,dst);
 }
 `;
@@ -323,6 +331,9 @@ varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}
 
 export const sky = /* glsl */ `
 varying vec2 coord;uniform vec3 direction,across,upward;uniform float chapter,night,day;
+float star(vec2 p){
+ return 1.-smoothstep(.0003,.0023,length(p));
+}
 void main(){
  vec3 dir=normalize(direction+across*(coord.x-.5)+upward*(coord.y-.5));
  float v=dir.z;
@@ -344,7 +355,11 @@ void main(){
   vec3 dusk=mix(vec3(.157,.044,.074),vec3(.012,.012,.066),smoothstep(.03,.38,v));
   dusk=mix(dusk,vec3(.003,.004,.023),smoothstep(.35,.68,v));
   float moon=distance(dir,normalize(vec3(47.,132.,54.)-cameraPosition));
-  c=mix(c,dusk+vec3(.087,.054,.041)*exp(-17.*moon),night);
+  vec2 sky=dir.xz-vec2(.32,.265);
+  float stars=star(sky-vec2(.054,.039))+.54*star(sky-vec2(.072,.02))+.82*star(sky+vec2(.076,.008));
+  stars+=.44*star(sky+vec2(.042,-.051))+.72*star(sky-vec2(.082,-.036));
+  dusk+=vec3(.79,.93,1.13)*stars;
+  c=mix(c,dusk+vec3(.028,.042,.12)*exp(-19.*moon),night);
   // Keep a pool of indigo around the moon. The rest of the sky is paper.
   depth-=night*33.*(1.-smoothstep(.065,.32,moon));
  }
@@ -478,7 +493,6 @@ void main(){
  float distanceToRim=length(offset)+brush+.25*farAway+.24*nearby-.16*pencil;
  float fill=1.-smoothstep(.47,1.06,distanceToRim+.13*(fleck-.5));
  fill*=1.-smoothstep(149.,179.,base.a);
- if(chapter==4.&&base.a>154.&&base.r>1.)fill=max(fill,1.-smoothstep(.59,1.02,length(offset)));
  float fringe=4.*fill*(1.-fill);
  float hatch=smoothstep(.7,.94,.5+.5*sin(dot(gl_FragCoord.xy,vec2(1.11,1.39))+2.*fleck));
  float entrance=smoothstep(.002,.29,progress)*(1.-closing);
