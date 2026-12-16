@@ -10,12 +10,11 @@
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
-/* A short screen below desktop width: a very short phone, or a wide one under
-   640px tall (a phone on its side, an unfolded iPhone Duo). The hero's welcome
+/* A very short screen, or a landscape phone under 640px tall. The welcome
    goes on one line, the names shrink and the jump bar slims, so the whole
    venue sketch still fits under the save-the-date. */
 @custom-variant compact {
-  @media (width < 64rem) and (max-height: 500px) {
+  @media (max-height: 500px) {
     @slot;
   }
   @media (width < 64rem) and (min-aspect-ratio: 13/10) and (max-height: 639px) {
@@ -399,7 +398,7 @@
  * about 660px tall the room under the RSVP button runs out faster than either,
  * so it shrinks with the screen (45svh), as the hero's type does. Between those,
  * 344svh - 1981px carries it smoothly up to full size. The lifts are drawn a
- * little smaller than the party, with each base mast 58px in from its edge.
+ * little smaller than the party, with each base mast up to 58px in from its edge.
  *
  * Wide screens, and any screen wider than 13:10 (a phone on its side, an
  * unfolded iPhone Duo): the wide drawings, with the crest, the dinner tables and
@@ -412,14 +411,14 @@
 .lulo-hero {
   --scene-party: min(139.2vw, 68.6svh - 36px, max(344svh - 1981px, 45svh));
   --scene-lift: calc(var(--scene-party) * 0.897);
-  --scene-bleed: calc(var(--scene-lift) * 0.3526 - 58px);
+  --scene-bleed: calc(var(--scene-lift) * 0.3526 - min(58px, 14vw));
 }
 
 @media (min-width: 64rem), (min-aspect-ratio: 13/10) {
   .lulo-hero {
     --scene-lift: min(var(--cover-h), 60.6vw + 80px);
     --scene-party: min(var(--scene-lift), max(120px, 200svh - 520px));
-    --scene-bleed: 80px;
+    --scene-bleed: min(80px, var(--scene-lift) * 0.2);
   }
 }
 
@@ -484,15 +483,10 @@
   }
 }
 
-/* Keep the first hint of the schedule visible. The drawing and the film share one footprint. */
-.lulo-story {
-  --cover-h: calc(100svh - var(--jump-h) - clamp(56px, 11svh, 108px));
-}
-
-@media (max-height: 680px) {
-  .lulo-story {
-    --cover-h: calc(100svh - var(--jump-h));
-  }
+/* The invitation and nav fill the viewport together, including the preview banner when present. */
+.lulo-invitation {
+  --cover-h: calc(100dvh - var(--jump-h));
+  min-height: var(--cover-h);
 }
 
 .lulo-story-world,
@@ -578,8 +572,14 @@
   gap: 10px;
   min-height: 44px;
   margin-top: min(2.4svh, 20px);
-  font: 500 clamp(18px, 2.4svh, 22px) var(--font-display);
+  font: 500 min(5vw, clamp(18px, 2.4svh, 22px)) var(--font-display);
   cursor: pointer;
+}
+
+@variant short {
+  .lulo-watch {
+    margin-top: 0;
+  }
 }
 
 .lulo-watch span {

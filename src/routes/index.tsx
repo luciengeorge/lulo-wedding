@@ -50,11 +50,13 @@ function Home() {
       id="top"
       className="flex min-h-svh w-full flex-col bg-paper [background-image:url('/art/paper-tile.webp')] bg-[length:560px_428px] bg-repeat"
     >
-      {preview ? <PreviewBar name={preview} /> : null}
+      <div className="lulo-invitation flex flex-col">
+        {preview ? <PreviewBar name={preview} /> : null}
+        <Story {...story}>
+          <Hero guest={guest} />
+        </Story>
+      </div>
       <JumpBar />
-      <Story {...story}>
-        <Hero guest={guest} />
-      </Story>
       <InfoSections {...content} />
       <Closing />
     </div>
@@ -64,7 +66,7 @@ function Home() {
 /** Says whose page the couple are looking at, so a preview is never mistaken for their own. */
 function PreviewBar({ name }: { name: string }) {
   return (
-    <div className="flex items-center justify-center gap-4 bg-ink px-4 py-2.5 font-display text-[13px] text-paper">
+    <div className="flex items-center justify-center gap-4 bg-ink px-4 py-2.5 font-display text-[13px] text-paper compact:py-1">
       <p>
         Viewing as <span className="font-semibold">{name}</span>
       </p>
@@ -79,7 +81,7 @@ function Hero({ guest }: { guest: string | null }) {
   const { isAdmin } = Route.useRouteContext();
 
   return (
-    <div className="lulo-hero relative flex min-h-[var(--cover-h)] w-full flex-col overflow-hidden text-ink">
+    <div className="lulo-hero relative flex w-full flex-col overflow-hidden text-ink">
       <VenueSketch />
       <OliveBranch />
 
@@ -90,7 +92,7 @@ function Hero({ guest }: { guest: string | null }) {
           on a short screen the content moves up instead, and below about 660px
           tall the type and gaps shrink with the height (the svh sizes) so the
           whole save-the-date fits. Wide screens: sized off --hero-u. */}
-      <div className="relative z-10 flex min-h-[var(--cover-h)] flex-col items-center justify-center px-6 text-center before:flex-1 after:min-h-[calc(var(--scene-party)*0.147+12px)] after:flex-1 lg:pb-[calc(var(--scene-party)*0.17)] lg:after:min-h-0">
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center before:flex-1 after:min-h-[calc(var(--scene-party)*0.147+12px)] after:flex-1 lg:pb-[calc(var(--scene-party)*0.17)] lg:after:min-h-0">
         {guest ? <Welcome name={guest} /> : null}
         <Monogram className="w-[min(56px,8svh)] lg:w-[calc(var(--hero-u)*9.1)] short:w-[7svh]" />
 
@@ -113,7 +115,7 @@ function Hero({ guest }: { guest: string | null }) {
         </h1>
 
         <p
-          className="lulo-rise mt-[min(32px,4.4svh)] flex items-center gap-[0.42em] font-display text-[length:min(30px,4.3svh)] font-semibold tracking-[0.1em] lg:mt-[calc(var(--hero-u)*3.56)] lg:text-[length:calc(var(--hero-u)*5.1)]"
+          className="lulo-rise mt-[min(32px,4.4svh)] flex items-center gap-[0.42em] font-display text-[length:min(30px,4.3svh)] font-semibold tracking-[0.1em] lg:mt-[calc(var(--hero-u)*3.56)] lg:text-[length:calc(var(--hero-u)*5.1)] short:mt-1"
           style={{ "--rise-delay": "1800ms" } as React.CSSProperties}
         >
           <span>17</span>
@@ -124,7 +126,7 @@ function Hero({ guest }: { guest: string | null }) {
         </p>
 
         <p
-          className="lulo-rise mt-[min(20px,2.8svh)] font-display text-[14px] font-semibold tracking-place lg:mt-[calc(var(--hero-u)*2.2)] lg:text-[19px]"
+          className="lulo-rise mt-[min(20px,2.8svh)] font-display text-[14px] font-semibold tracking-place lg:mt-[calc(var(--hero-u)*2.2)] lg:text-[19px] short:mt-1"
           style={{ "--rise-delay": "2000ms" } as React.CSSProperties}
         >
           FARAYA · LEBANON

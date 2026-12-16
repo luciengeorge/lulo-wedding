@@ -191,16 +191,17 @@ const cable = (L: Lift, near: Point, stops: number[]) =>
   flat([near, ...[...stops].reverse().map((s) => on(L, near, s)), on(L, near, L.top)]);
 
 const chTop = on(CH, [310, 842], CH.top);
-const chWheel: Point = [310, 842];
-const spokes = [15, 75, 135, 195, 255, 315].map((deg) => {
-  const a = (deg * Math.PI) / 180;
-  return [
-    chWheel[0] + Math.cos(a) * 5,
-    chWheel[1] + Math.sin(a) * 1.4,
-    chWheel[0] + Math.cos(a) * 41,
-    chWheel[1] + Math.sin(a) * 8,
-  ];
-});
+/** Draw in the wheel's own plane. The lift projects it to an ellipse after rotation. */
+export function spokes(radius: number, start: number) {
+  return lines(
+    [0, 60, 120, 180, 240, 300].map((deg) => {
+      const a = ((deg + start) * Math.PI) / 180;
+      return [Math.cos(a) * 5, Math.sin(a) * 5, Math.cos(a) * radius, Math.sin(a) * radius];
+    }),
+    "near",
+    0.1,
+  );
+}
 
 export const RIGHT: Stroke[] = [
   // One far dome behind, and birds over it.
@@ -266,7 +267,6 @@ export const RIGHT: Stroke[] = [
   // The departure wheel.
   blobs([ellipse(310, 842, 47.5, 10), ellipse(310, 842, 42, 8.2), ellipse(310, 842, 6, 1.7)], "near", 0.12),
   blobs([ellipse(310, 845.6, 47.5, 10, 0.12, Math.PI - 0.24)], "near", 0.1),
-  lines(spokes, "near", 0.1),
   lines(
     [
       [304, 855, 302.5, 921],
@@ -474,14 +474,6 @@ export const LEFT_FRONT: Stroke[] = [
   // The drive wheel on its mast.
   blobs([ellipse(330, 825, 44, 9), ellipse(330, 825, 39, 7.4), ellipse(330, 825, 5, 1.5)], "near", 0.1),
   blobs([ellipse(330, 828.4, 44, 9, 0.14, Math.PI - 0.28)], "near", 0.08),
-  lines(
-    [0, 60, 120, 180, 240, 300].map((deg) => {
-      const a = ((deg + 20) * Math.PI) / 180;
-      return [330 + Math.cos(a) * 5, 825 + Math.sin(a) * 1.3, 330 + Math.cos(a) * 38, 825 + Math.sin(a) * 7.2];
-    }),
-    "near",
-    0.08,
-  ),
   lines(
     [
       [325.6, 836, 324.4, 923],

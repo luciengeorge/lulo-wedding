@@ -78,15 +78,16 @@ test.describe("any guest", () => {
 
     const story = page.locator(".lulo-story");
     await expect(story).toHaveAttribute("data-film", "rest");
-    const { height, screen } = await story.evaluate((element) => ({
-      height: element.getBoundingClientRect().height,
-      screen: window.innerHeight,
-    }));
-    expect(height).toBeLessThanOrEqual(screen);
     const nav = page.getByRole("navigation", { name: "On this page" });
-    await expect(nav).toBeInViewport();
+    await expect(nav).toBeInViewport({ ratio: 0.99 });
+    expect(await nav.evaluate((bar) => bar.getBoundingClientRect().bottom)).toBeCloseTo(
+      await page.evaluate(() => innerHeight),
+      0,
+    );
+    expect(await schedule(page).evaluate((section) => section.getBoundingClientRect().top >= innerHeight)).toBe(true);
     await nav.getByRole("link", { name: "Schedule" }).click();
     await expect(schedule(page)).toBeInViewport();
+    expect(await nav.evaluate((bar) => bar.getBoundingClientRect().top)).toBeCloseTo(0, 0);
   });
 
   test("shows what is not confirmed yet as such", async ({ page }) => {
@@ -98,11 +99,19 @@ test.describe("any guest", () => {
     await expect(page.getByText("BOOKING DETAILS TO COME")).toBeVisible();
   });
 
-  test("offers the taxi numbers as calls", async ({ page }) => {
+  test("explains plus-ones and offers the same taxi calls in Travel and FAQ", async ({ page }) => {
     await asWeddingGuest(page);
 
-    await expect(page.getByRole("link", { name: "+961 3 583 068" })).toHaveAttribute("href", "tel:+9613583068");
-    await expect(page.getByRole("link", { name: "+961 76 583 068" })).toHaveAttribute("href", "tel:+96176583068");
+    await expect(page.locator("#faq")).toContainText("Can I bring a plus-one?");
+    for (const section of ["#travel", "#faq"]) {
+      const calls = page.locator(`${section} a[href^="tel:"]`);
+      await expect(calls).toHaveCount(3);
+      expect(
+        await calls.evaluateAll((links) =>
+          links.every((link) => link.getAttribute("href") === "tel:" + link.textContent?.replace(/\s/g, "")),
+        ),
+      ).toBe(true);
+    }
   });
 
   /** The bits that used to coax password-only guests into finding their invitation are gone for good. */

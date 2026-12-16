@@ -30,7 +30,13 @@ export function Story({ acts, scenes, lines, children }: Invitation & { children
     if (!canvas.current || !scenes) return;
     const { captions } = timeline(acts);
     let last = -1;
-    const instance = createPlayer(canvas.current, acts, scenes, setState, (time) => {
+    function change(next: Film) {
+      if (next === "rest" && canvas.current?.parentElement?.contains(document.activeElement)) {
+        focus.current = "watch";
+      }
+      setState(next);
+    }
+    const instance = createPlayer(canvas.current, acts, scenes, change, (time) => {
       if (rail.current) {
         rail.current.value = String(time);
       }
@@ -84,8 +90,8 @@ export function Story({ acts, scenes, lines, children }: Invitation & { children
 
   return (
     <ShowingContext value={scenes && state !== "failed" ? { play, loading: state === "loading" } : null}>
-      <div className="lulo-story relative overflow-hidden" data-film={state}>
-        <div className="lulo-story-cover" inert={active}>
+      <div className="lulo-story relative grid flex-auto overflow-hidden" data-film={state}>
+        <div className="lulo-story-cover grid" inert={active}>
           {children}
         </div>
         <canvas ref={canvas} className="lulo-story-world" aria-hidden />
@@ -177,7 +183,7 @@ export function WatchStory() {
       <span className="grid size-7 place-items-center rounded-full border border-ink/50">
         <PlayIcon />
       </span>
-      {showing.loading ? "Loading our story…" : "Watch our story"}
+      {showing.loading ? "Loading…" : "Experience the weekend"}
     </button>
   );
 }
