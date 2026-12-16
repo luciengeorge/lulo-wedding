@@ -89,7 +89,10 @@ void main(){
 
  gl_PointSize=clamp(size.y/715.,.95,2.1)*(1.+1.8*roll.z*roll.z+lift);
  vec3 hue=mix(vec3(.31,.18,.09),sqrt(max(tint.rgb,vec3(0.))),.66);
- if(max(seen.r,max(seen.g,seen.b))>1.38)hue=vec3(1.,.67,.24);
+ if(max(seen.r,max(seen.g,seen.b))>1.38){
+   // Keep moonlit dots silver and the string lights amber.
+   hue=chapter==4.&&seen.b>seen.r?vec3(.82,.91,1.):vec3(1.,.67,.24);
+ }
  hue=mix(hue,mark.z*vec3(1.26,1.,.78),depart);
  if(carry&&gl_Position.w>0.){
    vec2 flow=chapter==5.?paper*.52:chapter==4.?vec2(.19,.09):chapter==3.?vec2(-.035,-.1):-paper*.37;
