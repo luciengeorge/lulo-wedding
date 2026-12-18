@@ -423,6 +423,21 @@ describe("submit: a party coming back to change their reply", () => {
     expect(guestRows.get(other._id)?.firstName).toBe("Rae");
   });
 
+  it("rejects two cards for the same guest before changing either seat", async () => {
+    const a = storedGuest("a");
+    const b = storedGuest("b");
+    const { ctx, guestRows, scheduler } = harness([party], [a, b]);
+    await expect(
+      submit._handler(ctx, {
+        token: TOKEN,
+        declined: false,
+        guests: [card({ guestId: a._id }), card({ guestId: a._id, firstName: "B" })],
+      }),
+    ).rejects.toThrow("out of date");
+    expect(guestsOf(guestRows)).toEqual([a, b]);
+    expect(scheduler.runAfter).not.toHaveBeenCalled();
+  });
+
   it("keeps an email the form no longer asks for", async () => {
     const stored = storedGuest("g1", { email: "rae@example.com" });
     const { ctx, guestRows } = harness([party], [stored]);

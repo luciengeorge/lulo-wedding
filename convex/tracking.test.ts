@@ -170,6 +170,7 @@ describe("sendConfirmation", () => {
     const t = setup();
     const partyId = await insertParty(t, { contactEmail: "rae@example.com" });
 
+    await t.run((ctx) => ctx.db.patch(partyId, { confirmationPending: true }));
     await t.mutation(internal.rsvp.sendConfirmation, { partyId });
 
     const [send] = await t.run((ctx) => ctx.db.query("sends").collect());
@@ -183,6 +184,13 @@ describe("sendConfirmation", () => {
 });
 
 describe("submit", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => {
+      vi.useRealTimers();
+    };
+  });
+
   const reply = (declined: boolean) => ({
     token: PARTY.token,
     declined,
@@ -190,6 +198,28 @@ describe("submit", () => {
     guests: declined
       ? []
       : [{ firstName: "Rae", lastName: "Haddad", isPlusOne: false, preWedding: false, wedding: true, brunch: false }],
+  });
+
+  it("sends just the latest confirmation when two replies land before either job runs", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await t.mutation(api.rsvp.submit, reply(false));
+    await t.mutation(api.rsvp.submit, { ...reply(true), contactEmail: "latest@example.com" });
+
+    await t.mutation(internal.rsvp.sendConfirmation, { partyId });
+    await t.mutation(internal.rsvp.sendConfirmation, { partyId });
+
+    const rows = await t.run((ctx) => ctx.db.query("sends").collect());
+    expect(rows).toMatchObject([{ kind: "receipt", to: "latest@example.com" }]);
+  });
+
+  it("drops a pending confirmation when the latest reply leaves the email blank", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await t.mutation(api.rsvp.submit, reply(true));
+    await t.mutation(api.rsvp.submit, { ...reply(false), contactEmail: "" });
+    await t.mutation(internal.rsvp.sendConfirmation, { partyId });
+    expect(await t.run((ctx) => ctx.db.query("sends").collect())).toHaveLength(0);
   });
 
   it("stamps the first reply once and leaves it alone on later edits", async () => {
@@ -215,6 +245,7 @@ describe("submit", () => {
 
     const { rows } = await t.query(api.admin.listParties, {});
     expect(rows[0]).toMatchObject({ firstRespondedAt: expect.any(Number) });
+    expect(rows[0]).not.toHaveProperty("confirmationPending");
   });
 });
 

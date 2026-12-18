@@ -223,20 +223,6 @@ Auth state in React: `authClient.useSession()`.
 Auth state on server: `getSession()` from `@/lib/functions/get-session`.
 Protected route: use `requireSession()` in `beforeLoad`.
 
-### Background sync (third-party data)
-
-For any feature pulling data from third-party APIs on a recurring basis (OAuth-fed
-sources like X bookmarks, GitHub stars, Spotify saves, etc.), use the sync
-framework in `convex/sync/`. Don't roll your own polling.
-
-1. Add an adapter at `convex/sync/adapters/<name>.ts` implementing `SyncAdapter`
-2. Register it in `convex/sync/registry.ts`
-3. Call `api.sync.state.scheduleSource({ source })` after the user's OAuth callback
-4. The framework handles dispatch every 5 min, retries with exponential backoff,
-   pagination, per-user rate limiting, observability spans, and stuck-job reaping
-
-Full guide: `convex/sync/README.md`. Schema lives in `convex/schema.ts.syncJobs`.
-
 ### Granting admin access
 
 After signing up the first user:

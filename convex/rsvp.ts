@@ -314,10 +314,13 @@ export const submit = mutation({
 
     // A card may only carry an id belonging to this party. Without this, a token
     // holder could rewrite another family's answers by naming their row.
+    const submittedIds = new Set<Id<"guests">>();
     for (const guest of guests) {
-      if (guest.guestId && !existingById.has(guest.guestId)) {
+      if (!guest.guestId) continue;
+      if (!existingById.has(guest.guestId) || submittedIds.has(guest.guestId)) {
         throw new ConvexError("That reply is out of date. Please reload the page and try again.");
       }
+      submittedIds.add(guest.guestId);
     }
 
     const now = Date.now();
@@ -337,6 +340,7 @@ export const submit = mutation({
         respondedAt: now,
         firstRespondedAt: party.firstRespondedAt ?? now,
         ...(email ? { contactEmail: email } : {}),
+        confirmationPending: email ? true : undefined,
         guestNote: trimmed(guestNote),
       });
 
@@ -389,6 +393,7 @@ export const submit = mutation({
       respondedAt: now,
       firstRespondedAt: party.firstRespondedAt ?? now,
       ...(email ? { contactEmail: email } : {}),
+      confirmationPending: email ? true : undefined,
       guestNote: trimmed(guestNote),
     });
 
@@ -425,7 +430,9 @@ export const sendConfirmation = internalMutation({
   returns: v.null(),
   handler: async (ctx, { partyId }) => {
     const party = await ctx.db.get(partyId);
-    if (!party?.contactEmail) return null;
+    // Several edits can land before any job runs. Only one job claims the latest reply.
+    if (!party?.contactEmail || !party.confirmationPending) return null;
+    await ctx.db.patch(partyId, { confirmationPending: undefined });
 
     const guests = await guestsOf(ctx, partyId);
     const invited = partyInvitedTo(party, guests);

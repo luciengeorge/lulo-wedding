@@ -329,7 +329,7 @@ async function loadParties(ctx: QueryCtx): Promise<PartyRow[]> {
   );
   const sentBy = (send: Doc<"sends">) => (send.campaignId ? senders.get(send.campaignId) : undefined);
 
-  return parties.map(({ _creationTime: _ignored, ...party }) => {
+  return parties.map(({ _creationTime: _ignored, confirmationPending: _pending, ...party }) => {
     const guests = guestsByParty.get(party._id) ?? [];
     const engagement = engagementOf(sendsByParty.get(party._id) ?? [], visitsByParty.get(party._id) ?? []);
     const invitation = invitationOf(allSendsByParty.get(party._id) ?? [], sentBy);
@@ -1333,13 +1333,7 @@ async function pickChannels(
     }
     const [guests, sends] = await Promise.all([guestsOf(ctx, partyId), sendsOf(ctx, partyId)]);
     // The party rules both channels share, asked the way WhatsApp asks them: no address needed.
-    const invitedBy = (channel: Channel) =>
-      kind === "invite" &&
-      !includeAlreadySent &&
-      sends.some((send) => send.channel === channel && send.kind === "invite" && reachedThem(send));
-    const reason =
-      skipReasonFor(kind, party, guests, sends, { channel: "whatsapp", includeAlreadySent }) ??
-      (invitedBy("email") ? "alreadySent" : null);
+    const reason = skipReasonFor(kind, party, guests, sends, { channel: "whatsapp", includeAlreadySent });
     if (reason) {
       skipped.push({ party, reason });
       continue;
@@ -1366,11 +1360,6 @@ async function pickChannels(
       }
       whatsAppReason = bad[0]?.reason ?? "noPhone";
     }
-    if (invitedBy("whatsapp")) {
-      skipped.push({ party, reason: "alreadySent" });
-      continue;
-    }
-
     const emailReason = skipReasonFor(kind, party, guests, sends, { includeAlreadySent, suppression });
     if (emailReason) skipped.push({ party, reason: emailReason, ...(whatsAppReason ? { whatsAppReason } : {}) });
     else email.push({ party });

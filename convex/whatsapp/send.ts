@@ -12,6 +12,7 @@ import {
   campaignKind,
   guestsOf,
   invitedEventLines,
+  reminderStillNeeded,
   STOPPED,
   WHATSAPP_DEFAULT_LIMIT,
   whatsAppInviteParams,
@@ -217,6 +218,7 @@ export const claimAttempt = internalMutation({
   handler: async (ctx, { sendId }) => {
     const send = await ctx.db.get(sendId);
     if (send?.status !== "queued" || send.whatsAppAttempt) return false;
+    if (send.kind === "reminder" && !(await reminderStillNeeded(ctx, send))) return false;
     await ctx.db.patch(sendId, { whatsAppAttempt: "posting" });
     return true;
   },

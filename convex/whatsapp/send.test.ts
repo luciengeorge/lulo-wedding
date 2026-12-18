@@ -373,6 +373,21 @@ describe("sendInvite against Meta", () => {
     expect(await read(t, sendId)).toMatchObject({ status: "cancelled" });
   });
 
+  it("drops a rate-limited reminder when the guest replies before the retry", async () => {
+    const t = setup();
+    process.env.WHATSAPP_REMINDER_TEMPLATE = "reminder_template";
+    const sendId = await insertRow(t, { kind: "reminder" });
+    fetchMock.mockResolvedValueOnce(refused(429, 130429)).mockResolvedValueOnce(accepted("wamid.RETRY"));
+
+    await sendInvite(t, sendId, 100, "reminder");
+    const row = await read(t, sendId);
+    await t.run((ctx) => ctx.db.patch(row!.partyId, { respondedAt: Date.now() }));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read(t, sendId)).toMatchObject({ status: "cancelled", skipReason: "replied" });
+  });
+
   it("sends on the retry when a rate limit clears", async () => {
     const t = setup();
     const sendId = await insertRow(t);

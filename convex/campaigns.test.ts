@@ -201,8 +201,7 @@ describe("skipReasonFor", () => {
     expect(skipReasonFor("invite", party, [], [sent()], { includeAlreadySent: true })).toBeNull();
     // Stopped or failed: it never reached them.
     expect(skipReasonFor("invite", party, [], [sent({ status: "cancelled" }), sent({ status: "failed" })])).toBeNull();
-    // A WhatsApp invite is not an email one.
-    expect(skipReasonFor("invite", party, [], [sent({ channel: "whatsapp" })])).toBeNull();
+    expect(skipReasonFor("invite", party, [], [sent({ channel: "whatsapp" })])).toBe("alreadySent");
   });
 
   it("needs an address and at least one event, counting named guests' invites", () => {
@@ -239,7 +238,12 @@ describe("skipReasonFor", () => {
       const reason = skipReasonFor("reminder", party, [], [missed]);
       expect(reason).toBe(status === "complained" ? "complained" : "notInvited");
     }
-    expect(skipReasonFor("reminder", party, [], [sent({ status: "queued" })])).toBeNull();
+    const queued = sent({ status: "queued", channel: "whatsapp", sentAt: Date.now() + 86_400_000 });
+    expect(skipReasonFor("reminder", party, [], [queued])).toBe("notInvited");
+    expect(skipReasonFor("reminder", party, [], [queued], { channel: "whatsapp", includeAlreadySent: true })).toBe(
+      "notInvited",
+    );
+    expect(skipReasonFor("reminder", party, [], [queued, sent()])).toBeNull();
   });
 });
 
@@ -761,7 +765,7 @@ describe("skipReasonFor on WhatsApp", () => {
     expect(skipReasonFor("invite", noEmail, [], [])).toBe("noEmail");
 
     const emailed = waRow({ channel: "email", to: "rae@example.com" });
-    expect(skipReasonFor("invite", party, [], [emailed], { channel: "whatsapp" })).toBeNull();
+    expect(skipReasonFor("invite", party, [], [emailed], { channel: "whatsapp" })).toBe("alreadySent");
     expect(skipReasonFor("invite", party, [], [emailed])).toBe("alreadySent");
 
     expect(skipReasonFor("invite", { ...party, respondedAt: 1 }, [], [], { channel: "whatsapp" })).toBe("replied");
@@ -1122,6 +1126,49 @@ describe("WhatsApp runs", () => {
     expect(await alertJobs(t)).toHaveLength(0);
   });
 
+  it.each(["email", "whatsapp"])("blocks a stale plan once %s reserves the invitation", async (first) => {
+    const t = setup();
+    const partyIds = await phoneParties(t, 1);
+    const email = () => t.mutation(api.admin.startCampaign, { kind: "invite", partyIds, clientRequestId: "email" });
+    const whatsapp = () => startWa(t, partyIds);
+    const [start, stale] = first === "email" ? [email, whatsapp] : [whatsapp, email];
+
+    await start();
+    await expect(stale()).rejects.toThrow("Nobody in this selection");
+    expect(await sendsTable(t)).toHaveLength(1);
+  });
+
+  it("rejects an email reminder while the only invitation is queued on WhatsApp", async () => {
+    const t = setup();
+    const [partyId] = await phoneParties(t, 1);
+    await startWa(t, [partyId]);
+    await t.run((ctx) => ctx.db.patch(partyId, { contactPhone: undefined }));
+    const args = { kind: "reminder" as const, partyIds: [partyId] };
+    const plan = await t.query(api.admin.prepareSend, args);
+    expect(plan.skipped[0]?.reason).toBe("notInvited");
+    await expect(t.mutation(api.admin.startCampaign, { ...args, clientRequestId: "early" })).rejects.toThrow(
+      "Nobody in this selection",
+    );
+  });
+
+  it.each(["email", "whatsapp"])("checks for a reply after dispatch on %s", async (channel) => {
+    const t = setup();
+    process.env.WHATSAPP_REMINDER_TEMPLATE = "wedding_reminder";
+    const [partyId] = await phoneParties(t, 1);
+    await insertSend(t, partyId);
+    if (channel === "whatsapp") await remindWa(t, [partyId]);
+    else await t.mutation(api.admin.startCampaign, { kind: "reminder", partyIds: [partyId], clientRequestId: "late" });
+    const row = (await sendsTable(t)).find((send) => send.kind === "reminder")!;
+    const args = { sendId: row._id };
+    await t.mutation(internal.campaigns.dispatch, args);
+    expect((await t.run((ctx) => ctx.db.get(row._id)))?.scheduledId).toBeUndefined();
+    await t.run((ctx) => ctx.db.patch(partyId, { respondedAt: Date.now() }));
+
+    const claim = channel === "whatsapp" ? internal.whatsapp.send.claimAttempt : internal.campaigns.checkEmailReminder;
+    expect(await t.mutation(claim, args)).toBe(false);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({ status: "cancelled", skipReason: "replied" });
+  });
+
   it("reminds every number of an invited party, without a card, and tells the sender it is a reminder", async () => {
     const t = setup();
     process.env.WHATSAPP_REMINDER_TEMPLATE = "wedding_reminder";
@@ -1276,7 +1323,7 @@ describe("WhatsApp runs", () => {
     expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
       status: "cancelled",
       skipReason: "alreadySent",
-      error: "Skipped at send time: they already had this invitation on WhatsApp.",
+      error: "Skipped at send time: this invitation was already queued or sent.",
     });
   });
 

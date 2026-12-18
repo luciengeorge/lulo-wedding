@@ -34,7 +34,7 @@ const SKIPPED_AT_SEND: Record<SkipReason, string> = {
   noEmail: "they have no email address",
   complained: "they marked our email as spam",
   bounced: "their address bounced before",
-  alreadySent: "they were already emailed this invitation",
+  alreadySent: "this invitation was already queued or sent",
   notInvited: "their invitation never reached them",
   noPhone: "this number is no longer on their record",
   usNumber: "it is a US number",
@@ -42,14 +42,6 @@ const SKIPPED_AT_SEND: Record<SkipReason, string> = {
   notOnWhatsApp: "the number is not on WhatsApp",
   remindedRecently: "they were reminded in the last 7 days",
 };
-
-function skippedAtSend(reason: SkipReason, channel: Doc<"sends">["channel"]): string {
-  const why =
-    channel === "whatsapp" && reason === "alreadySent"
-      ? "they already had this invitation on WhatsApp"
-      : SKIPPED_AT_SEND[reason];
-  return `Skipped at send time: ${why}.`;
-}
 
 export function normaliseEmail(address: string): string {
   return address.trim().toLowerCase();
@@ -73,7 +65,7 @@ export async function loadSuppression(ctx: QueryCtx): Promise<Suppression> {
   return { bounced: await addresses("bounced"), complained: await addresses("complained") };
 }
 
-/** An invitation that actually reached the party: not stopped, failed, bounced or reported as spam. */
+/** Includes queued sends so another run cannot reserve the same invitation or reminder. */
 export const reachedThem = (send: Doc<"sends">) =>
   send.status !== "failed" && send.status !== "cancelled" && send.status !== "bounced" && send.status !== "complained";
 
@@ -83,6 +75,12 @@ const REMIND_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
 /** The couple stamping an invite they sent on WhatsApp themselves: no number, no run. */
 export const isHandMarked = (send: Doc<"sends">) =>
   send.channel === "whatsapp" && send.kind === "invite" && send.to === undefined && send.campaignId === undefined;
+
+function replySkipReason(party: Doc<"parties">) {
+  if (party.respondedAt !== undefined) return "replied";
+  if (party.earlyDecline) return "declinedEarly";
+  return null;
+}
 
 /**
  * Why a party is left out of a run, or null when it should get the message. The
@@ -94,11 +92,11 @@ export const isHandMarked = (send: Doc<"sends">) =>
  * mailed again, and a party that reported us is not mailed at any address. A
  * reminder only follows an invitation that reached them, on either channel (one
  * marked by hand counts), and not within 7 days of another reminder on either
- * channel. An invitation already emailed is not sent twice. The couple can lift
+ * channel. Invitations do not switch channels once queued. The couple can lift
  * the last two with `includeAlreadySent`.
  *
- * On WhatsApp only the party rules apply here, plus a party the couple marked as
- * invited by hand; each number then has its own rules in `numberSkipReason`.
+ * On WhatsApp, check prior WhatsApp runs per number in `numberSkipReason`
+ * so a party with two numbers can still retry the one that failed.
  */
 export function skipReasonFor(
   kind: CampaignKind,
@@ -112,14 +110,23 @@ export function skipReasonFor(
     now?: number;
   } = {},
 ): SkipReason | null {
-  if (party.respondedAt !== undefined) return "replied";
-  if (party.earlyDecline) return "declinedEarly";
+  const reply = replySkipReason(party);
+  if (reply) return reply;
 
   const invited = partyInvitedTo(party, guests);
   if (!RSVP_EVENTS.some((event) => invited[event.key])) return "noEvents";
+  if (kind === "invite" && !options.includeAlreadySent) {
+    const duplicate = sends.some(
+      (send) =>
+        send.kind === "invite" &&
+        reachedThem(send) &&
+        (options.channel !== "whatsapp" || send.channel === "email" || isHandMarked(send)),
+    );
+    if (duplicate) return "alreadySent";
+  }
   if (options.channel === "whatsapp") {
     if (kind === "reminder") return reminderSkipReason(sends, options);
-    return sends.some(isHandMarked) && !options.includeAlreadySent ? "alreadySent" : null;
+    return null;
   }
   const address = party.contactEmail ? normaliseEmail(party.contactEmail) : "";
   if (!address) return "noEmail";
@@ -132,15 +139,15 @@ export function skipReasonFor(
   if (bouncedHere || suppression?.bounced.has(address)) return "bounced";
 
   if (kind === "reminder") return reminderSkipReason(sends, options);
-  const emailed = sends.some((send) => send.channel === "email" && send.kind === "invite" && reachedThem(send));
-  return emailed && !options.includeAlreadySent ? "alreadySent" : null;
+  return null;
 }
 
 function reminderSkipReason(
   sends: readonly Doc<"sends">[],
   { includeAlreadySent, now = Date.now() }: { includeAlreadySent?: boolean; now?: number },
 ): SkipReason | null {
-  if (!sends.some((send) => send.kind === "invite" && reachedThem(send))) return "notInvited";
+  if (!sends.some((send) => send.kind === "invite" && send.status !== "queued" && reachedThem(send)))
+    return "notInvited";
   const since = now - REMIND_EVERY_MS;
   const reminded = sends.some(
     (send) => send.kind === "reminder" && reachedThem(send) && (send.sentAt ?? send._creationTime) > since,
@@ -536,9 +543,28 @@ async function skipAtSend(ctx: MutationCtx, send: Doc<"sends">, reason: SkipReas
     cancelKind: "skipped",
     skipReason: reason,
     scheduledId: undefined,
-    error: skippedAtSend(reason, send.channel),
+    error: `Skipped at send time: ${SKIPPED_AT_SEND[reason]}.`,
   });
 }
+
+/** A reply can land after dispatch, including while a WhatsApp retry is waiting. */
+export async function reminderStillNeeded(ctx: MutationCtx, send: Doc<"sends">): Promise<boolean> {
+  const party = await ctx.db.get(send.partyId);
+  const reason = party ? replySkipReason(party) : "notInvited";
+  if (!reason) return true;
+  await skipAtSend(ctx, send, reason);
+  return false;
+}
+
+export const checkEmailReminder = internalMutation({
+  args: { sendId: v.id("sends") },
+  returns: v.boolean(),
+  handler: async (ctx, { sendId }) => {
+    const send = await ctx.db.get(sendId);
+    if (send?.status !== "queued" || send.kind !== "reminder" || send.channel !== "email") return false;
+    return await reminderStillNeeded(ctx, send);
+  },
+});
 
 /**
  * One WhatsApp message's turn: the party and number rules again, then the
