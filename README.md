@@ -245,9 +245,8 @@ Convex deployment is independent — push with `npx convex deploy`.
 - ✅ Pluggable billing — Polar adapter active, Stripe stubbed
 - ✅ Plan gating helper (`requirePlan(ctx, "pro")`)
 - ✅ Paywall component, upgrade modal, billing portal page, usage meter
-- ✅ Rate limiter (signup, forgot password, magic link, search, syncSource)
+- ✅ Rate limiter (signup, forgot password, magic link, search)
 - ✅ Admin route + user list + impersonation banner (better-auth admin plugin)
-- ✅ Background sync framework (third-party data ingestion — see `convex/sync/README.md`)
 - ✅ File storage + image proxy (`/api/img/<storageId>` w/ 1yr cache)
 - ✅ Dynamic OG image generation (`/api/og?title=...`)
 - ✅ Webhook signature verification (HMAC + Stripe-style)

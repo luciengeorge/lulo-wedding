@@ -109,6 +109,13 @@ export const sendEmail = internalAction({
     try {
       const element = buildTemplate(template, props ?? {});
       const html = await render(element);
+      if (
+        sendId &&
+        template === "reminder" &&
+        !(await ctx.runMutation(internal.campaigns.checkEmailReminder, { sendId }))
+      ) {
+        return { id: null };
+      }
 
       // The seam the browser tests use. Capturing the email rather than bypassing
       // the auth means the tests sign in through the real magic-link flow, and the

@@ -57,6 +57,7 @@ export default defineSchema({
      * recording a no before anyone was asked; this is the form being used.
      */
     respondedAt: v.optional(v.number()),
+    confirmationPending: v.optional(v.boolean()),
     /**
      * When the party first submitted the form. `respondedAt` moves on every edit,
      * so a dietary fix a month later would look like a late reply on the dashboard.
@@ -309,22 +310,4 @@ export default defineSchema({
     .index("by_unseen", ["direction", "seenAt"])
     .index("by_phone_alerted", ["phone", "alertedAt"])
     .index("by_status", ["status", "at"]),
-
-  /**
-   * Background sync job state. See convex/sync/README.md.
-   * One row per (userId, source). Status drives the dispatcher.
-   */
-  syncJobs: defineTable({
-    userId: v.string(),
-    source: v.string(),
-    status: v.union(v.literal("idle"), v.literal("running"), v.literal("failed"), v.literal("disabled")),
-    cursor: v.optional(v.string()),
-    nextRunAt: v.number(),
-    lastRunAt: v.optional(v.number()),
-    lastSuccessAt: v.optional(v.number()),
-    attempts: v.number(),
-    error: v.optional(v.string()),
-  })
-    .index("by_user_source", ["userId", "source"])
-    .index("by_status_next_run", ["status", "nextRunAt"]),
 });

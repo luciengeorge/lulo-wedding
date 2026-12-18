@@ -46,7 +46,7 @@ function messageCount(kind: EmailKind, count: number) {
 const REASON_LABEL: Record<SkipReason, string> = {
   noEmail: "No email address",
   noEvents: "Invited to no events",
-  alreadySent: "Already emailed this invitation",
+  alreadySent: "Invitation already queued or sent",
   replied: "Already replied",
   declinedEarly: "Declined on the sheet",
   notInvited: "Not invited yet",
@@ -58,10 +58,6 @@ const REASON_LABEL: Record<SkipReason, string> = {
   notOnWhatsApp: "Not on WhatsApp",
   remindedRecently: "Reminded in the last 7 days",
 };
-
-function reasonLabel(reason: SkipReason, channel: Channel = "email") {
-  return channel === "whatsapp" && reason === "alreadySent" ? "Already has this invitation" : REASON_LABEL[reason];
-}
 
 /** Why a guest is skipped, as the summary says it after "Skipped:". */
 const SKIP_LABEL: Record<SkipReason, string> = {
@@ -139,8 +135,7 @@ export function progressText(campaign: CampaignSummary): string {
 /** Who the send-time check left out and why, one per line, for a hover or a list. */
 export function skippedLines(campaign: CampaignSummary): string[] {
   return campaign.skipped.map(
-    (party) =>
-      `${partyName(party)}: ${party.reason ? reasonLabel(party.reason, campaign.channel) : "No longer on the list"}`,
+    (party) => `${partyName(party)}: ${party.reason ? REASON_LABEL[party.reason] : "No longer on the list"}`,
   );
 }
 
