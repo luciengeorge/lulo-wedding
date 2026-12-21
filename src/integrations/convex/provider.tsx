@@ -1,7 +1,7 @@
 import { type AuthClient, ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 
-import { PostHogSessionSync } from "@/integrations/posthog/provider";
+import { PostHogSessionSync } from "@/integrations/posthog/session-sync";
 import { authClient } from "@/lib/auth-client";
 import { createLogger } from "@/lib/logger";
 

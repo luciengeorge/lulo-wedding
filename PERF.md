@@ -46,21 +46,37 @@ This measures a local production build, with the same gzip proxy throughout. [Ve
 3. **Keep a 240 px source for Home.** The third mobile report still showed that 320 px was large for a 231 px slot. The 240 px WebP at quality 86 saves another 11,622 bytes. Mobile LCP fell from 1.59 to 1.36 s. Scores were 99, 100, 100 on mobile and 100, 100, 100 on desktop. The other categories held. All six snapshots and 15 interaction and setup checks passed.
 
 4. **Recheck after merging the session fixes from #64.** Home scored 99, 100, 99 on mobile. Its median LCP was still 1.36 s, but median total blocking time was 102 ms. The third report found 97 kB unused in the auth client chunk. Enter and RSVP held at 100 on mobile. All three pages stayed at 100 on desktop.
-5. **Keep the auth client out of the guest bundle.** The home page only needs it to sign an admin out. Import it in that handler and skip the PostHog provider import in builds without a key. On mobile Home, successful script transfers fell from 342,723 to 225,793 bytes and median blocking time fell from 102 to 27 ms. With a test key and a local collector, the SDK requested its configuration before input and the form hydrated without a session request. The SDK filters WebDriver traffic, so this check does not confirm pageview delivery.
+5. **Keep the auth client out of the guest bundle.** The home page only needs it to sign an admin out. Import it in that handler and skip the PostHog provider import in builds without a key. In the initial build without a key, successful mobile Home script transfers fell from 342,723 to 225,793 bytes and median blocking time fell from 102 to 27 ms. With a test key and a local collector, the SDK requested its configuration before input and the form hydrated without a session request. The SDK filters WebDriver traffic, so this check does not confirm pageview delivery.
+
+6. **Separate session sync from analytics.** With a key, the original dynamic import still fetched Better Auth and made the forms wait for a second download. Vite now selects the provider at build time. The account and admin layouts own session sync. On all three pages, in both builds, the browser loaded no Better Auth code and made zero session requests. The analytics build requested configuration on each page.
 
 ## Public PageSpeed check
 
 Google PageSpeed Insights measured the live public homepage before this PR. It lands on the sign-in form. Mobile and desktop both scored 100 for Performance, 100 for Accessibility, 96 for Best Practices and 66 for SEO. LCP was 1.6 s on mobile and 0.3 s on desktop. The API returned a quota error, so these numbers come from Google's web interface. No cookies or private links were sent. This is a separate measurement from the signed-in fixture and reflects the live CDN and Vercel scripts.
 
+## Optional PostHog build
+
+A second production build used a test key and a local collector. The SDK loaded with the entry script. The local content security policy blocked an auxiliary script on the mock origin, so this measures the test integration only. The first mobile Home run transferred 330,736 bytes of scripts, including the SDK. No live events were sent.
+
+| Page | Mobile runs | Mobile median | Desktop runs | Desktop median |
+| --- | --- | ---: | --- | ---: |
+| Home | 98, 97, 98 | 98 | 100, 100, 100 | 100 |
+| Enter | 99, 99, 99 | 99 | 100, 100, 100 | 100 |
+| RSVP | 99, 99, 98 | 99 | 100, 100, 100 | 100 |
+
+Accessibility, Best Practices and SEO held across both builds. The extra SDK work raised median mobile blocking time to 154 ms on Home. Analytics still starts at page load when configured.
+
 ## Final results
+
+The standard build has no PostHog key. Each row uses three cold runs after the review fix.
 
 | Page | Profile | Final runs | Median before → after | Median LCP | A | BP | SEO |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Home | Mobile | 100, 100, 100 | 98 → 100 | 1366 ms | 100 | 92 | 66 |
-| Home | Desktop | 100, 100, 100 | 100 → 100 | 332 ms | 100 | 92 | 69 |
+| Home | Desktop | 100, 100, 100 | 100 → 100 | 333 ms | 100 | 92 | 69 |
 | Enter | Mobile | 100, 100, 100 | 99 → 100 | 1661 ms | 100 | 92 | 66 |
 | Enter | Desktop | 100, 100, 100 | 100 → 100 | 354 ms | 100 | 92 | 66 |
-| RSVP | Mobile | 100, 100, 100 | 100 → 100 | 911 ms | 100 | 92 | 63 |
-| RSVP | Desktop | 100, 100, 100 | 100 → 100 | 253 ms | 100 | 92 | 63 |
+| RSVP | Mobile | 100, 100, 100 | 100 → 100 | 914 ms | 100 | 92 | 63 |
+| RSVP | Desktop | 100, 100, 100 | 100 → 100 | 254 ms | 100 | 92 | 63 |
 
-All six medians reached 100. Accessibility, Best Practices and SEO held at baseline. The runner stopped after 14 reports and resumed with the four missing RSVP runs on the same build. All six original snapshots passed without masks. The 22 browser checks, including setup, covered guest entry, sticky navigation, schedule details, RSVP submission and decline, admin preview and sign-out, including sign-out from the invitation. The local fixture omits the private album and film. Their component tests passed in the 1,039-test unit suite.
+All six medians reached 100. All six original snapshots passed without masks. The 22 browser checks, including setup, covered guest entry, sticky navigation, schedule details, RSVP submission and decline, admin preview and sign-out, including sign-out from the invitation. The local fixture omits the private album and film. Their component tests passed in the 1,039-test unit suite.

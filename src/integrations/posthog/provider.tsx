@@ -2,17 +2,13 @@ import type { ReactNode } from "react";
 
 import { PostHogProvider as BasePostHogProvider } from "@posthog/react";
 import posthog from "posthog-js";
-import { useEffect } from "react";
 
 import { maskAnalyticsPath, maskAnalyticsUrl } from "@/lib/analytics-path";
-import { authClient, resetAnalyticsIdentity } from "@/lib/auth-client";
-import { createLogger } from "@/lib/logger";
 
 const posthogKey = import.meta.env.VITE_POSTHOG_KEY;
 const posthogHost = import.meta.env.VITE_POSTHOG_HOST;
 const appName = import.meta.env.VITE_APP_NAME ?? "starter-template";
 const isProduction = import.meta.env.PROD;
-const logger = createLogger("posthog.provider");
 
 if (typeof window !== "undefined" && isProduction && posthogKey) {
   posthog.init(posthogKey, {
@@ -42,30 +38,6 @@ if (typeof window !== "undefined" && isProduction && posthogKey) {
 
 interface PostHogProviderProps {
   children: ReactNode;
-}
-
-export function PostHogSessionSync() {
-  return isProduction && posthogKey ? <SessionSync /> : null;
-}
-
-function SessionSync() {
-  const { data: session, isPending } = authClient.useSession();
-
-  useEffect(() => {
-    if (isPending) return;
-    if (!session?.user) {
-      resetAnalyticsIdentity();
-      return;
-    }
-
-    posthog.identify(session.user.id, {
-      email: session.user.email,
-      name: session.user.name,
-    });
-    logger.info("posthog identify", { userId: session.user.id });
-  }, [isPending, session?.user]);
-
-  return null;
 }
 
 export default function PostHogProvider({ children }: PostHogProviderProps) {

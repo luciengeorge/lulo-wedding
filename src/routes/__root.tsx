@@ -5,11 +5,12 @@ import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanst
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
-import { Fragment, type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 import { GlobalLoading } from "@/components/global-loading";
 import { Toaster } from "@/components/ui/sonner";
 import { useToast } from "@/hooks/use-toast";
+import PostHogProvider from "@/integrations/posthog/provider";
 import { getToast } from "@/lib/functions/get-toast";
 
 import { GoogleAnalyticsPageViews, GoogleAnalyticsScripts } from "../integrations/google-analytics/provider";
@@ -22,12 +23,6 @@ interface RouterContext {
 }
 
 import { seo } from "@/lib/seo";
-
-// A static import also runs the analytics SDK in builds without a key.
-const PostHogProvider =
-  import.meta.env.PROD && import.meta.env.VITE_POSTHOG_KEY
-    ? (await import("@/integrations/posthog/provider")).default
-    : Fragment;
 
 const DEFAULT_DESCRIPTION = "Laura and Lucien are getting married on 17 July 2027 in Lebanon.";
 
