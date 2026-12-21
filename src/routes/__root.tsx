@@ -12,7 +12,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { useToast } from "@/hooks/use-toast";
 import { getToast } from "@/lib/functions/get-toast";
 
-import ConvexProvider from "../integrations/convex/provider";
 import { GoogleAnalyticsPageViews, GoogleAnalyticsScripts } from "../integrations/google-analytics/provider";
 import PostHogProvider from "../integrations/posthog/provider";
 import TanStackQueryDevtools from "../integrations/tanstack-query/devtools";
@@ -105,24 +104,22 @@ function RootDocument({ children }: { children: ReactNode }) {
         <Analytics />
         <SpeedInsights />
         <GoogleAnalyticsPageViews />
-        <ConvexProvider>
-          <PostHogProvider>
-            <TanStackQueryProvider>
-              <Toaster closeButton richColors position={narrow ? "top-center" : undefined} />
-              <main className="isolate flex min-h-svh w-full flex-col">{children}</main>
-              <TanStackDevtools
-                config={{ position: "bottom-right" }}
-                plugins={[
-                  {
-                    name: "Tanstack Router",
-                    render: <TanStackRouterDevtoolsPanel />,
-                  },
-                  TanStackQueryDevtools,
-                ]}
-              />
-            </TanStackQueryProvider>
-          </PostHogProvider>
-        </ConvexProvider>
+        <PostHogProvider>
+          <TanStackQueryProvider>
+            <Toaster closeButton richColors position={narrow ? "top-center" : undefined} />
+            <main className="isolate flex min-h-svh w-full flex-col">{children}</main>
+            <TanStackDevtools
+              config={{ position: "bottom-right" }}
+              plugins={[
+                {
+                  name: "Tanstack Router",
+                  render: <TanStackRouterDevtoolsPanel />,
+                },
+                TanStackQueryDevtools,
+              ]}
+            />
+          </TanStackQueryProvider>
+        </PostHogProvider>
         <Scripts />
       </body>
     </html>

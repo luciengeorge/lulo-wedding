@@ -13,8 +13,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import ConvexProvider from "@/integrations/convex/provider";
 import { AnalyticsEvent, useAnalytics } from "@/lib/analytics";
-import { authClient } from "@/lib/auth-client";
+import { signOut } from "@/lib/auth-client";
 import { getSession } from "@/lib/functions/get-session";
 import { redirectWithToast } from "@/lib/functions/redirect-with-toast";
 
@@ -31,7 +32,11 @@ export const Route = createFileRoute("/app")({
     }
     return { session };
   },
-  component: AppLayout,
+  component: () => (
+    <ConvexProvider>
+      <AppLayout />
+    </ConvexProvider>
+  ),
 });
 
 function AppLayout() {
@@ -53,7 +58,7 @@ function AppLayout() {
   const handleSignOut = async () => {
     capture(AnalyticsEvent.userLogoutStarted);
     try {
-      await authClient.signOut();
+      await signOut();
       capture(AnalyticsEvent.userLoggedOut);
       toast.success("Signed out");
       navigate({ to: "/" });

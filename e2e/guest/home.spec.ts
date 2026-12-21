@@ -41,6 +41,20 @@ test.describe("a guest who found their name", () => {
 });
 
 test.describe("any guest", () => {
+  test("opens the name search, RSVP and home page without checking for an admin session", async ({ page }) => {
+    let sessionChecks = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/auth/get-session") sessionChecks++;
+    });
+
+    await visit(page, "/enter");
+    await expect(page.getByLabel("first and last name")).toBeVisible();
+    await asWeddingGuest(page);
+    await page.getByRole("button", { name: "Not you?" }).click();
+    await expect(page).toHaveURL(/\/enter$/);
+    expect(sessionChecks).toBe(0);
+  });
+
   test("cannot borrow the couple's preview", async ({ page }) => {
     await backend.seed([
       party({ token: "e2e-home" }),

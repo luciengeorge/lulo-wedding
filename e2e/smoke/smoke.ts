@@ -1,6 +1,4 @@
-import type { APIRequestContext, BrowserContext, Page, Response } from "@playwright/test";
-
-import { expect } from "@playwright/test";
+import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 
 /**
  * Shared by the deployed-site smoke tests. Nothing here talks to the local
@@ -52,41 +50,19 @@ export async function go(page: Page, path: string) {
   );
 }
 
-/** Example deployment URLs that libraries ship inside their own messages, not ours. */
-const EXAMPLE_HOSTS = new Set(["https://happy-otter-123.convex.cloud"]);
-
-/**
- * The Convex deployment behind a page. A preview's Convex URL is minted per branch
- * and only baked into the build, so CI reads it out of the scripts the page loads.
- * (The page's own Convex client waits for a signed-in user before connecting, so
- * there is no websocket to watch on a guest page.) `SMOKE_CONVEX_SITE_URL`
- * overrides it.
- */
-export async function convexSiteUrl(page: Page, path = "/enter"): Promise<string> {
+/** The preview build writes its public backend URL. Guest pages no longer load the Convex client. */
+export async function convexSiteUrl(page: Page): Promise<string> {
+  await go(page, "/enter");
   const override = process.env.SMOKE_CONVEX_SITE_URL;
-  if (override) {
-    await go(page, path);
-    return override.replace(/\/+$/, "");
+  if (override) return override.replace(/\/+$/, "");
+
+  const response = await page.context().request.get("/smoke-convex-site.txt");
+  if (!response.ok()) throw new Error(`Missing preview Convex URL (HTTP ${response.status()})`);
+  const site = (await response.text()).trim();
+  if (!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.convex\.site$/.test(site)) {
+    throw new Error("Invalid preview Convex URL");
   }
-
-  const found = new Set<string>();
-  const scan = async (response: Response) => {
-    const type = response.request().resourceType();
-    if (type !== "script" && type !== "document") return;
-    const text = await response.text().catch(() => "");
-    for (const match of text.matchAll(/https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.convex\.cloud/g)) {
-      if (!EXAMPLE_HOSTS.has(match[0])) found.add(match[0]);
-    }
-  };
-  page.on("response", scan);
-  await go(page, path);
-  await expect.poll(() => found.size, { message: "No *.convex.cloud URL in the page's scripts" }).toBeGreaterThan(0);
-  page.off("response", scan);
-
-  if (found.size > 1) throw new Error(`More than one Convex URL in the page: ${[...found].join(", ")}`);
-  // Region-qualified hosts (first-ocelot-339.eu-west-1.convex.cloud) keep their
-  // region on the .site side too; the bare name answers 404 for everything.
-  return [...found][0].replace(/\.convex\.cloud$/, ".convex.site");
+  return site;
 }
 
 export type SmokeParty = { token: string; displayName: string; surname: string };

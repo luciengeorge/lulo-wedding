@@ -1,6 +1,7 @@
 import { type AuthClient, ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 
+import { PostHogSessionSync } from "@/integrations/posthog/provider";
 import { authClient } from "@/lib/auth-client";
 import { createLogger } from "@/lib/logger";
 
@@ -20,6 +21,7 @@ export default function AppConvexProvider({ children }: { children: React.ReactN
     // Cast: @convex-dev/better-auth >=0.12.4 infers AuthClient's session as `never`
     // once client plugins are passed. Types only; runtime is unchanged.
     <ConvexBetterAuthProvider client={convexQueryClient.convexClient} authClient={authClient as unknown as AuthClient}>
+      <PostHogSessionSync />
       {children}
     </ConvexBetterAuthProvider>
   );
