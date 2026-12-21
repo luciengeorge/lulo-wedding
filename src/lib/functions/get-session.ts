@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeader, getRequestHost, getRequestProtocol } from "@tanstack/react-start/server";
+import { getRequestHeaders, getRequestHost, getRequestProtocol } from "@tanstack/react-start/server";
+import { getSessionCookie } from "better-auth/cookies";
 import z from "zod";
 
 /**
@@ -20,8 +21,9 @@ const SessionResponseSchema = z.object({
 });
 
 export const getSession = createServerFn({ method: "GET" }).handler(async () => {
-  const cookie = getRequestHeader("cookie");
-  if (!cookie) return null;
+  const headers = getRequestHeaders();
+  const cookie = headers.get("cookie");
+  if (!cookie || !getSessionCookie(headers)) return null;
 
   const origin = `${getRequestProtocol()}://${getRequestHost()}`;
   try {

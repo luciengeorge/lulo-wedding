@@ -13,8 +13,11 @@ export const INFO_SECTIONS = [
   { id: "registry", label: "Registry" },
 ] as const;
 
-export function JumpBar() {
-  const active = useActiveSection();
+const WITH_ALBUM = [...INFO_SECTIONS, { id: "album", label: "Photos" }];
+
+export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
+  const sections = showAlbum ? WITH_ALBUM : INFO_SECTIONS;
+  const active = useActiveSection(sections);
   const linksRef = useRef<HTMLDivElement>(null);
 
   // On a phone the links scroll sideways; keep the current one in view. Scrolls
@@ -50,9 +53,9 @@ export function JumpBar() {
 
       <div
         ref={linksRef}
-        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 lg:justify-center lg:gap-9 lg:overflow-visible lg:[mask-image:none] lg:pl-0 [&::-webkit-scrollbar]:hidden"
+        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 lg:justify-center lg:gap-5 lg:overflow-visible lg:[mask-image:none] lg:pl-0 xl:gap-9 [&::-webkit-scrollbar]:hidden"
       >
-        {INFO_SECTIONS.map((section) => (
+        {sections.map((section) => (
           <a
             key={section.id}
             href={`#${section.id}`}
@@ -107,13 +110,13 @@ function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
 }
 
 /** The section being read: the last one whose top has passed a line a third of the way down. */
-function useActiveSection() {
+function useActiveSection(sections: readonly { id: string }[]) {
   const [active, setActive] = useState<string | null>(null);
 
   useEffect(() => {
-    const elements = INFO_SECTIONS.map((section) => document.getElementById(section.id)).filter(
-      (element): element is HTMLElement => element !== null,
-    );
+    const elements = sections
+      .map((section) => document.getElementById(section.id))
+      .filter((element): element is HTMLElement => element !== null);
     const visible = new Set<string>();
 
     const update = () => {
@@ -141,7 +144,7 @@ function useActiveSection() {
       observer.disconnect();
       window.removeEventListener("scroll", update);
     };
-  }, []);
+  }, [sections]);
 
   return active;
 }

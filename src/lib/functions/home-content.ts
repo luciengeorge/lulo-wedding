@@ -6,16 +6,13 @@ import type { Faq, Shown, TravelNote, WeddingEvent } from "@/lib/wedding-info";
 
 import { api } from "@/../convex/_generated/api";
 import { albumConfigured } from "@/lib/album.server";
-import { fetchAuthQuery } from "@/lib/auth-server";
+import { fetchAuthQuery, guestClient } from "@/lib/auth-server";
 import { getAdminSession } from "@/lib/functions/admin-session";
-import { useGuestSession } from "@/lib/guest-session.server";
-import { createLogger } from "@/lib/logger";
+import { STRANGER_LET_IN, useGuestSession } from "@/lib/guest-session.server";
 import { type EventFlags, invitedNames, RSVP_EVENTS } from "@/lib/rsvp-rules";
 import { scenesFor } from "@/lib/story-scenes.server";
 import { FAQS, storyFor, TRAVEL_NOTES, WEDDING_EVENTS } from "@/lib/wedding-details.server";
 import { showTo } from "@/lib/wedding-info";
-
-const logger = createLogger("home-content");
 
 /** One row on the home page's schedule. `for` names who it is for when that is not the whole party. */
 export type ScheduleEvent = WeddingEvent & { for: string[] };
@@ -48,12 +45,20 @@ export const getHomeContent = createServerFn({ method: "GET" })
   .validator(HomeContentSchema)
   .handler(async ({ data }) => {
     return Sentry.startSpan({ name: "getHomeContent" }, async () => {
-      const preview = data.as ? await previewOf(data.as) : null;
       // Checked before the guest cookie: a couple who once picked a party on this
       // device still get the whole page.
-      const admin = !preview && (await getAdminSession()).status === "ok";
-      const session = await useGuestSession();
-      const invitation = preview ?? (admin ? null : await invitationFor(session.data.token));
+      const admin = (await getAdminSession()).status === "ok";
+      const preview = admin && data.as ? await previewOf(data.as) : null;
+      let invitation = preview;
+      if (!admin) {
+        const session = await useGuestSession();
+        if (!session.data.token) return null;
+        invitation = await invitationFor(session.data.token);
+        if (!invitation) {
+          await session.update(STRANGER_LET_IN);
+          return null;
+        }
+      }
 
       const keys = RSVP_EVENTS.map((event) => event.key).filter((key) =>
         invitation ? invitation.invitedTo[key] : admin,
@@ -66,9 +71,10 @@ export const getHomeContent = createServerFn({ method: "GET" })
 
       const story = storyFor(keys);
       return {
-        guest: preview || admin ? null : (invitation?.displayName ?? null),
+        isAdmin: admin,
+        guest: admin ? null : (invitation?.displayName ?? null),
         preview: preview?.displayName ?? null,
-        showAlbum: Boolean(admin || invitation) && albumConfigured(),
+        showAlbum: albumConfigured(),
         events,
         faqs: showTo(FAQS, keys),
         travelNotes: showTo(TRAVEL_NOTES, keys),
@@ -85,19 +91,12 @@ function scheduleEvent(key: ScheduleEvent["key"], names: string[]): ScheduleEven
 }
 
 async function previewOf(partyId: string): Promise<Invitation | null> {
-  // A guest who adds ?as= gets the error from Convex's admin check, and their own page.
   return await fetchAuthQuery(api.admin.previewInvitation, { partyId }).catch(() => null);
 }
 
-/** The party this device has opened the link of, if any. */
-async function invitationFor(token: string | undefined): Promise<Invitation | null> {
-  if (!token) return null;
-
-  // A failed lookup shows the public page rather than an error page.
-  const result = await fetchAuthQuery(api.rsvp.getByToken, { token }).catch((error: unknown) => {
-    logger.warn("could not load schedule", { error });
-    return null;
-  });
+async function invitationFor(token: string): Promise<Invitation | null> {
+  // This lookup also checks access. Only a confirmed missing party clears the cookie.
+  const result = await guestClient().query(api.rsvp.getByToken, { token });
   if (!result) return null;
 
   const { party, guests } = result;

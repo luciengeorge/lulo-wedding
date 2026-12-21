@@ -5,9 +5,9 @@ import z from "zod";
 
 import { api } from "@/../convex/_generated/api";
 import { getAppServerSecret } from "@/lib/app-server-secret.server";
-import { fetchAuthMutation, fetchAuthQuery } from "@/lib/auth-server";
+import { fetchAuthMutation, guestClient } from "@/lib/auth-server";
 import { getClientKey } from "@/lib/client-key.server";
-import { useGuestSession } from "@/lib/guest-session.server";
+import { STRANGER_LET_IN, useGuestSession } from "@/lib/guest-session.server";
 import { createLogger } from "@/lib/logger";
 import { safeRedirect } from "@/lib/safe-redirect";
 
@@ -60,7 +60,7 @@ export const enterAs = createServerFn({ method: "POST" })
       const session = await useGuestSession();
       const matches = session.data.matches;
       const token = matches?.search === data.search ? matches.tokens[data.choice] : undefined;
-      if (!token || !(await fetchAuthQuery(api.rsvp.tokenIsValid, { token }))) return false;
+      if (!token || !(await guestClient().query(api.rsvp.tokenIsValid, { token }))) return false;
 
       await session.update({ token, at: Date.now(), matches: undefined, unlocked: true });
 
@@ -84,7 +84,7 @@ export const unlockWithToken = createServerFn({ method: "POST" })
   .validator(TokenSchema.extend({ remember: z.boolean().default(true) }))
   .handler(async ({ data }) => {
     return Sentry.startSpan({ name: "unlockWithToken" }, async () => {
-      if (!(await fetchAuthQuery(api.rsvp.tokenIsValid, { token: data.token }))) return false;
+      if (!(await guestClient().query(api.rsvp.tokenIsValid, { token: data.token }))) return false;
       if (!data.remember) return true;
 
       const session = await useGuestSession();
@@ -92,9 +92,6 @@ export const unlockWithToken = createServerFn({ method: "POST" })
       return true;
     });
   });
-
-/** No party any more, but past the password: a device that held a party's token got in properly once. */
-const STRANGER_LET_IN = { token: undefined, at: undefined, matches: undefined, unlocked: true } as const;
 
 /**
  * True when this device belongs to a party that still exists.
@@ -109,7 +106,7 @@ export const isGuestUnlocked = createServerFn({ method: "GET" }).handler(async (
     const session = await useGuestSession();
     const { token } = session.data;
     if (!token) return false;
-    if (await fetchAuthQuery(api.rsvp.tokenIsValid, { token })) return true;
+    if (await guestClient().query(api.rsvp.tokenIsValid, { token })) return true;
 
     await session.update(STRANGER_LET_IN);
     return false;
@@ -137,11 +134,10 @@ export const forgetGuest = createServerFn({ method: "POST" }).handler(async () =
  * Pass the route's `location.href` so the search can send them back afterwards.
  */
 export async function requireGuestUnlocked(returnTo?: string): Promise<void> {
-  const unlocked = await isGuestUnlocked();
-  if (!unlocked) {
-    // Only carried when it is worth carrying: "/" is where the search goes anyway,
-    // and a redirect param pointing at the home page is just noise in the URL.
-    const target = safeRedirect(returnTo);
-    throw redirect({ to: GATE_ROUTE, search: target === "/" ? {} : { redirect: target } });
-  }
+  if (!(await isGuestUnlocked())) throw guestRedirect(returnTo);
+}
+
+export function guestRedirect(returnTo?: string) {
+  const target = safeRedirect(returnTo);
+  return redirect({ to: GATE_ROUTE, search: target === "/" ? {} : { redirect: target } });
 }

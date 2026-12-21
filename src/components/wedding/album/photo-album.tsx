@@ -2,11 +2,10 @@ import { useRef, useState, type CSSProperties, type KeyboardEvent, type Touch, t
 
 import { collage, collageHeight, photos, type Photo } from "./album-data";
 
-function Icon({ kind }: { kind: "left" | "right" | "up" | "close" }) {
+function Icon({ kind }: { kind: "left" | "right" | "close" }) {
   const paths = {
     left: "M20 12H4m7-7-7 7 7 7",
     right: "M4 12h16m-7-7 7 7-7 7",
-    up: "M12 20V4m-7 7 7-7 7 7",
     close: "M5 5l14 14m0-14L5 19",
   };
   return (
@@ -142,10 +141,18 @@ export function PhotoAlbum() {
   }
 
   return (
-    <section className="album" id="album" aria-labelledby="album-heading">
-      <h2 className="album-heading" id="album-heading">
-        A little bit of us
-      </h2>
+    <section
+      className="album scroll-mt-(--jump-h) pt-14 text-center font-display text-ink outline-none lg:pt-24"
+      id="album"
+      tabIndex={-1}
+      aria-labelledby="album-heading"
+    >
+      <header className="flex flex-col gap-1 lg:gap-1.5">
+        <p className="text-xs leading-4 font-semibold tracking-caps text-faded uppercase lg:text-[13px]">Photos</p>
+        <h2 className="font-script text-[44px] leading-[52px] lg:text-[64px] lg:leading-[72px]" id="album-heading">
+          A little bit of us
+        </h2>
+      </header>
       <div className="album-book">
         <div
           className="album-spread"
@@ -181,10 +188,6 @@ export function PhotoAlbum() {
           })}
         </div>
       </div>
-      <a className="album-back" href="#top">
-        <Icon kind="up" />
-        Back to invitation
-      </a>
       <dialog
         className="photo-viewer"
         aria-label="Enlarged photo"

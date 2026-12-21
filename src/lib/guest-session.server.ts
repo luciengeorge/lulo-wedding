@@ -2,6 +2,9 @@ import { useSealedSession } from "@/lib/sealed-session.server";
 
 export const GUEST_COOKIE = "lulo_guest";
 
+// A device that once held a valid invitation can still use the name search.
+export const STRANGER_LET_IN = { token: undefined, at: undefined, matches: undefined, unlocked: true } as const;
+
 /**
  * The wedding is July 2027, so a guest who finds their name today should not be
  * asked for it again while they are still planning their trip. 400 days
