@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 88" fill="none">
+  <defs>
+    <linearGradient id="brass">
+      <stop stop-color="#754317"/>
+      <stop offset=".12" stop-color="#d69742"/>
+      <stop offset=".28" stop-color="#fff5c9"/>
+      <stop offset=".39" stop-color="#e7b866"/>
+      <stop offset=".58" stop-color="#ac6e28"/>
+      <stop offset=".77" stop-color="#64360f"/>
+      <stop offset=".93" stop-color="#c88a3c"/>
+      <stop offset="1" stop-color="#72401c"/>
+    </linearGradient>
+    <radialGradient id="cap" cx=".23" cy=".2" r=".83">
+      <stop stop-color="#fffef0"/>
+      <stop offset=".27" stop-color="#ffe4a3"/>
+      <stop offset=".67" stop-color="#e4ab52"/>
+      <stop offset=".88" stop-color="#bd792b"/>
+      <stop offset="1" stop-color="#f8d78a"/>
+    </radialGradient>
+    <linearGradient id="steel">
+      <stop stop-color="#332619"/>
+      <stop offset=".37" stop-color="#fffef2"/>
+      <stop offset=".62" stop-color="#8f8577"/>
+      <stop offset="1" stop-color="#211e1a"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#281907" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#281907" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="63" cy="72" rx="30" ry="16" opacity=".8" fill="url(#shadow)"/>
+  <ellipse cx="51" cy="57" rx="22" ry="9" fill="url(#shadow)" opacity=".6"/>
+  <ellipse cx="52" cy="68" rx="11" ry="5" fill="url(#shadow)"/>
+  <path d="M45 45h6l-1 22q-2 3-4 0z" fill="url(#steel)"/>
+  <ellipse cx="48" cy="42" rx="22" ry="13" fill="#573114"/>
+  <path d="M26 37h44v5a22 12 0 0 1-44 0z" fill="url(#brass)"/>
+  <ellipse cx="48" cy="37" rx="22" ry="12" fill="url(#cap)"/>
+  <ellipse cx="50" cy="35" rx="18" ry="12" fill="url(#shadow)"/>
+  <path d="M34 16h28c-6 10-5 16 0 21-4 9-24 9-28 0 5-6 5-12 0-21Z" fill="url(#brass)"/>
+  <path d="M34 17h28l-3 9c-6 5-16 5-22 0z" fill="#4a260c" opacity=".36"/>
+  <path d="M30 13h36v5a18 11 0 0 1-36 0z" fill="url(#brass)"/>
+  <ellipse cx="48" cy="13" rx="18" ry="11" fill="url(#cap)" stroke="#936126" stroke-width=".8"/>
+  <path d="M32 13c1-6 9-10 18-10" stroke="#fffbea" stroke-width="2" stroke-linecap="round"/>
+</svg>

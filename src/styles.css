@@ -6,6 +6,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/eb-garamond";
 @import "@fontsource/pinyon-script";
+@import "./components/wedding/album/album.css";
 
 @plugin "@tailwindcss/typography";
 

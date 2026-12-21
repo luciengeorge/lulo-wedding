@@ -1,0 +1,334 @@
+@import "@fontsource/cormorant-garamond/latin-500-italic.css";
+@import "@fontsource/jost/latin-400.css";
+
+body:has(.photo-viewer[open]) {
+  overflow: hidden;
+}
+
+.album {
+  --paper: #fffcf6;
+  --thread: #c8ab76;
+  --rule: #dfceae;
+  --gold: #a47b3f;
+  --serif: "Cormorant Garamond", Georgia, serif;
+  font:
+    400 16px/1.5 Jost,
+    sans-serif;
+  text-align: center;
+  color: #192f4a;
+  padding: clamp(34px, 5svh, 84px) 0;
+  background: linear-gradient(transparent, #c8ab7617 50%, transparent), var(--paper);
+}
+.album :is(button, a) {
+  touch-action: manipulation;
+}
+.album :is(button, a):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+}
+.album-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: 0.025em;
+}
+.album-back:hover {
+  color: var(--gold);
+}
+.album-back svg {
+  width: 17px;
+}
+.album-book {
+  container-type: inline-size;
+  width: min(96%, 1640px);
+  padding-inline: min(2vw, 24px);
+  margin: clamp(18px, 3vw, 36px) auto 16px;
+}
+.album-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  font: italic 500 clamp(32px, 5vw, 52px)/1.14 var(--serif);
+  letter-spacing: -0.03em;
+}
+.album-heading::before,
+.album-heading::after {
+  content: "";
+  width: min(10vw, 64px);
+  height: 1px;
+  background: var(--thread);
+}
+.album-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.album-controls button,
+.viewer-close {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--rule);
+  display: grid;
+  place-items: center;
+}
+.album-controls svg,
+.viewer-close svg {
+  width: 21px;
+}
+.album-spread {
+  position: relative;
+  isolation: isolate;
+  height: var(--height);
+  --unit: 1cqw;
+}
+.album-print,
+.album-film {
+  position: absolute;
+  left: var(--left);
+  top: var(--top);
+  width: var(--width);
+  height: var(--height);
+  rotate: var(--rotation);
+}
+@container (min-width: 820px) {
+  .album-spread {
+    height: var(--wide-height);
+    --unit: 0.62cqw;
+  }
+  .album-print,
+  .album-film {
+    left: var(--wide-left);
+    top: var(--wide-top);
+    width: var(--wide-width);
+    height: var(--wide-height);
+    rotate: var(--wide-rotation);
+  }
+}
+.album-print {
+  --pin-x: 50%;
+  --pin-y: calc(1.65 * var(--unit));
+  transform-origin: var(--pin-x) var(--pin-y);
+  padding: calc(1.05 * var(--unit));
+  background: #fffefa;
+  box-shadow:
+    0 1px 2px #27160740,
+    calc(0.25 * var(--unit)) calc(0.75 * var(--unit)) calc(1.1 * var(--unit)) #321e0c47;
+}
+.album-print:nth-child(3n) {
+  --pin-x: 44%;
+  --tilt: 13deg;
+}
+.album-print:nth-child(4n) {
+  --pin-x: 56%;
+  --tilt: -8deg;
+}
+.album-film {
+  --pin-y: calc(1.55 * var(--unit));
+  --pin-x: 4%;
+}
+.album-film button:last-child {
+  --pin-x: 96%;
+  --tilt: 16deg;
+}
+.album-print::after,
+.album-film button:first-child::after,
+.album-film button:last-child::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  left: var(--pin-x);
+  top: var(--pin-y);
+  /* The needle ends at (48, 68) in the 96 × 88 viewBox. */
+  --point-y: calc(100% * 68 / 88);
+  width: clamp(22px, calc(5.5 * var(--unit)), 56px);
+  aspect-ratio: 96 / 88;
+  background: url("/art/brass-pin.svg") center / contain no-repeat;
+  translate: -50% calc(-1 * var(--point-y));
+  transform-origin: 50% var(--point-y);
+  rotate: var(--tilt, -19deg);
+}
+/* Vary the enamel while keeping the highlights and shadow of the same pin. */
+.album-print:nth-child(6n + 1)::after,
+.album-film button:last-child::after {
+  filter: hue-rotate(-48deg) saturate(1.65) brightness(0.84);
+}
+.album-print:nth-child(6n + 2)::after {
+  filter: hue-rotate(164deg) saturate(1.35) brightness(0.87);
+}
+.album-print:nth-child(6n + 3)::after {
+  filter: hue-rotate(94deg) brightness(0.84);
+}
+.album-print:nth-child(6n + 4)::after {
+  filter: hue-rotate(-106deg) saturate(1.15) brightness(0.88);
+}
+.album-print:nth-child(6n + 6)::after,
+.album-film button:first-child::after {
+  filter: hue-rotate(215deg) saturate(1.4) brightness(0.88);
+}
+.album-spread button {
+  cursor: zoom-in;
+}
+.album-spread img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.album-film {
+  background: #272623;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  padding: calc(2.6 * var(--unit)) calc(0.95 * var(--unit));
+  gap: calc(0.8 * var(--unit));
+  box-shadow: 0 calc(0.6 * var(--unit)) calc(1.6 * var(--unit)) #21160036;
+}
+.album-film::before,
+.album-film::after {
+  content: "";
+  position: absolute;
+  left: 1.5%;
+  width: 97%;
+  height: calc(0.9 * var(--unit));
+  top: calc(0.7 * var(--unit));
+  background: repeating-linear-gradient(
+    90deg,
+    var(--paper) 0 calc(1.2 * var(--unit)),
+    transparent calc(1.2 * var(--unit)) calc(2.4 * var(--unit))
+  );
+}
+.album-film::after {
+  top: auto;
+  bottom: calc(0.7 * var(--unit));
+}
+.viewer-counter {
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+}
+.album-print:focus-visible {
+  z-index: 5;
+}
+@media (hover: hover) {
+  .album-print:hover {
+    z-index: 5;
+    rotate: 0deg !important;
+    scale: 1.035;
+  }
+  .album-film button:hover img {
+    filter: brightness(1.2);
+  }
+  .album-controls button:hover,
+  .viewer-close:hover {
+    background: #c8ab7633;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .album-print {
+    transition:
+      rotate 0.28s,
+      scale 0.28s;
+  }
+  .album-film button img {
+    transition: filter 0.25s;
+  }
+}
+
+.photo-viewer {
+  margin: auto;
+  overscroll-behavior: contain;
+  --max-width: min(80vw, calc(100vw - 148px), 1280px);
+  --max-height: 82dvh;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  overflow: hidden;
+  color: var(--paper);
+  background: transparent;
+  touch-action: pan-y pinch-zoom;
+  cursor: zoom-out;
+}
+.photo-viewer[open] {
+  display: grid;
+  place-items: center;
+}
+.photo-viewer::backdrop {
+  background: rgb(15 23 34 / 54%);
+  backdrop-filter: blur(3px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .photo-viewer[open]::backdrop {
+    transition: opacity 180ms ease;
+  }
+  .photo-viewer[data-closing]::backdrop {
+    opacity: 0;
+  }
+  @starting-style {
+    .photo-viewer[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+.viewer-image {
+  position: relative;
+  width: min(var(--max-width), calc(var(--max-height) * var(--ratio, 0)));
+  aspect-ratio: var(--ratio, 1);
+  background: #fffefa;
+  box-shadow:
+    0 0 0 clamp(5px, 1vmin, 13px) #fffefa,
+    0 2px 12px #100b0940,
+    0 18px 56px #100b0966;
+  cursor: default;
+}
+.viewer-image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.viewer-close,
+.viewer-counter,
+.photo-viewer .album-controls {
+  position: absolute;
+  z-index: 1;
+}
+.viewer-close {
+  top: 16px;
+  right: 16px;
+}
+.viewer-counter {
+  top: 25px;
+  left: 16px;
+  text-shadow: 0 1px 5px #0009;
+  pointer-events: none;
+}
+.photo-viewer .album-controls {
+  inset: 50% 16px auto;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.photo-viewer button {
+  pointer-events: auto;
+  background: #10192766;
+  border-color: #fffcf690;
+}
+@media (max-aspect-ratio: 1/1) {
+  .photo-viewer {
+    --max-width: min(89vw, 1100px);
+    --max-height: min(82dvh, calc(100dvh - 148px));
+  }
+  .photo-viewer .album-controls {
+    inset: auto 0 max(16px, env(safe-area-inset-bottom));
+    transform: none;
+    justify-content: center;
+    gap: 40px;
+  }
+}
