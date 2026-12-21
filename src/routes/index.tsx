@@ -178,7 +178,7 @@ function OliveBranch() {
       <img
         alt=""
         src="/art/olive-branch.webp"
-        srcSet="/art/olive-branch-320.webp 320w, /art/olive-branch.webp 435w"
+        srcSet="/art/olive-branch-240.webp 240w, /art/olive-branch-320.webp 320w, /art/olive-branch.webp 435w"
         sizes="(min-width: 64rem) min(242px, 24svh), min(144px, 32vw, 20svh)"
         className="lulo-grow block w-full"
       />
