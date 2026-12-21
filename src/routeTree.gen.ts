@@ -39,6 +39,7 @@ import { Route as AppSettingsBillingRouteImport } from './routes/app/settings/bi
 import { Route as AppSettingsDangerRouteImport } from './routes/app/settings/danger'
 import { Route as AppSettingsProfileRouteImport } from './routes/app/settings/profile'
 import { Route as AppSettingsSecurityRouteImport } from './routes/app/settings/security'
+import { Route as ApiMediaAlbumSplatRouteImport } from './routes/api/media/album/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -188,6 +189,11 @@ const AppSettingsSecurityRoute = AppSettingsSecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const ApiMediaAlbumSplatRoute = ApiMediaAlbumSplatRouteImport.update({
+  id: '/api/media/album/$',
+  path: '/api/media/album/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -218,6 +224,7 @@ export interface FileRoutesByFullPath {
   '/app/settings/profile': typeof AppSettingsProfileRoute
   '/app/settings/security': typeof AppSettingsSecurityRoute
   '/app/settings/': typeof AppSettingsIndexRoute
+  '/api/media/album/$': typeof ApiMediaAlbumSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -245,6 +252,7 @@ export interface FileRoutesByTo {
   '/app/settings/profile': typeof AppSettingsProfileRoute
   '/app/settings/security': typeof AppSettingsSecurityRoute
   '/app/settings': typeof AppSettingsIndexRoute
+  '/api/media/album/$': typeof ApiMediaAlbumSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -278,6 +286,7 @@ export interface FileRoutesById {
   '/app/settings/profile': typeof AppSettingsProfileRoute
   '/app/settings/security': typeof AppSettingsSecurityRoute
   '/app/settings/': typeof AppSettingsIndexRoute
+  '/api/media/album/$': typeof ApiMediaAlbumSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -310,6 +319,7 @@ export interface FileRouteTypes {
     | '/app/settings/profile'
     | '/app/settings/security'
     | '/app/settings/'
+    | '/api/media/album/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -337,6 +347,7 @@ export interface FileRouteTypes {
     | '/app/settings/profile'
     | '/app/settings/security'
     | '/app/settings'
+    | '/api/media/album/$'
   id:
     | '__root__'
     | '/'
@@ -369,6 +380,7 @@ export interface FileRouteTypes {
     | '/app/settings/profile'
     | '/app/settings/security'
     | '/app/settings/'
+    | '/api/media/album/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -383,6 +395,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiCalendarWeddingRoute: typeof ApiCalendarWeddingRoute
   ApiImgStorageIdRoute: typeof ApiImgStorageIdRoute
+  ApiMediaAlbumSplatRoute: typeof ApiMediaAlbumSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -597,6 +610,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsSecurityRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/api/media/album/$': {
+      id: '/api/media/album/$'
+      path: '/api/media/album/$'
+      fullPath: '/api/media/album/$'
+      preLoaderRoute: typeof ApiMediaAlbumSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -694,6 +714,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiCalendarWeddingRoute: ApiCalendarWeddingRoute,
   ApiImgStorageIdRoute: ApiImgStorageIdRoute,
+  ApiMediaAlbumSplatRoute: ApiMediaAlbumSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

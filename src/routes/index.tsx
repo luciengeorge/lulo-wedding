@@ -2,6 +2,7 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import z from "zod";
 
 import { AdminBar } from "@/components/wedding/admin-bar";
+import { PhotoAlbum } from "@/components/wedding/album/photo-album";
 import { InfoSections } from "@/components/wedding/info/info-sections";
 import { JumpBar } from "@/components/wedding/info/jump-bar";
 import { Monogram } from "@/components/wedding/monogram";
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-  const { preview, guest, story, ...content } = Route.useLoaderData();
+  const { preview, guest, story, showAlbum, ...content } = Route.useLoaderData();
 
   return (
     <div
@@ -59,6 +60,7 @@ function Home() {
       <JumpBar />
       <InfoSections {...content} />
       <Closing />
+      {showAlbum ? <PhotoAlbum /> : null}
     </div>
   );
 }
@@ -182,7 +184,7 @@ function OliveBranch() {
   );
 }
 
-/** The end of the page: one last way to reply. */
+/** One last way to reply before the album. */
 function Closing() {
   return (
     <div className="flex flex-col items-center gap-5 px-6 py-16 lg:py-24">

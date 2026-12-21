@@ -5,6 +5,7 @@ import z from "zod";
 import type { Faq, Shown, TravelNote, WeddingEvent } from "@/lib/wedding-info";
 
 import { api } from "@/../convex/_generated/api";
+import { albumConfigured } from "@/lib/album.server";
 import { fetchAuthQuery } from "@/lib/auth-server";
 import { getAdminSession } from "@/lib/functions/admin-session";
 import { useGuestSession } from "@/lib/guest-session.server";
@@ -67,6 +68,7 @@ export const getHomeContent = createServerFn({ method: "GET" })
       return {
         guest: preview || admin ? null : (invitation?.displayName ?? null),
         preview: preview?.displayName ?? null,
+        showAlbum: Boolean(admin || invitation) && albumConfigured(),
         events,
         faqs: showTo(FAQS, keys),
         travelNotes: showTo(TRAVEL_NOTES, keys),

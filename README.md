@@ -111,6 +111,10 @@ Keep this checklist handy when bootstrapping a new project from the template:
 | **Vercel**       | Hosting                                                                 | [vercel.com](https://vercel.com)                             |
 | **Google OAuth** | OAuth provider (V1 includes Google, Apple stubbed for later)            | [console.cloud.google.com](https://console.cloud.google.com) |
 
+### Optional photo album
+
+Keep the photos in a private Cloudflare R2 bucket. Each entry in the album has a thumbnail under `prints/` and a larger WebP under `full/`, both named by the numeric ID in the collage. Set `ALBUM_R2_BUCKET_URL` to the S3 URL including the bucket name. Use a bucket-scoped **Object Read only** key for `ALBUM_R2_ACCESS_KEY_ID` and `ALBUM_R2_SECRET_ACCESS_KEY`. All three settings are server-only. The homepage hides the album when any is missing.
+
 ## Environment variables
 
 See [`.env.example`](./.env.example) for the full list. Required to boot:
