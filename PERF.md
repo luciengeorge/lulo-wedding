@@ -1,0 +1,40 @@
+# Guest page performance
+
+## Baseline
+
+Production build of `ae8e59f`, the guest session change. Each row has three cold Lighthouse runs. A, BP and SEO are Accessibility, Best Practices and SEO from the first full report.
+
+| Page | Profile | Performance | Median | A | BP | SEO |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Home | Mobile | 99, 98, 98 | 98 | 100 | 92 | 66 |
+| Home | Desktop | 100, 100, 100 | 100 | 100 | 92 | 69 |
+| Enter | Mobile | 99, 99, 99 | 99 | 100 | 92 | 66 |
+| Enter | Desktop | 100, 100, 100 | 100 | 100 | 92 | 66 |
+| RSVP | Mobile | 100, 100, 100 | 100 | 100 | 92 | 63 |
+| RSVP | Desktop | 100, 100, 100 | 100 | 100 | 92 | 63 |
+
+Home and Enter took 2.12 s and 1.97 s respectively to paint the largest element on mobile (median LCP). Both were olive branches. The third mobile home run flagged 44.7 kB of excess image data and estimated 450 ms of potential savings. The third Enter run flagged 75.5 kB across the pair. RSVP painted its largest element in 0.92 s.
+
+## Reproduce
+
+1. Use Node 24, pnpm 10 and the locked Playwright 1.64.1 Chromium on Linux. Run `pnpm install --frozen-lockfile` and `pnpm exec playwright install chromium`.
+2. Run `pnpm e2e:backend` and wait for the local backend and production build. Start `pnpm e2e:serve` in another terminal. Restart both after each change.
+3. Run `pnpm exec playwright test -c scripts/perf/playwright.config.ts` from the repo root. This resets the throwaway backend, seeds a fictional three-event invitation and saves its local session. Don't run other suites against it at the same time.
+4. Run the following in a fresh terminal at the repo root. Use a Chrome executable supported on your machine for `CHROME_PATH`. The runner and raw reports stay under the ignored `.e2e` directory. Keep reports private as they include page contents.
+
+```sh
+npm install --prefix .e2e/perf --no-save lighthouse@13.9.1 puppeteer-core@26.3.0
+cp scripts/perf/lh.mjs .e2e/perf/
+CHROME_PATH="$(node -p 'require("@playwright/test").chromium.executablePath()')" node .e2e/perf/lh.mjs
+```
+
+The runner uses fresh browsers and the [Lighthouse authenticated page recipe](https://github.com/GoogleChrome/lighthouse/blob/main/docs/recipes/auth/README.md). Only Home and RSVP start with fixture cookies. Enter is the name and password form. Check the final URL so a redirect to the gate cannot count as a fast invitation.
+
+This measures a local production build, with the same gzip proxy throughout. [Vercel compresses text responses](https://vercel.com/docs/how-vercel-cdn-works/compression) and can use Brotli. Local Nitro has no CDN, remote database latency, private album, film keys or Vercel analytics endpoints. The latter return 404 locally. Private pages retain their intentional noindex policy.
+
+## Stack and constraints
+
+- TanStack Start 1.169.3, Router 1.170.45 and React 19.3.1. Keep [automatic route splitting](https://tanstack.com/router/latest/docs/framework/react/guide/automatic-code-splitting). [Deferred hydration](https://tanstack.com/start/latest/docs/framework/react/guide/deferred-hydration) would need extra care for the navigation and forms that have to work immediately.
+- Vite 8.3.4 and Nitro 3.0.260903-beta. [Build-time environment constants](https://vite.dev/guide/env-and-mode) can remove unused integrations. Avoid double compression on the host. Versions come from the installed lockfile. The docs describe the current releases, so verify behavior in the built files.
+- Keep the initial image in the HTML. Use [responsive sources](https://web.dev/articles/serve-responsive-images) and check [LCP discovery and priority](https://web.dev/articles/optimize-lcp). Leave fonts, transitions and tracking behavior alone.
+- The six full-page snapshots passed twice on the unchanged build at 390 × 844 and 1440 × 900. No masks. Keep the 0.001 pixel ratio and the original snapshots. Check name lookup, navigation, schedule, RSVP submission and decline on each build.
