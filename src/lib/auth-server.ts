@@ -1,4 +1,10 @@
 import { convexBetterAuthReactStart } from "@convex-dev/better-auth/react-start";
+import { ConvexHttpClient } from "convex/browser";
+
+// Invitation reads use the party token alone. No Better Auth exchange is needed.
+export function guestClient() {
+  return new ConvexHttpClient(import.meta.env.VITE_CONVEX_URL);
+}
 
 /**
  * Read from the build, not from process.env. On Vercel, process.env holds the

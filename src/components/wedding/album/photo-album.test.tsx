@@ -13,7 +13,7 @@ it("shows one continuous collage with a single caption", () => {
   render(<PhotoAlbum />);
   expect(screen.getAllByRole("heading")).toHaveLength(1);
   expect(screen.getByRole("heading", { name: "A little bit of us", level: 2 })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Back to invitation" })).toHaveAttribute("href", "#top");
+  expect(screen.getByRole("region", { name: "A little bit of us" })).toHaveAttribute("id", "album");
   const images = screen.getAllByRole("img");
   expect(images.map((img) => img.getAttribute("src"))).toEqual(
     photos.map((photo) => "/api/media/album/prints/" + photo.id + ".webp"),

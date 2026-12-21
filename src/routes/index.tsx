@@ -9,8 +9,7 @@ import { Monogram } from "@/components/wedding/monogram";
 import { Story, WatchStory } from "@/components/wedding/story/story";
 import { VenueSketch } from "@/components/wedding/venue-sketch";
 import { FEATURES } from "@/lib/flags";
-import { getAdminSession } from "@/lib/functions/admin-session";
-import { forgetGuest, requireGuestUnlocked } from "@/lib/functions/guest-gate";
+import { forgetGuest, guestRedirect } from "@/lib/functions/guest-gate";
 import { getHomeContent } from "@/lib/functions/home-content";
 import { canonical, seo } from "@/lib/seo";
 
@@ -20,19 +19,18 @@ const HomeSearchSchema = z.object({ as: z.string().max(64).optional().catch(unde
 
 export const Route = createFileRoute("/")({
   validateSearch: HomeSearchSchema,
-  beforeLoad: async ({ location }) => {
-    // Only ever true for the two allowlisted accounts, so a guest never learns
-    // that an admin exists, let alone where it is. The couple are not a party,
-    // so they skip the name search; everyone else has to find their name first.
-    const admin = await getAdminSession();
-    const isAdmin = admin.status === "ok";
-    if (!isAdmin) await requireGuestUnlocked(location.href);
-    return { isAdmin };
-  },
   loaderDeps: ({ search }) => ({ as: search.as }),
   // The hero's story is set up once for the acts the page arrives with, so another party's page is a new page.
   remountDeps: ({ loaderDeps }) => loaderDeps,
-  loader: ({ deps }) => getHomeContent({ data: { as: deps.as } }),
+  loader: {
+    // On a shared device, Back must wait for access before showing a cached invitation.
+    staleReloadMode: "blocking",
+    handler: async ({ deps, location }) => {
+      const content = await getHomeContent({ data: { as: deps.as } });
+      if (!content) throw guestRedirect(location.href);
+      return content;
+    },
+  },
   head: () => ({
     meta: seo({
       description: "17 July 2027, Faraya, Lebanon. The schedule, travel, where to stay and how to reply.",
@@ -44,7 +42,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-  const { preview, guest, story, showAlbum, ...content } = Route.useLoaderData();
+  const { isAdmin, preview, guest, story, showAlbum, ...content } = Route.useLoaderData();
 
   return (
     <div
@@ -54,13 +52,13 @@ function Home() {
       <div className="lulo-invitation flex flex-col">
         {preview ? <PreviewBar name={preview} /> : null}
         <Story {...story}>
-          <Hero guest={guest} />
+          <Hero guest={guest} isAdmin={isAdmin} />
         </Story>
       </div>
-      <JumpBar />
+      <JumpBar showAlbum={showAlbum} />
       <InfoSections {...content} />
-      <Closing />
       {showAlbum ? <PhotoAlbum /> : null}
+      <Closing />
     </div>
   );
 }
@@ -79,9 +77,7 @@ function PreviewBar({ name }: { name: string }) {
   );
 }
 
-function Hero({ guest }: { guest: string | null }) {
-  const { isAdmin } = Route.useRouteContext();
-
+function Hero({ guest, isAdmin }: { guest: string | null; isAdmin: boolean }) {
   return (
     <div className="lulo-hero relative flex w-full flex-col overflow-hidden text-ink">
       <VenueSketch />
