@@ -291,6 +291,23 @@ test.describe("a guest this device knows", () => {
     await expect(page).toHaveURL(/\/enter$/);
     await expect(page.getByLabel("Please enter your first and last name")).toBeVisible();
 
+    // Back must not show the previous party while the server checks access.
+    let showedInvitation: boolean | undefined;
+    await page.route(
+      (url) => url.pathname.startsWith("/_serverFn/") && !!url.searchParams.get("payload")?.includes('"as"'),
+      async (route) => {
+        await page.evaluate(
+          () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        );
+        showedInvitation = await page.getByText("Welcome, Rae & Cherif").isVisible();
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.goBack();
+    await expect(page).toHaveURL(/\/enter$/);
+    expect(showedInvitation).toBe(false);
+
     // Forgotten for real, not just navigated away from.
     await visit(page, "/");
     await expect(page).toHaveURL(/\/enter$/);

@@ -22,10 +22,14 @@ export const Route = createFileRoute("/")({
   loaderDeps: ({ search }) => ({ as: search.as }),
   // The hero's story is set up once for the acts the page arrives with, so another party's page is a new page.
   remountDeps: ({ loaderDeps }) => loaderDeps,
-  loader: async ({ deps, location }) => {
-    const content = await getHomeContent({ data: { as: deps.as } });
-    if (!content) throw guestRedirect(location.href);
-    return content;
+  loader: {
+    // On a shared device, Back must wait for access before showing a cached invitation.
+    staleReloadMode: "blocking",
+    handler: async ({ deps, location }) => {
+      const content = await getHomeContent({ data: { as: deps.as } });
+      if (!content) throw guestRedirect(location.href);
+      return content;
+    },
   },
   head: () => ({
     meta: seo({
