@@ -35,7 +35,11 @@ const proxy = createServer((req, res) => {
 proxy.listen(3101, "127.0.0.1");
 
 async function measure(url, mode, run) {
-  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH, headless: "shell" });
+  const browser = await puppeteer.launch({
+    executablePath: process.env.CHROME_PATH,
+    headless: "shell",
+    args: process.argv.slice(2),
+  });
   try {
     const page = await browser.newPage();
     if (!url.endsWith("/enter")) {
@@ -61,7 +65,13 @@ async function measure(url, mode, run) {
       mode === "desktop" ? desktop : undefined,
       page,
     );
-    if (lhr.finalDisplayedUrl !== url || lhr.runtimeError || lhr.audits["http-status-code"]?.score === 0) {
+    const document = lhr.audits["network-requests"].details.items.find((item) => item.resourceType === "Document");
+    if (
+      lhr.finalDisplayedUrl !== url ||
+      lhr.runtimeError ||
+      document?.statusCode !== 200 ||
+      lhr.categories.performance.score == null
+    ) {
       throw new Error("Check the fixture and the local production server.");
     }
     return lhr;
@@ -78,6 +88,16 @@ try {
         const report = await measure(`http://127.0.0.1:3101${path}`, mode, i);
         writeFileSync(`${reports}/${name}-${mode}-${i}.json`, JSON.stringify(report));
         scores.push(Math.round(report.categories.performance.score * 100));
+        if (mode === "mobile" && i === 3) {
+          const savings = (audit) =>
+            (audit.metricSavings.LCP ?? 0) + (audit.metricSavings.FCP ?? 0) + (audit.metricSavings.TBT ?? 0);
+          const audits = Object.values(report.audits).filter(
+            (audit) => audit.score != null && audit.score < 1 && audit.metricSavings,
+          );
+          for (const audit of audits.sort((a, b) => savings(b) - savings(a))) {
+            if (savings(audit)) console.log(name, audit.id, audit.metricSavings);
+          }
+        }
       }
       console.log(name, mode, scores.join(", "), "median", scores.toSorted((a, b) => a - b)[1]);
     }
