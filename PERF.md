@@ -38,3 +38,7 @@ This measures a local production build, with the same gzip proxy throughout. [Ve
 - Vite 8.3.4 and Nitro 3.0.260903-beta. [Build-time environment constants](https://vite.dev/guide/env-and-mode) can remove unused integrations. Avoid double compression on the host. Versions come from the installed lockfile. The docs describe the current releases, so verify behavior in the built files.
 - Keep the initial image in the HTML. Use [responsive sources](https://web.dev/articles/serve-responsive-images) and check [LCP discovery and priority](https://web.dev/articles/optimize-lcp). Leave fonts, transitions and tracking behavior alone.
 - The six full-page snapshots passed twice on the unchanged build at 390 × 844 and 1440 × 900. No masks. Keep the 0.001 pixel ratio and the original snapshots. Check name lookup, navigation, schedule, RSVP submission and decline on each build.
+
+## Experiments
+
+1. **Keep responsive olive branches.** Generate 320 px WebP copies from the two 435 px originals at quality 91. Use the existing CSS widths for source selection. Mobile transfers fell by 24,024 bytes on Home and 48,168 bytes on Enter. Median mobile LCP fell from 2.12 to 1.59 s on Home and from 1.97 to 1.52 s on Enter. Home scored 99, 99, 99 and Enter scored 100, 100, 100. All six desktop runs scored 100. The other categories held. All six snapshots and 15 interaction and setup checks passed.
