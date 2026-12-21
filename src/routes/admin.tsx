@@ -3,6 +3,7 @@ import { useQuery } from "convex/react";
 import { toast } from "sonner";
 
 import { api } from "@/../convex/_generated/api";
+import ConvexProvider from "@/integrations/convex/provider";
 import { authClient } from "@/lib/auth-client";
 import { getAdminSession } from "@/lib/functions/admin-session";
 import { redirectWithToast } from "@/lib/functions/redirect-with-toast";
@@ -39,7 +40,11 @@ export const Route = createFileRoute("/admin")({
 
     return { admin };
   },
-  component: AdminLayout,
+  component: () => (
+    <ConvexProvider>
+      <AdminLayout />
+    </ConvexProvider>
+  ),
 });
 
 const NAV = [

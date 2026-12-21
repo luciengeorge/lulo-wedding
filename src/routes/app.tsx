@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import ConvexProvider from "@/integrations/convex/provider";
 import { AnalyticsEvent, useAnalytics } from "@/lib/analytics";
 import { authClient } from "@/lib/auth-client";
 import { getSession } from "@/lib/functions/get-session";
@@ -31,7 +32,11 @@ export const Route = createFileRoute("/app")({
     }
     return { session };
   },
-  component: AppLayout,
+  component: () => (
+    <ConvexProvider>
+      <AppLayout />
+    </ConvexProvider>
+  ),
 });
 
 function AppLayout() {
