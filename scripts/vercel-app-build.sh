@@ -10,4 +10,9 @@ set -eu
 VITE_CONVEX_SITE_URL="$(printf '%s' "$VITE_CONVEX_URL" | sed 's/\.convex\.cloud$/.convex.site/')"
 export VITE_CONVEX_SITE_URL
 
+# Only previews need to tell the smoke test which backend to seed.
+if [ "${VERCEL_ENV:-}" = "preview" ]; then
+  printf '%s\n' "$VITE_CONVEX_SITE_URL" > public/smoke-convex-site.txt
+fi
+
 exec pnpm build

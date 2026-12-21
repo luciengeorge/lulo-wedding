@@ -1,7 +1,7 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 
-import { authClient } from "@/lib/auth-client";
+import { signOut } from "@/lib/auth-client";
 
 /**
  * The couple's own controls on the save-the-date.
@@ -18,7 +18,7 @@ export function AdminBar() {
 
   const handleSignOut = async () => {
     try {
-      await authClient.signOut();
+      await signOut();
       // Re-runs the route's beforeLoad, which is what decides whether this bar
       // renders at all; without it the couple sign out and the controls remain.
       await router.invalidate();
