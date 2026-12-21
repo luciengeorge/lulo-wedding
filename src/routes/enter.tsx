@@ -265,7 +265,13 @@ function GatePage() {
         className="lulo-sway pointer-events-none absolute -top-9 -left-12 w-[min(168px,20svh)] lg:-top-12 lg:-left-14 lg:w-[236px]"
         style={{ "--sway-duration": "13s" } as React.CSSProperties}
       >
-        <img alt="" src="/art/olive-branch.webp" className="lulo-grow block w-full" />
+        <img
+          alt=""
+          src="/art/olive-branch.webp"
+          srcSet="/art/olive-branch-320.webp 320w, /art/olive-branch.webp 435w"
+          sizes="(min-width: 64rem) 236px, min(168px, 20svh)"
+          className="lulo-grow block w-full"
+        />
       </div>
       <div
         aria-hidden
@@ -282,6 +288,8 @@ function GatePage() {
         <img
           alt=""
           src="/art/olive-branch-flipped.webp"
+          srcSet="/art/olive-branch-flipped-320.webp 320w, /art/olive-branch-flipped.webp 435w"
+          sizes="(min-width: 64rem) 236px, min(168px, 20svh)"
           className="lulo-grow lulo-grow-rev block w-full"
           style={{ "--grow-delay": "260ms" } as React.CSSProperties}
         />

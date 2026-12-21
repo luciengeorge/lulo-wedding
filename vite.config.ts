@@ -4,10 +4,17 @@ import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
-import { defineConfig } from "vite";
+import { resolve } from "node:path";
+import { defineConfig, loadEnv } from "vite";
 import viteTsConfigPaths from "vite-tsconfig-paths";
 
-const config = defineConfig({
+const config = defineConfig(({ mode }) => ({
+  // Choose the provider at build time so guests never wait for a second import.
+  resolve: {
+    alias: loadEnv(mode, process.cwd(), "VITE_POSTHOG_KEY").VITE_POSTHOG_KEY
+      ? []
+      : [{ find: "@/integrations/posthog/provider", replacement: resolve("src/integrations/posthog/disabled.ts") }],
+  },
   plugins: [
     devtools(),
     nitro(),
@@ -24,6 +31,6 @@ const config = defineConfig({
     }),
   ],
   clearScreen: false,
-});
+}));
 
 export default config;
