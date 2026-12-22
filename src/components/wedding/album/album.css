@@ -55,7 +55,7 @@ body:has(.photo-viewer[open]) {
   height: var(--height);
   rotate: var(--rotation);
 }
-@container (min-width: 820px) {
+@container (min-width: 700px) {
   .album-spread {
     height: var(--wide-height);
     --unit: 0.62cqw;
