@@ -36,14 +36,14 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
   return (
     <nav
       aria-label="On this page"
-      className="sticky top-0 z-30 flex h-(--jump-h) shrink-0 items-center border-b border-rule bg-paper lg:px-12"
+      className="sticky top-0 z-30 flex h-(--jump-h) shrink-0 items-center border-b border-rule bg-paper md:px-8 lg:px-12"
     >
-      {/* Name from xl up: at 1024px the side columns must narrow for the links to fit. */}
+      {/* Equal side columns keep the links centred when they fit in one row. */}
       <a
         href="#top"
         onClick={(event) => jumpTo(event, "top")}
         aria-label="Laura and Lucien"
-        className="hidden w-[140px] shrink-0 items-center gap-3.5 lg:flex xl:w-[220px]"
+        className="hidden w-22 shrink-0 items-center gap-3.5 md:flex lg:w-[140px] xl:w-[220px]"
       >
         <img src="/art/monogram-ink.svg" alt="" className="h-[31px] w-[30px]" />
         <span aria-hidden className="hidden font-script text-2xl leading-7 text-ink xl:inline">
@@ -53,7 +53,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
 
       <div
         ref={linksRef}
-        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 lg:justify-center lg:gap-5 lg:overflow-visible lg:[mask-image:none] lg:pl-0 xl:gap-9 [&::-webkit-scrollbar]:hidden"
+        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 md:justify-center-safe md:gap-4 md:[mask-image:none] md:pl-0 lg:gap-5 xl:gap-9 [&::-webkit-scrollbar]:hidden"
       >
         {sections.map((section) => (
           <a
@@ -71,20 +71,20 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
           </a>
         ))}
         {/* As wide as the fade, so the last link can scroll fully clear of it. */}
-        <span aria-hidden className="w-16 shrink-0 lg:hidden" />
+        <span aria-hidden className="w-16 shrink-0 md:hidden" />
       </div>
 
       {FEATURES.rsvp ? (
-        <div className="flex shrink-0 justify-end lg:w-[140px] xl:w-[220px]">
+        <div className="flex shrink-0 justify-end md:w-22 lg:w-[140px] xl:w-[220px]">
           <Link
             to="/rsvp"
-            className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-display text-xs font-semibold tracking-[0.18em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper lg:mr-0 lg:h-10 lg:px-6 lg:text-[13px]"
+            className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-display text-xs font-semibold tracking-[0.18em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper md:mr-0 lg:h-10 lg:px-6 lg:text-[13px]"
           >
             RSVP
           </Link>
         </div>
       ) : (
-        <span aria-hidden className="hidden w-[140px] lg:block xl:w-[220px]" />
+        <span aria-hidden className="hidden w-22 md:block lg:w-[140px] xl:w-[220px]" />
       )}
     </nav>
   );

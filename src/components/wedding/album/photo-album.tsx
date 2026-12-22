@@ -1,5 +1,7 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type Touch, type TouchEvent } from "react";
 
+import { SectionHeading, sectionWidth } from "@/components/wedding/section-heading";
+
 import { collage, collageHeight, photos, type Photo } from "./album-data";
 
 function Icon({ kind }: { kind: "left" | "right" | "close" }) {
@@ -142,17 +144,12 @@ export function PhotoAlbum() {
 
   return (
     <section
-      className="album scroll-mt-(--jump-h) pt-14 text-center font-display text-ink outline-none lg:pt-24"
+      className="album scroll-mt-(--jump-h) pt-14 font-display text-ink outline-none lg:pt-24 short:pt-8"
       id="album"
       tabIndex={-1}
       aria-labelledby="album-heading"
     >
-      <header className="flex flex-col gap-1 lg:gap-1.5">
-        <p className="text-xs leading-4 font-semibold tracking-caps text-faded uppercase lg:text-[13px]">Photos</p>
-        <h2 className="font-script text-[44px] leading-[52px] lg:text-[64px] lg:leading-[72px]" id="album-heading">
-          A little bit of us
-        </h2>
-      </header>
+      <SectionHeading id="album-heading" eyebrow="Photos" title="A little bit of us" className={sectionWidth} />
       <div className="album-book">
         <div
           className="album-spread"

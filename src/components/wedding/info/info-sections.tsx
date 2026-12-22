@@ -4,6 +4,7 @@ import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/h
 import type { FaqBlock } from "@/lib/wedding-info";
 
 import { HotelSketch } from "@/components/wedding/hotel-sketch";
+import { SectionHeading, sectionWidth } from "@/components/wedding/section-heading";
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
@@ -44,20 +45,15 @@ function InfoSection({
       // Focusable so the jump bar can move keyboard focus here.
       tabIndex={-1}
       // Clear of the sticky bar when jumped to.
-      className="scroll-mt-(--jump-h) px-6 pt-14 pb-2 outline-none lg:grid lg:grid-cols-[304px_1fr] lg:gap-24 lg:px-0 lg:pt-24"
+      className="scroll-mt-(--jump-h) pt-14 pb-2 outline-none md:grid md:grid-cols-[31%_minmax(0,1fr)] md:gap-10 lg:grid-cols-[304px_1fr] lg:gap-24 lg:pt-24 short:pt-8"
     >
-      <header className="flex flex-col gap-1 lg:sticky lg:top-28 lg:gap-1.5 lg:self-start">
-        <p className="font-display text-xs leading-4 font-semibold tracking-caps text-faded uppercase lg:text-[13px]">
-          {eyebrow}
-        </p>
-        <h2
-          id={`${id}-title`}
-          className="font-script text-[44px] leading-[52px] text-ink lg:text-[64px] lg:leading-[72px]"
-        >
-          {title}
-        </h2>
-      </header>
-      <div className="mt-6 lg:mt-3">{children}</div>
+      <SectionHeading
+        id={`${id}-title`}
+        eyebrow={eyebrow}
+        title={title}
+        className="md:sticky md:top-[calc(var(--jump-h)+2rem)] md:self-start lg:top-28"
+      />
+      <div className="mt-6 md:mt-1 lg:mt-3">{children}</div>
     </section>
   );
 }
@@ -83,7 +79,7 @@ type InfoSectionsProps = {
 
 export function InfoSections({ events, faqs, travelNotes }: InfoSectionsProps) {
   return (
-    <div className="mx-auto w-full max-w-[1136px] lg:px-12">
+    <div className={sectionWidth}>
       <Schedule events={events} />
       <Travel events={events} notes={travelNotes} />
       <Stay />

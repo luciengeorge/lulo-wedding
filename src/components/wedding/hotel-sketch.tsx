@@ -39,7 +39,11 @@ export function HotelSketch() {
   }, []);
 
   return (
-    <div ref={frame} aria-hidden className="mt-6 mb-2 aspect-[4/3] w-full overflow-hidden sm:aspect-[900/636]">
+    <div
+      ref={frame}
+      aria-hidden
+      className="mx-auto mt-6 mb-2 aspect-[4/3] w-full max-w-[110svh] overflow-hidden sm:aspect-[900/636]"
+    >
       {shown ? (
         <picture>
           <source media={`${REDUCED} and ${WIDE}`} srcSet={`/art/hotel/hotel.svg${STILL}`} />

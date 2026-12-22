@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { backend, enterAsGuest, expect, party, test, visit } from "../fixtures";
 
@@ -84,6 +84,27 @@ test.describe("any guest", () => {
     await expect(page.getByRole("heading", { name: "InterContinental Mzaar" })).toBeVisible();
     // The hotel sketch only loads once it is in sight.
     await expect(page.locator('#stay img[src^="/art/hotel/"]')).toBeAttached();
+  });
+
+  test("fits the stay section when a guest turns their phone sideways", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 669, height: 900 });
+    await asWeddingGuest(page);
+    const stay = page.locator("#stay");
+    const title = stay.getByRole("heading", { name: "Where to stay" });
+    const hotel = stay.getByRole("heading", { name: "InterContinental Mzaar" });
+    const left = (heading: Locator) => heading.evaluate((el) => el.getBoundingClientRect().left);
+    expect(await left(title)).toBe(await left(hotel));
+
+    await page.setViewportSize({ width: 951, height: 623 });
+    await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Stay" }).click();
+    await expect(title).toBeInViewport();
+    expect(await title.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThan(await left(hotel));
+
+    const sketch = stay.locator('img[src^="/art/hotel/"]');
+    await expect(sketch).toBeVisible();
+    await page.setViewportSize({ width: 740, height: 360 });
+    expect(await sketch.evaluate((el) => el.getBoundingClientRect().height < innerHeight)).toBe(true);
   });
 
   test("who asked for less motion gets the plain hero, with the sections straight under it", async ({ page }) => {
