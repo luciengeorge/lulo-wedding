@@ -53,7 +53,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
 
       <div
         ref={linksRef}
-        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 md:justify-center-safe md:gap-4 md:[mask-image:none] md:pl-0 lg:gap-5 xl:gap-9 [&::-webkit-scrollbar]:hidden"
+        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 has-focus-visible:[mask-image:none] md:justify-center-safe md:gap-4 md:[mask-image:none] md:pl-0 lg:gap-5 xl:gap-9 [&::-webkit-scrollbar]:hidden"
       >
         {sections.map((section) => (
           <a
@@ -64,6 +64,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
             onClick={(event) => jumpTo(event, section.id)}
             className={cn(
               "flex h-11 shrink-0 items-center border-b pb-0.5 font-display text-xs font-semibold tracking-[0.18em] whitespace-nowrap uppercase transition-colors lg:text-[13px]",
+              "focus-visible:-mx-1 focus-visible:px-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink",
               active === section.id ? "border-ink text-ink" : "border-transparent text-faded hover:text-ink",
             )}
           >
