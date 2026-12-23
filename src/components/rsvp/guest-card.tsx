@@ -207,7 +207,7 @@ function GuestDetails({
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor={`${id}-diet`}
-            className="font-display text-[12px] leading-4 font-semibold tracking-[0.22em] text-faded uppercase"
+            className="font-label text-xs leading-4 font-medium tracking-[0.16em] text-faded uppercase"
           >
             Anything we should know
           </label>

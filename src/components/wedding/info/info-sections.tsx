@@ -64,9 +64,7 @@ function Pending({ children }: { children: ReactNode }) {
 
 /** Small caps heading inside a section: "SHUTTLES", "ALSO NEARBY". */
 function Subhead({ children }: { children: ReactNode }) {
-  return (
-    <h3 className="font-display text-xs leading-4 font-semibold tracking-[0.18em] text-ink uppercase">{children}</h3>
-  );
+  return <h3 className="font-label text-xs leading-4 font-medium tracking-[0.15em] text-ink uppercase">{children}</h3>;
 }
 
 const body = "font-display text-[17px] leading-[25px] text-bark";
@@ -105,9 +103,7 @@ function Schedule({ events }: { events: readonly ScheduleEvent[] }) {
 /** Marks a detail that is only for some events, such as "Brunch". */
 function OnlyFor({ label }: { label: string | null }) {
   if (!label) return null;
-  return (
-    <p className="font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-faded uppercase">{label}</p>
-  );
+  return <p className="font-label text-[11px] leading-4 font-medium tracking-[0.15em] text-faded uppercase">{label}</p>;
 }
 
 const names = new Intl.ListFormat("en-GB", { type: "conjunction" });
@@ -139,7 +135,7 @@ function EventRow({ event }: { event: ScheduleEvent }) {
       </span>
       <span
         className={cn(
-          "pt-1.5 font-display text-[11px] leading-[14px] font-semibold tracking-[0.18em] uppercase",
+          "pt-1.5 font-label text-[11px] leading-[14px] font-medium tracking-[0.15em] uppercase",
           main ? "text-ink" : "text-faded",
         )}
       >
@@ -150,7 +146,7 @@ function EventRow({ event }: { event: ScheduleEvent }) {
 
   const heading = (
     <div className="flex flex-col gap-0.5">
-      <p className="font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-faded uppercase">
+      <p className="font-label text-[11px] leading-4 font-medium tracking-[0.15em] text-faded uppercase">
         {DAY_LABEL[event.key]}
       </p>
       <h3
@@ -252,7 +248,7 @@ function EventDetails({ event }: { event: ScheduleEvent }) {
 
       {event.goodToKnow ? (
         <div className="flex flex-col gap-1 rounded-[3px] bg-paper-deep px-4 py-3.5">
-          <p className="font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-ink uppercase">
+          <p className="font-label text-[11px] leading-4 font-medium tracking-[0.15em] text-ink uppercase">
             Good to know
           </p>
           <p className="font-display text-base leading-[22px] text-bark">{event.goodToKnow}</p>
@@ -262,7 +258,7 @@ function EventDetails({ event }: { event: ScheduleEvent }) {
       {event.calendar ? (
         <a
           href="/api/calendar/wedding"
-          className="mt-1 flex items-center gap-2 self-start font-display text-xs leading-4 font-semibold tracking-[0.16em] text-ink"
+          className="mt-1 flex items-center gap-2 self-start font-label text-xs leading-4 font-medium tracking-[0.14em] text-ink"
         >
           <svg aria-hidden width="14" height="14" viewBox="0 0 14 14" fill="none" className="shrink-0">
             <rect x="1.5" y="2.5" width="11" height="10" rx="1" stroke="currentColor" />
@@ -278,7 +274,9 @@ function EventDetails({ event }: { event: ScheduleEvent }) {
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt className="pt-px text-[11px] leading-5 font-semibold tracking-[0.16em] text-faded uppercase">{label}</dt>
+      <dt className="pt-px font-label text-[11px] leading-5 font-medium tracking-[0.16em] text-faded uppercase">
+        {label}
+      </dt>
       <dd>{children}</dd>
     </>
   );
@@ -410,7 +408,7 @@ function Stay() {
 
       <table className="mt-4 w-full border-b border-rule">
         <thead>
-          <tr className="font-display text-xs leading-4 font-semibold tracking-[0.18em] text-faded uppercase">
+          <tr className="font-label text-xs leading-4 font-medium tracking-[0.15em] text-faded uppercase">
             <th scope="col" className="pb-2 text-left font-semibold">
               Room
             </th>
@@ -444,12 +442,12 @@ function Stay() {
       {ROOM_BLOCK.booking ? (
         <a
           href={ROOM_BLOCK.booking.href}
-          className="mt-4 flex h-[52px] items-center justify-center rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-[0.16em] text-paper uppercase"
+          className="mt-4 flex h-[52px] items-center justify-center rounded-[3px] bg-ink font-label text-sm font-medium tracking-[0.16em] text-paper uppercase"
         >
           {ROOM_BLOCK.booking.label}
         </a>
       ) : (
-        <p className="mt-4 flex h-[50px] items-center justify-center rounded-[3px] border border-dashed border-pending/40 font-display text-[13px] font-semibold tracking-[0.16em] text-pending">
+        <p className="mt-4 flex h-[50px] items-center justify-center rounded-[3px] border border-dashed border-pending/40 font-label text-[13px] font-medium tracking-[0.16em] text-pending">
           BOOKING DETAILS TO COME
         </p>
       )}
@@ -527,7 +525,7 @@ function PlaceHeader({ name, kind }: { name: string; kind: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
       <h3 className="font-display text-2xl leading-[30px] font-medium text-bark">{name}</h3>
-      <span className="shrink-0 font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-faded uppercase">
+      <span className="shrink-0 font-label text-[11px] leading-4 font-medium tracking-[0.15em] text-faded uppercase">
         {kind}
       </span>
     </div>

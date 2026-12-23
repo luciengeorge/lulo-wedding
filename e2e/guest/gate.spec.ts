@@ -101,7 +101,9 @@ test.describe("a device that has never been here", () => {
     await visit(page, "/enter");
     await searchName(page, "Rae Haddad", GUEST_PASSWORD);
 
-    await expect(page.getByRole("status")).toHaveText(/^That is a lot of tries\. .* try again in \d+ minutes\.$/);
+    await expect(page.getByRole("status")).toHaveText(
+      /^That is a lot of tries\. .* try again in (?:a minute|\d+ minutes)\.$/,
+    );
     await expect(page.getByLabel(PASSWORD_LABEL)).toBeVisible();
   });
 

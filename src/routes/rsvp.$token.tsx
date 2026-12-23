@@ -571,7 +571,7 @@ function NotFound() {
       <div className="mt-7">
         <Link
           to="/rsvp"
-          className="flex h-12 w-full items-center justify-center rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-caps text-paper"
+          className="flex h-12 w-full items-center justify-center rounded-[3px] bg-ink font-label text-sm font-medium tracking-caps text-paper"
         >
           FIND MY INVITATION
         </Link>

@@ -83,7 +83,7 @@ const FIELD_CLASS =
 // Faded with a solid tint, not opacity: on a phone the olive branch reaches behind
 // the button, and would show through it.
 const SUBMIT_CLASS =
-  "mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-caps text-paper transition-[background-color,opacity] hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[color-mix(in_srgb,var(--color-ink)_45%,var(--color-paper))] short:mt-2.5 short:h-12";
+  "mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-label text-[14px] font-medium tracking-caps text-paper transition-[background-color,opacity] hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[color-mix(in_srgb,var(--color-ink)_45%,var(--color-paper))] short:mt-2.5 short:h-12";
 
 /**
  * One form. A device that has never been here gives its name and the password
@@ -259,7 +259,7 @@ function GatePage() {
   const { passed } = Route.useLoaderData();
 
   return (
-    <div className="relative flex min-h-svh w-full flex-col items-center justify-center overflow-hidden bg-paper [background-image:url('/art/paper-tile.webp')] bg-[length:560px_428px] bg-repeat px-6 text-ink">
+    <div className="lulo-paper relative flex min-h-svh w-full flex-col items-center justify-center overflow-hidden px-6 text-ink">
       <div
         aria-hidden
         className="lulo-sway pointer-events-none absolute -top-9 -left-12 w-[min(168px,20svh)] lg:-top-12 lg:-left-14 lg:w-[236px]"
@@ -301,13 +301,13 @@ function GatePage() {
         <Monogram className="w-[58px] lg:w-[78px] short:w-10" />
 
         <h1
-          className="lulo-rise mt-5 font-script text-[length:min(46px,12vw)] leading-[1.15] whitespace-nowrap lg:mt-6 lg:text-[56px] short:mt-2"
+          className="lulo-rise mt-5 font-title text-[length:min(50px,12vw)] leading-[1.15] tracking-[-0.045em] whitespace-nowrap lg:mt-6 lg:text-[60px] short:mt-2"
           style={{ "--rise-delay": "1500ms" } as React.CSSProperties}
         >
           {/* Spaces, not padding — padding renders the gap but leaves the
               accessible name and copied text as "LauraandLucien". One line,
               shrinking with the width on the narrowest phones. */}
-          Laura <span className="text-[length:min(24px,6.25vw)] lg:text-[28px]">and</span> Lucien
+          Laura <span className="font-script text-[0.48em] tracking-normal">and</span> Lucien
         </h1>
 
         <span

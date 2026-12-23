@@ -76,13 +76,13 @@ export function LabelledField({
     <div className="flex flex-col gap-2">
       <label
         htmlFor={htmlFor}
-        className="font-display text-[12px] leading-4 font-semibold tracking-[0.22em] text-faded uppercase"
+        className="font-label text-xs leading-4 font-medium tracking-[0.16em] text-faded uppercase"
       >
         {label}
         {optional ? (
           <>
             {" "}
-            <span className="text-[14px] font-normal tracking-normal normal-case italic">(optional)</span>
+            <span className="font-display text-[14px] font-normal tracking-normal normal-case italic">(optional)</span>
           </>
         ) : null}
       </label>
@@ -122,7 +122,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="flex h-14 w-full items-center justify-center rounded-[3px] bg-ink font-display text-[16px] font-semibold tracking-[0.18em] text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+      className="flex h-14 w-full items-center justify-center rounded-[3px] bg-ink font-label text-sm font-medium tracking-[0.15em] text-paper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
     >
       {children}
     </button>
@@ -143,7 +143,7 @@ export function OutlineButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex h-14 w-full items-center justify-center rounded-[3px] border border-ink font-display text-[15px] font-semibold tracking-[0.14em] text-ink transition-colors hover:bg-ink/5 disabled:cursor-not-allowed disabled:opacity-45"
+      className="flex h-14 w-full items-center justify-center rounded-[3px] border border-ink font-label text-sm font-medium tracking-[0.14em] text-ink transition-colors hover:bg-ink/5 disabled:cursor-not-allowed disabled:opacity-45"
     >
       {children}
     </button>
