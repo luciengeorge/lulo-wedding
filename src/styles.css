@@ -6,7 +6,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/eb-garamond";
 @import "@fontsource/pinyon-script";
-@import "@fontsource/cormorant-garamond/latin-400.css";
+@import "@fontsource/cormorant-garamond/400.css";
 @import "@fontsource/jost/latin-500.css";
 @import "./components/wedding/album/album.css";
 
@@ -491,6 +491,7 @@
 /* A cool wash brings the peach paper to cream without losing the grain. */
 .lulo-paper {
   --color-paper: #faf4e9;
+  --paper-tone: #f5eee4;
   background-color: var(--color-paper);
   background-image: linear-gradient(rgb(249 255 254 / 27.5%) 0 0), url("/art/paper-tile.webp");
   background-size: 560px 428px;
@@ -523,6 +524,13 @@
 
 /* Set the names on one line between the wide lifts. */
 @media (min-width: 64rem), (min-aspect-ratio: 13/10) {
+  /* Break the crest around the actual lettering, including longer guest names. */
+  .lulo-welcome,
+  .lulo-names {
+    background-color: var(--paper-tone);
+    box-shadow: 0 0 8px 10px var(--paper-tone);
+  }
+
   .lulo-names {
     flex-direction: row;
     gap: 0.2em;

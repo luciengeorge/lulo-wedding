@@ -136,7 +136,7 @@ function Welcome({ name }: { name: string }) {
 
   return (
     <div
-      className="lulo-rise mb-[min(27px,3.8svh)] flex flex-wrap items-baseline justify-center gap-x-3 gap-y-1 lg:mb-[calc(var(--hero-u)*2.8)] compact:mb-2"
+      className="lulo-welcome lulo-rise mb-[min(27px,3.8svh)] flex flex-wrap items-baseline justify-center gap-x-3 gap-y-1 lg:mb-[calc(var(--hero-u)*2.8)] compact:mb-2"
       style={{ "--rise-delay": "1300ms" } as React.CSSProperties}
     >
       <p className="max-w-[72vw] font-display text-base leading-6 text-balance wrap-anywhere text-bark">

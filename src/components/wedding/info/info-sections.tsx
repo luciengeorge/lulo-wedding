@@ -408,14 +408,14 @@ function Stay() {
 
       <table className="mt-4 w-full border-b border-rule">
         <thead>
-          <tr className="font-label text-xs leading-4 font-medium tracking-[0.15em] text-faded uppercase">
-            <th scope="col" className="pb-2 text-left font-semibold">
+          <tr className="font-label text-xs leading-4 tracking-[0.15em] text-faded uppercase">
+            <th scope="col" className="pb-2 text-left font-medium">
               Room
             </th>
-            <th scope="col" className="pb-2 pl-3 text-right font-semibold">
+            <th scope="col" className="pb-2 pl-3 text-right font-medium">
               17 July
             </th>
-            <th scope="col" className="pb-2 pl-3 text-right font-semibold">
+            <th scope="col" className="pb-2 pl-3 text-right font-medium">
               Other nights
             </th>
           </tr>
