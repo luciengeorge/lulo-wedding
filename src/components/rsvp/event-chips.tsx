@@ -61,7 +61,7 @@ export function EventChips({
               </span>
               <span
                 aria-hidden
-                className="font-display text-[12px] leading-4 font-semibold tracking-[0.16em] text-faded uppercase"
+                className="font-label text-xs leading-4 font-medium tracking-[0.16em] text-faded uppercase"
               >
                 {EVENT_DATE[event.key]}
               </span>

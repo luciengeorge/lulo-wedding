@@ -111,6 +111,7 @@ test.describe("any guest", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await asWeddingGuest(page);
 
+    await expect(page.getByRole("heading", { name: "Laura and Lucien", level: 1 })).toBeInViewport({ ratio: 1 });
     const story = page.locator(".lulo-story");
     await expect(story).toHaveAttribute("data-film", "rest");
     const nav = page.getByRole("navigation", { name: "On this page" });

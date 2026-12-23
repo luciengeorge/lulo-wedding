@@ -46,14 +46,14 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
         className="hidden w-22 shrink-0 items-center gap-3.5 md:flex lg:w-[140px] xl:w-[220px]"
       >
         <img src="/art/monogram-ink.svg" alt="" className="h-[31px] w-[30px]" />
-        <span aria-hidden className="hidden font-script text-2xl leading-7 text-ink xl:inline">
+        <span aria-hidden className="hidden font-title text-[21px] leading-7 tracking-tight text-ink xl:inline">
           Laura and Lucien
         </span>
       </a>
 
       <div
         ref={linksRef}
-        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 has-focus-visible:[mask-image:none] md:justify-center-safe md:gap-4 md:[mask-image:none] md:pl-0 lg:gap-5 xl:gap-9 [&::-webkit-scrollbar]:hidden"
+        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 has-focus-visible:[mask-image:none] md:justify-center-safe md:gap-4 md:[mask-image:none] md:pl-0 lg:gap-5 xl:gap-6 [&::-webkit-scrollbar]:hidden"
       >
         {sections.map((section) => (
           <a
@@ -63,7 +63,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
             aria-current={active === section.id ? "location" : undefined}
             onClick={(event) => jumpTo(event, section.id)}
             className={cn(
-              "flex h-11 shrink-0 items-center border-b pb-0.5 font-display text-xs font-semibold tracking-[0.18em] whitespace-nowrap uppercase transition-colors lg:text-[13px]",
+              "flex h-11 shrink-0 items-center border-b pb-0.5 font-label text-xs font-medium tracking-[0.15em] whitespace-nowrap uppercase transition-colors",
               "focus-visible:-mx-1 focus-visible:px-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink",
               active === section.id ? "border-ink text-ink" : "border-transparent text-faded hover:text-ink",
             )}
@@ -79,7 +79,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
         <div className="flex shrink-0 justify-end md:w-22 lg:w-[140px] xl:w-[220px]">
           <Link
             to="/rsvp"
-            className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-display text-xs font-semibold tracking-[0.18em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper md:mr-0 lg:h-10 lg:px-6 lg:text-[13px]"
+            className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-label text-xs font-medium tracking-[0.15em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper md:mr-0 lg:h-10 lg:px-6"
           >
             RSVP
           </Link>

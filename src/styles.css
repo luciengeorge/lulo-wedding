@@ -6,6 +6,8 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/eb-garamond";
 @import "@fontsource/pinyon-script";
+@import "@fontsource/cormorant-garamond/400.css";
+@import "@fontsource/jost/latin-500.css";
 @import "./components/wedding/album/album.css";
 
 @plugin "@tailwindcss/typography";
@@ -52,6 +54,8 @@
  */
 @theme {
   --font-display: "EB Garamond Variable", "EB Garamond", Georgia, serif;
+  --font-title: "Cormorant Garamond", "EB Garamond Variable", Georgia, serif;
+  --font-label: "Jost", sans-serif;
   --font-script: "Pinyon Script", "Snell Roundhand", cursive;
 
   --color-paper: #f9f1e5;
@@ -484,6 +488,69 @@
   }
 }
 
+/* A cool wash brings the peach paper to cream without losing the grain. */
+.lulo-paper {
+  --color-paper: #faf4e9;
+  --paper-tone: #f5eee4;
+  background-color: var(--color-paper);
+  background-image: linear-gradient(rgb(249 255 254 / 27.5%) 0 0), url("/art/paper-tile.webp");
+  background-size: 560px 428px;
+}
+
+.lulo-names {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: min(24px, 2.85svh);
+  font-size: min(94px, 24vw, 11svh);
+  line-height: 0.9;
+
+  > :first-child {
+    translate: -0.29em;
+  }
+
+  > :last-child {
+    position: relative;
+    translate: 0.27em;
+  }
+
+  .font-script {
+    position: absolute;
+    right: calc(100% + 0.3em);
+    bottom: 0.35em;
+    font-size: 0.37em;
+  }
+}
+
+/* Set the names on one line between the wide lifts. */
+@media (min-width: 64rem), (min-aspect-ratio: 13/10) {
+  /* Break the crest around the actual lettering, including longer guest names. */
+  .lulo-welcome,
+  .lulo-names {
+    background-color: var(--paper-tone);
+    box-shadow: 0 0 8px 10px var(--paper-tone);
+  }
+
+  .lulo-names {
+    flex-direction: row;
+    gap: 0.2em;
+    font-size: min(9.6vw, 15.25svh, 146px);
+    line-height: 1.02;
+
+    > :first-child,
+    > :last-child {
+      translate: none;
+    }
+
+    .font-script {
+      position: static;
+      display: inline-block;
+      margin-right: 0.56em;
+      vertical-align: 0.32em;
+    }
+  }
+}
+
 /* Fill the first screen with the invitation and nav. Keep their height stable as the browser toolbar hides. */
 .lulo-invitation {
   --cover-h: calc(100svh - var(--jump-h));
@@ -570,10 +637,10 @@
 .lulo-watch {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-height: 44px;
-  margin-top: min(2.4svh, 20px);
-  font: 500 min(5vw, clamp(18px, 2.4svh, 22px)) var(--font-display);
+  margin-top: min(3.5svh, 31px);
+  font: 400 min(5vw, clamp(18px, 2.6svh, 22px)) var(--font-display);
   cursor: pointer;
 }
 
@@ -584,6 +651,9 @@
 }
 
 .lulo-watch span {
+  border-color: currentColor;
+  width: min(8.2vw, 34px);
+  height: min(8.2vw, 34px);
   transition:
     background-color 200ms ease,
     color 200ms ease;

@@ -19,7 +19,7 @@ import { EVENT_DATE } from "./event-chips";
  */
 export function RsvpShell({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="relative flex min-h-svh w-full flex-col items-center overflow-clip bg-paper [background-image:url('/art/paper-tile.webp')] bg-[length:560px_428px] bg-repeat pt-10 pb-16 text-bark lg:pt-24 lg:pb-28">
+    <div className="lulo-paper relative flex min-h-svh w-full flex-col items-center overflow-clip pt-10 pb-16 text-bark lg:pt-24 lg:pb-28">
       <OliveBranches />
       {aside ? (
         // On a laptop the invitation sits beside the form instead of above it, so the
@@ -76,7 +76,7 @@ export function RsvpIntro({
   return (
     <header className="flex flex-col items-center text-center lg:items-start lg:pt-6 lg:text-left">
       <Monogram className="w-[46px] text-ink lg:w-[58px]" />
-      <p className="mt-3.5 font-script text-[30px] leading-9 text-ink lg:mt-6 lg:text-[60px] lg:leading-[68px]">
+      <p className="mt-3.5 font-title text-[34px] leading-[1.1] tracking-tight wrap-anywhere text-ink lg:mt-6 lg:text-[54px] lg:leading-[1.05]">
         {title}
       </p>
       <span aria-hidden className="mt-6 hidden h-px w-11 bg-amber lg:block" />
@@ -85,21 +85,19 @@ export function RsvpIntro({
       </p>
 
       <div className="mt-10 hidden w-full flex-col gap-3.5 lg:flex">
-        <p className="font-display text-[12px] leading-4 font-semibold tracking-[0.22em] text-faded">
-          YOU ARE INVITED TO
-        </p>
+        <p className="font-label text-xs leading-4 font-medium tracking-[0.16em] text-faded">YOU ARE INVITED TO</p>
         <ul className="flex flex-col border-t border-rule">
           {RSVP_EVENTS.filter((event) => events.includes(event.key)).map((event) => (
             <li key={event.key} className="flex items-baseline justify-between border-b border-rule py-3">
               <span
                 className={cn(
-                  "font-script text-[28px] leading-[34px]",
+                  "font-title text-[28px] leading-[34px] tracking-tight",
                   event.key === "wedding" ? "text-ink" : "text-bark",
                 )}
               >
                 {event.label}
               </span>
-              <span className="font-display text-[12px] leading-4 font-semibold tracking-[0.16em] text-faded uppercase">
+              <span className="font-label text-xs leading-4 font-medium tracking-[0.14em] text-faded uppercase">
                 {EVENT_DATE[event.key]}
               </span>
             </li>
@@ -123,9 +121,9 @@ export function RsvpHeader({ title, subtitle, script }: { title: string; subtitl
     <header className="flex flex-col items-center text-center">
       <Monogram className="w-[46px] text-ink" />
       {script ? (
-        <p className="mt-3.5 font-script text-[30px] leading-9 text-ink">{title}</p>
+        <p className="mt-3.5 font-title text-[34px] leading-[1.1] tracking-tight wrap-anywhere text-ink">{title}</p>
       ) : (
-        <h1 className="mt-3.5 font-script text-[38px] leading-[44px] text-ink">{title}</h1>
+        <h1 className="mt-3.5 font-title text-[40px] leading-[44px] tracking-tight text-ink">{title}</h1>
       )}
       {subtitle ? <p className="mt-2 font-display text-[15px] leading-[22px] text-faded">{subtitle}</p> : null}
     </header>
@@ -149,8 +147,6 @@ export function RsvpCard({ children, className }: { children: ReactNode; classNa
 /** Small caps label, the card's own title. */
 export function CardLabel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p className={cn("font-display text-[12px] leading-4 font-semibold tracking-[0.22em] text-ink", className)}>
-      {children}
-    </p>
+    <p className={cn("font-label text-xs leading-4 font-medium tracking-[0.16em] text-ink", className)}>{children}</p>
   );
 }
