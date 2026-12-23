@@ -154,7 +154,7 @@ function Welcome({ name }: { name: string }) {
 }
 
 function Dot() {
-  return <span aria-hidden className="block size-1 rounded-full bg-amber" />;
+  return <span aria-hidden className="block size-1 rounded-full bg-current" />;
 }
 
 function OliveBranch() {
