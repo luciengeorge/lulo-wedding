@@ -89,7 +89,7 @@ function Hero({ guest, isAdmin }: { guest: string | null; isAdmin: boolean }) {
           whole save-the-date fits. Wide screens: sized off --hero-u. */}
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center before:flex-1 after:min-h-[calc(var(--scene-party)*0.147+12px)] after:flex-1 lg:pb-[calc(var(--scene-party)*0.17)] lg:after:min-h-0">
         {guest ? <Welcome name={guest} /> : null}
-        <Monogram className="w-[min(56px,8svh)] lg:w-[calc(var(--hero-u)*8.6)] short:w-[7svh]" />
+        <Monogram className="z-1 w-[min(56px,8svh)] lg:w-[calc(var(--hero-u)*8.6)] short:w-[7svh]" />
 
         <h1
           className="lulo-names lulo-rise font-title tracking-[-0.05em]"
