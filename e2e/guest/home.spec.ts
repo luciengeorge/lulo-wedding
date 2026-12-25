@@ -86,21 +86,38 @@ test.describe("any guest", () => {
     await expect(page.locator('#stay img[src^="/art/hotel/"]')).toBeAttached();
   });
 
-  test("can find hotels near the venue and contact hotels in Beirut", async ({ page }) => {
+  test("can open one hotel at a time across both locations", async ({ page }) => {
     await asWeddingGuest(page);
     const stay = page.locator("#stay");
     const nearby = stay.getByRole("list", { name: "Near the venue" });
-    await expect(nearby.getByRole("link", { name: "Eleven Hotel" })).toBeVisible();
-
     const city = stay.getByRole("list", { name: "In Beirut" });
-    for (const name of ["Albergo", "Arthaus Beirut", "voco Beirut Central District", "Beit Tamanna"]) {
-      await expect(city.getByRole("link", { name, exact: true })).toHaveAttribute("href", /^https:\/\//);
-    }
+    const openHotels = stay.locator("details[open]");
+    await expect(openHotels).toHaveCount(0);
+    await expect(nearby.getByText("Next door")).toBeVisible();
+    await expect(city.getByText("Achrafieh")).toBeVisible();
+
+    await nearby.locator("summary").filter({ hasText: "Eleven Hotel" }).press("Enter");
+    await expect(nearby.getByRole("link", { name: "Hotel website for Eleven Hotel" })).toBeVisible();
+
+    const openCityHotel = async (name: string) => {
+      await city.getByText(name, { exact: true }).click();
+      await expect(openHotels).toHaveCount(1);
+      await expect(city.getByRole("link", { name: `Hotel website for ${name}` })).toHaveAttribute(
+        "href",
+        /^https:\/\//,
+      );
+    };
+    await openCityHotel("Albergo");
+    await openCityHotel("Beit Tamanna");
+    await openCityHotel("voco Beirut Central District");
     await expect(city.getByRole("link", { name: "Call voco Beirut Central District" })).toHaveAttribute(
       "href",
       /^tel:\+\d+$/,
     );
+    await openCityHotel("Arthaus Beirut");
     await expect(city.getByRole("link", { name: "Email Arthaus Beirut" })).toHaveAttribute("href", /^mailto:/);
+    await city.getByText("Arthaus Beirut", { exact: true }).click();
+    await expect(openHotels).toHaveCount(0);
   });
 
   test("fits the stay section when a guest turns their phone sideways", async ({ page }) => {
