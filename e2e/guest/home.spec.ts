@@ -155,6 +155,25 @@ test.describe("any guest", () => {
     await expect(guide.getByText("Smar Jbeil")).toBeInViewport();
   });
 
+  test("keeps the next guide heading below the sticky bar on a short screen", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 667, height: 375 });
+    await asWeddingGuest(page);
+    const guide = page.locator("#discover");
+    await guide.getByText("Drinks", { exact: true }).click();
+    await expect(guide.getByText("Father & Bun")).toBeVisible();
+
+    const sightseeing = guide.locator("summary").filter({ hasText: "Sightseeing" });
+    await sightseeing.evaluate((row) => row.scrollIntoView({ block: "center" }));
+    await sightseeing.click();
+    await expect(guide.getByText("Downtown Beirut")).toBeInViewport();
+    const bar = page.getByRole("navigation", { name: "On this page" });
+    const barBottom = await bar.evaluate((el) => el.getBoundingClientRect().bottom);
+    await expect
+      .poll(() => sightseeing.evaluate((el) => el.getBoundingClientRect().top))
+      .toBeGreaterThanOrEqual(barBottom);
+  });
+
   test("fits the stay section when a guest turns their phone sideways", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 669, height: 900 });

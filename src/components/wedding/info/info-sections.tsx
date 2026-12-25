@@ -577,8 +577,11 @@ function GuideGroup({ title, count, children }: { title: string; count: number; 
       name="discover-guide"
       className="group scroll-mt-(--jump-h) border-t border-rule"
       onToggle={({ currentTarget }) => {
-        // Closing a long list above this one can move the newly opened row off screen.
-        if (currentTarget.open) currentTarget.scrollIntoView({ block: "nearest" });
+        if (!currentTarget.open) return;
+        // "nearest" won't scroll a list that extends past both edges of the screen.
+        const barHeight = Number.parseFloat(getComputedStyle(currentTarget).scrollMarginTop);
+        const fits = currentTarget.offsetHeight <= window.innerHeight - barHeight;
+        currentTarget.scrollIntoView({ block: fits ? "nearest" : "start" });
       }}
     >
       <RowSummary title={title} detail={`${count} places`} />
