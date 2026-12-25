@@ -8,6 +8,7 @@ import { SectionHeading, sectionWidth } from "@/components/wedding/section-headi
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
+  BEIRUT_GUIDE,
   BEIRUT_HOTELS,
   NEARBY_HOTELS,
   PLACES,
@@ -459,6 +460,19 @@ function Stay() {
   );
 }
 
+function RowSummary({ title, detail }: { title: string; detail: string }) {
+  return (
+    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2.5 font-display text-[17px] leading-6 text-bark group-open:text-ink hover:text-ink max-[410px]:gap-2 max-[410px]:text-base [&::-webkit-details-marker]:hidden">
+      <span className="flex-1">{title}</span>
+      <span className="text-[14px] leading-5 text-faded max-[410px]:text-[13px]">{detail}</span>
+      <span aria-hidden className="text-[22px] leading-none text-ink">
+        <span className="group-open:hidden">+</span>
+        <span className="hidden group-open:inline">−</span>
+      </span>
+    </summary>
+  );
+}
+
 function HotelList({ title, hotels }: { title: string; hotels: readonly Hotel[] }) {
   const link = "text-ink underline decoration-amber underline-offset-4";
 
@@ -469,14 +483,7 @@ function HotelList({ title, hotels }: { title: string; hotels: readonly Hotel[] 
         {hotels.map((hotel) => (
           <li key={hotel.name} className="border-t border-rule">
             <details name="stay-hotel" className="group">
-              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2.5 font-display text-[17px] leading-6 text-bark group-open:text-ink hover:text-ink max-[410px]:gap-2 max-[410px]:text-base [&::-webkit-details-marker]:hidden">
-                <span className="flex-1">{hotel.name}</span>
-                <span className="text-[14px] leading-5 text-faded max-[410px]:text-[13px]">{hotel.location}</span>
-                <span aria-hidden className="text-[22px] leading-none text-ink">
-                  <span className="group-open:hidden">+</span>
-                  <span className="hidden group-open:inline">−</span>
-                </span>
-              </summary>
+              <RowSummary title={hotel.name} detail={hotel.location} />
               <div className="flex flex-col gap-2 pb-3.5 font-display text-base leading-[22px] text-bark">
                 <p>{hotel.text}</p>
                 <div className="flex flex-wrap gap-x-5 gap-y-2 leading-6">
@@ -550,14 +557,36 @@ function Faq({ faqs }: { faqs: readonly ShownFaq[] }) {
   );
 }
 
-function PlaceHeader({ name, kind }: { name: string; kind: string }) {
+function MapLink({ name, query }: { name: string; query: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <h3 className="font-display text-2xl leading-[30px] font-medium text-bark">{name}</h3>
-      <span className="shrink-0 font-label text-[11px] leading-4 font-medium tracking-[0.15em] text-faded uppercase">
-        {kind}
-      </span>
-    </div>
+    <a
+      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${query}, Lebanon`)}`}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`${name} on Google Maps`}
+      className="inline-flex min-h-11 items-center font-display text-[17px] leading-5 text-ink underline decoration-amber underline-offset-4"
+    >
+      {name}
+    </a>
+  );
+}
+
+function GuideGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return (
+    <details
+      name="discover-guide"
+      className="group scroll-mt-(--jump-h) border-t border-rule"
+      onToggle={({ currentTarget }) => {
+        if (!currentTarget.open) return;
+        // "nearest" won't scroll a list that extends past both edges of the screen.
+        const barHeight = Number.parseFloat(getComputedStyle(currentTarget).scrollMarginTop);
+        const fits = currentTarget.offsetHeight <= window.innerHeight - barHeight;
+        currentTarget.scrollIntoView({ block: fits ? "nearest" : "start" });
+      }}
+    >
+      <RowSummary title={title} detail={`${count} places`} />
+      <div className="pb-3">{children}</div>
+    </details>
   );
 }
 
@@ -565,35 +594,58 @@ function Discover() {
   return (
     <InfoSection id="discover" eyebrow="Discover" title="Lebanon">
       <p className="font-display text-lg leading-[27px] text-faded italic">
-        If you are making a trip of it, a few places worth the drive.
+        If you’re staying a little longer, here’s where we’d take you.
       </p>
-      <p className={cn(body, "mt-4")}>
-        Lebanon has a lot to offer, from its history to its wineries. To book a day tour with a guide,{" "}
-        {TOURS.contact ? `contact ${TOURS.contact}.` : <Pending>contact details to come.</Pending>}
-      </p>
-
-      <div className="mt-[26px] flex flex-col border-b border-rule">
-        {PLACES.map((place) => (
-          <article key={place.name} className="flex flex-col gap-2 border-t border-rule py-[22px]">
-            <PlaceHeader name={place.name} kind={place.kind} />
-            <p className={body}>{place.text}</p>
-          </article>
-        ))}
-        <article className="flex flex-col gap-2 border-t border-rule py-[22px]">
-          <PlaceHeader name="Wine Tours" kind="The vineyards" />
-          <p className={body}>
-            Lebanon is home to some incredible wineries where you can enjoy delicious wines amidst breathtaking views.
-            Don’t miss:
-          </p>
-          <ul className="flex flex-col gap-1.5 pt-1">
-            {WINERIES.map((winery) => (
-              <li key={winery.name} className="flex items-baseline gap-3">
-                <span className="w-[170px] shrink-0 font-display text-[17px] leading-6 text-bark">{winery.name}</span>
-                <span className="font-display text-[15px] leading-6 text-faded italic">{winery.town}</span>
-              </li>
-            ))}
-          </ul>
-        </article>
+      <div className="mt-7 flex flex-col gap-3">
+        <Subhead>Eat &amp; drink in Beirut</Subhead>
+        <div className="border-b border-rule">
+          {BEIRUT_GUIDE.map(({ title, category, venues }) => (
+            <GuideGroup key={title} title={title} count={venues.length}>
+              <ul className="grid grid-cols-2 gap-x-4">
+                {venues.map((name) => (
+                  <li key={name}>
+                    <MapLink name={name} query={`${name} ${category}, Beirut`} />
+                  </li>
+                ))}
+              </ul>
+            </GuideGroup>
+          ))}
+        </div>
+      </div>
+      <div className="mt-7 flex flex-col gap-3">
+        <Subhead>Days out</Subhead>
+        <div className="border-b border-rule">
+          <GuideGroup title="Sightseeing" count={PLACES.length}>
+            <ul className="flex flex-col gap-3">
+              {PLACES.map((place) => (
+                <li key={place.name}>
+                  <div className="flex items-center justify-between gap-3">
+                    <MapLink name={place.name} query={place.name} />
+                    <span className="font-display text-[15px] text-faded italic">{place.kind}</span>
+                  </div>
+                  <p className={body}>{place.text}</p>
+                </li>
+              ))}
+            </ul>
+            <p className={cn(body, "mt-4")}>
+              {TOURS.contact ? (
+                `For a guided day trip, contact ${TOURS.contact}.`
+              ) : (
+                <Pending>Contact details for guided day trips to come.</Pending>
+              )}
+            </p>
+          </GuideGroup>
+          <GuideGroup title="Wine tours" count={WINERIES.length}>
+            <ul>
+              {WINERIES.map(({ name, town }) => (
+                <li key={name} className="flex items-center justify-between gap-3">
+                  <MapLink name={name} query={`${name}, ${town}`} />
+                  <span className="font-display text-[15px] text-faded italic">{town}</span>
+                </li>
+              ))}
+            </ul>
+          </GuideGroup>
+        </div>
       </div>
     </InfoSection>
   );
