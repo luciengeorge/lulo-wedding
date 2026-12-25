@@ -165,36 +165,111 @@ export const BEIRUT_HOTELS: readonly Hotel[] = [
   },
 ];
 
+export const BEIRUT_GUIDE = [
+  {
+    title: "Lebanese restaurants",
+    category: "restaurant",
+    venues: [
+      "Em Sherif Café",
+      "Em Sherif Deli",
+      "Liza",
+      "Beit Kanz",
+      "Abdel Wahab",
+      "Kun",
+      "Maryool",
+      "Jnaynet el Khawaja",
+      "Babel (Zaitunay Bay)",
+    ],
+  },
+  {
+    title: "International restaurants",
+    category: "restaurant",
+    venues: [
+      "Albergo",
+      "Arthaus Beirut",
+      "Casablanca",
+      "Mayrig",
+      "Le Sushi Bar",
+      "Odette’s Taqueria",
+      "Centrale",
+      "Marly’s",
+      "Meat the Fish",
+      "Uni Izakaya",
+      "The Terrible Prince",
+      "Le Petit Gris",
+      "Superchief",
+      "Handow",
+      "Ma Ninou",
+      "Chubby Fish",
+      "One Trick Poney",
+    ],
+  },
+  {
+    title: "Coffee",
+    category: "café",
+    venues: [
+      "The Backburner",
+      "Base Coffee",
+      "US Coffee",
+      "Stashh",
+      "Kalei Coffee",
+      "Salon Beyrouth",
+      "SIP",
+      "Ministry of Coffee",
+    ],
+  },
+  {
+    title: "Drinks",
+    category: "bar",
+    venues: [
+      "Albergo Swim Club",
+      "Cyrano",
+      "Mii-Yao",
+      "Fizz",
+      "Standard",
+      "House of Butlers",
+      "Good Thing",
+      "Pacifico",
+      "Beihouse",
+      "Father & Bun",
+      "Limbo",
+      "The Malt Gallery",
+      "Union Marks",
+      "Le Freak",
+    ],
+  },
+] as const;
+
 export const PLACES: readonly { name: string; kind: string; text: string }[] = [
   {
-    name: "Tour of Beirut",
+    name: "Downtown Beirut",
     kind: "The city",
-    text: "Explore the churches and mosques in downtown, including Saint George for its fascinating ruins and the exquisite Mohammad Al-Amin Mosque. Take a leisurely stroll through the charming districts of Gemmayzeh and Mar Mikhael. Don't miss the chance to visit the National Museum of Lebanon, Sursock Museum and the MIM Museum.",
+    text: "Start at Saint George and the Mohammad Al-Amin Mosque, then wander through Gemmayzeh and Mar Mikhael. For an afternoon indoors, try the Sursock Museum, the National Museum of Lebanon or the MIM Museum.",
   },
   {
     name: "Batroun",
     kind: "The coast",
-    text: "Batroun is a coastal city in northern Lebanon and one of the oldest continuously inhabited cities in the world. Batroun is known for some of its popular attractions, which include: Ixsir · Bolero · Almaza Bay · Lumi Beach House · Phoenician Wall and more.",
+    text: "Walk along the Phoenician Wall, then spend the afternoon by the sea at Butler’s Beach Club or Lumi Beach House. Other stops we like are Bolero, Almaza Bay and Ixsir Winery.",
   },
   {
     name: "Cedars of God",
     kind: "The mountain",
-    text: "The Cedars of God, located in the Kadisha Valley of Bsharre, Lebanon, are one of the last vestiges of the extensive forests of the Lebanon cedar that thrived across Mount Lebanon in antiquity.",
+    text: "Head up to Bsharre in the Kadisha Valley for a walk among the ancient cedars.",
   },
   {
     name: "Byblos",
     kind: "The old port",
-    text: "Byblos, known locally as Jbeil, is a UNESCO World Heritage Site with thousands of years of history. Wander through the old souk, visit the Crusader castle and end the day by the old fishing harbour.",
+    text: "In Byblos, known locally as Jbeil, wander through the old souk and visit the Crusader castle. End the day by the fishing harbour.",
   },
   {
     name: "Jeita Grotto",
     kind: "The caves",
-    text: "About 20 km north of Beirut, the Jeita Grotto is a pair of limestone caves on two levels. The upper gallery is visited on foot and the lower one by boat, along an underground river.",
+    text: "Explore the upper limestone gallery on foot, then take a boat along the underground river in the lower cave.",
   },
   {
     name: "Harissa",
     kind: "The cable car",
-    text: "Take the Téléphérique cable car from the seafront in Jounieh up to Harissa, a ride of about nine minutes over the bay. At the top stands the statue of Our Lady of Lebanon, with views along the coast.",
+    text: "Ride the Téléphérique from the seafront in Jounieh up to Our Lady of Lebanon for a view over the bay.",
   },
 ];
 

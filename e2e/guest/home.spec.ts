@@ -120,6 +120,41 @@ test.describe("any guest", () => {
     await expect(openHotels).toHaveCount(0);
   });
 
+  test("can browse Discover Lebanon and open a place in Google Maps", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await asWeddingGuest(page);
+    await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Discover" }).click();
+    const guide = page.getByRole("region", { name: "Lebanon" });
+    await expect(guide).toBeFocused();
+    await expect(guide.locator("details[open]")).toHaveCount(0);
+
+    const groups = [
+      ["Lebanese restaurants", 9],
+      ["International restaurants", 17],
+      ["Coffee", 8],
+      ["Drinks", 14],
+      ["Sightseeing", 6],
+      ["Wine tours", 4],
+    ] as const;
+    for (const [title, count] of groups) {
+      const row = guide.locator("summary").filter({ hasText: title });
+      if (title === "Lebanese restaurants") await row.press("Enter");
+      else await row.click();
+      await expect(guide.locator("details[open]")).toHaveCount(1);
+      await expect(row).toBeInViewport({ ratio: 1 });
+      const links = guide.getByRole("link", { name: /on Google Maps$/ });
+      await expect(links).toHaveCount(count);
+      if (title === "Drinks") {
+        const link = guide.getByRole("link", { name: "Father & Bun on Google Maps" });
+        await expect(link).toHaveAttribute(
+          "href",
+          "https://www.google.com/maps/search/?api=1&query=Father%20%26%20Bun%20bar%2C%20Beirut%2C%20Lebanon",
+        );
+      }
+    }
+    await expect(guide.getByText("Smar Jbeil")).toBeInViewport();
+  });
+
   test("fits the stay section when a guest turns their phone sideways", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 669, height: 900 });
