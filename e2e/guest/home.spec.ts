@@ -86,6 +86,23 @@ test.describe("any guest", () => {
     await expect(page.locator('#stay img[src^="/art/hotel/"]')).toBeAttached();
   });
 
+  test("can find hotels near the venue and contact hotels in Beirut", async ({ page }) => {
+    await asWeddingGuest(page);
+    const stay = page.locator("#stay");
+    const nearby = stay.getByRole("list", { name: "Near the venue" });
+    await expect(nearby.getByRole("link", { name: "Eleven Hotel" })).toBeVisible();
+
+    const city = stay.getByRole("list", { name: "In Beirut" });
+    for (const name of ["Albergo", "Arthaus Beirut", "voco Beirut Central District", "Beit Tamanna"]) {
+      await expect(city.getByRole("link", { name, exact: true })).toHaveAttribute("href", /^https:\/\//);
+    }
+    await expect(city.getByRole("link", { name: "Call voco Beirut Central District" })).toHaveAttribute(
+      "href",
+      /^tel:\+\d+$/,
+    );
+    await expect(city.getByRole("link", { name: "Email Arthaus Beirut" })).toHaveAttribute("href", /^mailto:/);
+  });
+
   test("fits the stay section when a guest turns their phone sideways", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 669, height: 900 });

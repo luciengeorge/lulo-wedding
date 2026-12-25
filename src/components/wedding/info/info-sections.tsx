@@ -1,13 +1,14 @@
 import { Fragment, type ReactNode } from "react";
 
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
-import type { FaqBlock } from "@/lib/wedding-info";
+import type { FaqBlock, Hotel } from "@/lib/wedding-info";
 
 import { HotelSketch } from "@/components/wedding/hotel-sketch";
 import { SectionHeading, sectionWidth } from "@/components/wedding/section-heading";
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
+  BEIRUT_HOTELS,
   NEARBY_HOTELS,
   PLACES,
   REGISTRY,
@@ -62,7 +63,7 @@ function Pending({ children }: { children: ReactNode }) {
   return <span className="text-pending italic">{children}</span>;
 }
 
-/** Small caps heading inside a section: "SHUTTLES", "ALSO NEARBY". */
+/** Small caps heading inside a section: "SHUTTLES", "IN BEIRUT". */
 function Subhead({ children }: { children: ReactNode }) {
   return <h3 className="font-label text-xs leading-4 font-medium tracking-[0.15em] text-ink uppercase">{children}</h3>;
 }
@@ -452,31 +453,56 @@ function Stay() {
         </p>
       )}
 
-      <div className="mt-8 flex flex-col gap-3">
-        <Subhead>Also nearby</Subhead>
-        <p className={body}>
-          For those who prefer to explore other options, here are a few hotels a short drive from the InterContinental.
-        </p>
-        <ul className="flex flex-col border-b border-rule">
-          {NEARBY_HOTELS.map((hotel) => (
-            <li key={hotel.name} className="flex flex-col gap-1 border-t border-rule py-3">
-              <div className="flex items-baseline gap-3">
-                <a
-                  href={hotel.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex-1 font-display text-[17px] leading-6 text-ink underline decoration-amber underline-offset-4"
-                >
-                  {hotel.name}
-                </a>
-                <span className="shrink-0 font-display text-[14px] leading-5 text-faded">{hotel.distance}</span>
-              </div>
-              <p className="font-display text-[15px] leading-[22px] text-bark">{hotel.text}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <HotelList title="Near the venue" hotels={NEARBY_HOTELS}>
+        A few more places to stay close to the InterContinental Mzaar.
+      </HotelList>
+      <HotelList title="In Beirut" hotels={BEIRUT_HOTELS}>
+        If you’re arriving early, we’d suggest a few nights in Beirut before heading up to the mountains.
+      </HotelList>
     </InfoSection>
+  );
+}
+
+function HotelList({ title, hotels, children }: { title: string; hotels: readonly Hotel[]; children: ReactNode }) {
+  const link = "text-ink underline decoration-amber underline-offset-4";
+
+  return (
+    <div className="mt-8 flex flex-col gap-3">
+      <Subhead>{title}</Subhead>
+      <p className={body}>{children}</p>
+      <ul aria-label={title} className="flex flex-col border-b border-rule">
+        {hotels.map((hotel) => (
+          <li key={hotel.name} className="flex flex-col gap-1 border-t border-rule py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <a
+                href={hotel.href}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(link, "font-display text-[17px] leading-6")}
+              >
+                {hotel.name}
+              </a>
+              <span className="font-display text-[14px] leading-5 text-faded">{hotel.location}</span>
+            </div>
+            <p className="font-display text-[15px] leading-[22px] text-bark">{hotel.text}</p>
+            {hotel.phone || hotel.email ? (
+              <div className="flex gap-5 font-display text-[15px] leading-6">
+                {hotel.phone ? (
+                  <a className={link} href={telHref(hotel.phone)} aria-label={`Call ${hotel.name}`}>
+                    Call
+                  </a>
+                ) : null}
+                {hotel.email ? (
+                  <a className={link} href={`mailto:${hotel.email}`} aria-label={`Email ${hotel.name}`}>
+                    Email
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
