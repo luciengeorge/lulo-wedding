@@ -101,25 +101,67 @@ export const ROOM_BLOCK = {
   booking: null as { label: string; href: string } | null,
 };
 
+export type Hotel = {
+  name: string;
+  location: string;
+  text: string;
+  href: string;
+  phone?: string;
+  email?: string;
+};
+
 /** Other hotels, a short drive from the InterContinental, where the wedding is. */
-export const NEARBY_HOTELS: readonly { name: string; distance: string; text: string; href: string }[] = [
+export const NEARBY_HOTELS: readonly Hotel[] = [
   {
     name: "Eleven Hotel",
-    distance: "Next door",
+    location: "Next door",
     text: "A small lodge of eleven rooms and suites in Ouyoun El Simane, a short walk from the InterContinental.",
     href: "https://www.booking.com/hotel/lb/eleven.html",
   },
   {
     name: "Terrebrune Hotel",
-    distance: "About 2 km",
+    location: "About 2 km",
     text: "A four-star hotel on the Faqra road, with an outdoor pool, a sauna and a restaurant.",
     href: "https://www.booking.com/hotel/lb/terrebrune.html",
   },
   {
     name: "Oakridge Hotel & Spa",
-    distance: "About 4 km",
+    location: "About 4 km",
     text: "A five-star hotel in Faqra, opened in 2020, with a spa and indoor and outdoor pools.",
     href: "https://www.booking.com/hotel/lb/oakridge-and-spa.html",
+  },
+];
+
+export const BEIRUT_HOTELS: readonly Hotel[] = [
+  {
+    name: "Albergo",
+    location: "Achrafieh",
+    text: "A quiet hotel with a leafy courtyard and a rooftop pool overlooking Beirut.",
+    href: "https://www.albergobeirut.com/",
+    phone: "+961 1 339 797",
+    email: "info@albergobeirut.com",
+  },
+  {
+    name: "Arthaus Beirut",
+    location: "Gemmayzeh",
+    text: "A boutique hotel with the remains of a Roman villa in its garden.",
+    href: "https://arthaus.international/your-stay/beirut/",
+    email: "info@arthaus.international",
+  },
+  {
+    name: "voco Beirut Central District",
+    location: "Zaitunay Bay",
+    text: "A short walk from the Corniche, with one- and two-bedroom suites for families or friends.",
+    href: "https://www.ihg.com/voco/hotels/us/en/beirut/beydt/hoteldetail",
+    phone: "+961 1 366 660",
+  },
+  {
+    name: "Beit Tamanna",
+    location: "Gemmayzeh",
+    text: "An eight-room guesthouse where each stay helps grant a wish for a child.",
+    href: "https://www.beittamanna.com/rooms.html",
+    phone: "+961 76 703 719",
+    email: "reservations@beittamanna.com",
   },
 ];
 
