@@ -1,4 +1,3 @@
-import displayFont from "@fontsource-variable/eb-garamond/files/eb-garamond-latin-wght-normal.woff2?url";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import z from "zod";
@@ -38,10 +37,7 @@ export const Route = createFileRoute("/enter")({
       description: "Laura and Lucien are getting married on 17 July 2027 in Lebanon.",
       path: "/enter",
     }),
-    links: [
-      canonical("/enter"),
-      { rel: "preload", as: "font", type: "font/woff2", href: displayFont, crossOrigin: "anonymous" },
-    ],
+    links: [canonical("/enter")],
   }),
   component: GatePage,
 });
@@ -272,6 +268,7 @@ function GatePage() {
         <img
           alt=""
           src="/art/olive-branch.webp"
+          fetchPriority="high"
           srcSet="/art/olive-branch-320.webp 320w, /art/olive-branch.webp 435w"
           sizes="(min-width: 64rem) 236px, min(168px, 20svh)"
           className="lulo-grow block w-full"
