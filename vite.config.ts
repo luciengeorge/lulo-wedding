@@ -15,6 +15,20 @@ const config = defineConfig(({ mode }) => ({
       ? []
       : [{ find: "@/integrations/posthog/provider", replacement: resolve("src/integrations/posthog/disabled.ts") }],
   },
+  // Keep the renderer cacheable across route and invitation updates.
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              groups: [{ name: "renderer", test: /node_modules[/\\]react-dom[/\\]/ }],
+            },
+          },
+        },
+      },
+    },
+  },
   plugins: [
     devtools(),
     nitro(),
