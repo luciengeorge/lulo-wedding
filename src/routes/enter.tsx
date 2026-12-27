@@ -1,3 +1,4 @@
+import displayFont from "@fontsource-variable/eb-garamond/files/eb-garamond-latin-wght-normal.woff2?url";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import z from "zod";
@@ -37,7 +38,10 @@ export const Route = createFileRoute("/enter")({
       description: "Laura and Lucien are getting married on 17 July 2027 in Lebanon.",
       path: "/enter",
     }),
-    links: [canonical("/enter")],
+    links: [
+      canonical("/enter"),
+      { rel: "preload", as: "font", type: "font/woff2", href: displayFont, crossOrigin: "anonymous" },
+    ],
   }),
   component: GatePage,
 });
