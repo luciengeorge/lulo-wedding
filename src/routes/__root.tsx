@@ -1,22 +1,21 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { TanStackDevtools } from "@tanstack/react-devtools";
-import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
+import { HeadContent, Outlet, Scripts, createRootRouteWithContext, useRouterState } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
-import { type ReactNode, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 
 import { GlobalLoading } from "@/components/global-loading";
-import { Toaster } from "@/components/ui/sonner";
-import { useToast } from "@/hooks/use-toast";
 import PostHogProvider from "@/integrations/posthog/provider";
 import { getToast } from "@/lib/functions/get-toast";
 
+import entryCss from "../entry.css?url";
 import { GoogleAnalyticsPageViews, GoogleAnalyticsScripts } from "../integrations/google-analytics/provider";
 import TanStackQueryDevtools from "../integrations/tanstack-query/devtools";
 import TanStackQueryProvider from "../integrations/tanstack-query/root-provider";
-import appCss from "../styles.css?url";
+import appCss from "../site.css?url";
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -32,7 +31,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     return { serverToast };
   },
   component: RootComponent,
-  head: () => ({
+  head: ({ matches }) => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -42,7 +41,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       ...seo({ description: DEFAULT_DESCRIPTION }),
     ],
     links: [
-      { rel: "stylesheet", href: appCss },
+      // The gate only needs the utilities used by the guest form and its shell.
+      { rel: "stylesheet", href: matches.at(-1)?.pathname === "/enter" ? entryCss : appCss },
       // No canonical here on purpose: TanStack merges `meta` by name/property
       // but simply concatenates `links`, so a root canonical plus a page
       // canonical renders BOTH and a page with two canonicals has none that
@@ -66,33 +66,26 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   shellComponent: RootDocument,
 });
 
+const Notifications = lazy(() => import("@/components/notifications"));
+
 function RootComponent() {
   const { serverToast } = Route.useRouteContext();
-  useToast(serverToast);
+  const entering = useRouterState({ select: (state) => state.location.pathname === "/enter" });
 
-  return <Outlet />;
-}
-
-const NARROW = "(max-width: 767px)";
-
-function subscribeNarrow(notify: () => void) {
-  const query = window.matchMedia(NARROW);
-  query.addEventListener("change", notify);
-  return () => query.removeEventListener("change", notify);
-}
-
-/** A phone width, where the guest list's selection bar holds the bottom edge. False on the server. */
-function useNarrow(): boolean {
-  return useSyncExternalStore(
-    subscribeNarrow,
-    () => window.matchMedia(NARROW).matches,
-    () => false,
+  // Guest lookup uses inline feedback. Keep flash messages from other routes.
+  return (
+    <>
+      {(!entering || serverToast) && (
+        <Suspense fallback={null}>
+          <Notifications toast={serverToast} />
+        </Suspense>
+      )}
+      <Outlet />
+    </>
   );
 }
 
 function RootDocument({ children }: { children: ReactNode }) {
-  const narrow = useNarrow();
-
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -106,7 +99,6 @@ function RootDocument({ children }: { children: ReactNode }) {
         <GoogleAnalyticsPageViews />
         <PostHogProvider>
           <TanStackQueryProvider>
-            <Toaster closeButton richColors position={narrow ? "top-center" : undefined} />
             <main className="isolate flex min-h-svh w-full flex-col">{children}</main>
             <TanStackDevtools
               config={{ position: "bottom-right" }}

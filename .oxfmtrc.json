@@ -20,7 +20,7 @@
     ]
   },
   "sortTailwindcss": {
-    "stylesheet": "./src/styles.css",
+    "stylesheet": "./src/site.css",
     "attributes": ["class", "className"],
     "functions": ["clsx", "cn"],
     "preserveWhitespace": true

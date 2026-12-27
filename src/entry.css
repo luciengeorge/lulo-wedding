@@ -1,0 +1,8 @@
+/* The guest gate never renders the admin, album or document utilities. */
+
+@import "./styles.css";
+@source "./routes/enter.tsx";
+@source "./routes/__root.tsx";
+@source "./components/global-loading.tsx";
+@source "./components/wedding/monogram.tsx";
+@source "./components/ui/sonner.tsx";
