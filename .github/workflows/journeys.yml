@@ -1,0 +1,51 @@
+name: Isolated journeys
+
+# Rebuild the deployed revision against a fresh local backend. The live site's
+# own smoke check stays read-only. No production credential is available here.
+on:
+  deployment_status:
+  pull_request:
+    paths:
+      - ".github/workflows/journeys.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: journeys-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  journeys:
+    name: Synthetic sign-in and RSVP
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.deployment_status.state == 'success' &&
+       startsWith(github.event.deployment.environment, 'Production') &&
+       github.event.deployment.sha == github.sha)
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Exercise guest and admin accounts with captured mail
+        env:
+          CI: "1"
+        run: |
+          export TMPDIR="$GITHUB_WORKSPACE/.e2e/tmp" CONVEX_TMPDIR="$GITHUB_WORKSPACE/.e2e/tmp"
+          mkdir -p "$TMPDIR"
+          pnpm e2e e2e/admin/sign-in.spec.ts e2e/guest/rsvp.spec.ts \
+            --project=admin-desktop --project=guest-iphone --project=guest-desktop \
+            --grep='sign the admin in|get a device past the password|signs an allowlisted address|keeps /admin closed|names its guests, picks days|refuses a named guest'
