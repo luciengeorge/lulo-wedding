@@ -394,3 +394,20 @@
   background-image: linear-gradient(rgb(249 255 254 / 27.5%) 0 0), url("/art/paper-tile.webp");
   background-size: 560px 428px;
 }
+
+/* Let the paper grain show through the edges of the hotel sketch. */
+.lulo-hotel {
+  mask-image:
+    linear-gradient(to right, transparent, currentColor 10% 90%, transparent),
+    linear-gradient(to bottom, transparent, currentColor 10% 90%, transparent);
+  mask-composite: intersect;
+}
+
+/* The wide drawing has more village at the sides and less room below the terrace. */
+@media (width >= 40rem) {
+  .lulo-hotel {
+    mask-image:
+      linear-gradient(to right, transparent, currentColor 16% 84%, transparent),
+      linear-gradient(to bottom, transparent, currentColor 5% 94%, transparent);
+  }
+}

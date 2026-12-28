@@ -16,8 +16,7 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  *
  * The drawings are SVG files that draw themselves in, written by
  * tools/hotel-sketch: a wide one, and a narrow one closer in on the hotel for
- * phones. The image is only added once the frame is in sight, so the drawing
- * starts where it can be seen.
+ * phones. Give the download a short head start as the frame approaches.
  */
 export function HotelSketch() {
   const frame = useRef<HTMLDivElement>(null);
@@ -32,7 +31,7 @@ export function HotelSketch() {
         setShown(true);
         observer.disconnect();
       },
-      { threshold: 0.3 },
+      { rootMargin: "120px 0px" },
     );
     observer.observe(box);
     return () => observer.disconnect();
@@ -42,7 +41,7 @@ export function HotelSketch() {
     <div
       ref={frame}
       aria-hidden
-      className="mx-auto mt-6 mb-2 aspect-[4/3] w-full max-w-[110svh] overflow-hidden sm:aspect-[900/636]"
+      className="lulo-hotel mx-auto mt-6 mb-2 aspect-[4/3] w-full max-w-[110svh] overflow-hidden sm:aspect-[900/636]"
     >
       {shown ? (
         <picture>

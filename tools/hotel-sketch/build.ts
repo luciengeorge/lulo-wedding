@@ -19,8 +19,12 @@ import { type Part, type Tone, type Tree, type V, VIEW, centre, hotel } from "./
 type Variant = "wide" | "narrow";
 
 const OUT = new URL("../../public/art/hotel/", import.meta.url);
-/** What the narrow drawing is framed on. */
-const HOTEL = new Set(["main", "west", "terrace"]);
+/** Start on the hotel itself, regardless of how many foreground trees fit the crop. */
+const HOTEL = new Map([
+  ["main", 0],
+  ["west", 0.12],
+  ["terrace", 0.24],
+]);
 
 const WASH: Record<Tone, [string, number]> = {
   hill: ["#dfcdb4", 0.45],
@@ -74,8 +78,8 @@ const CSS =
   ".body{fill:#f9f1e5;stroke:none}.f{stroke:none}" +
   // Drawn in: the pencil first, then the washes.
   // Hidden until its turn: an undrawn path still shows its round caps as specks.
-  ".d{visibility:hidden;stroke-dasharray:1 1;stroke-dashoffset:1;animation:draw 1.6s ease-in-out var(--t) forwards}" +
-  ".f{opacity:0;animation:wash 1s ease-out calc(var(--t) + 1s) forwards}" +
+  ".d{visibility:hidden;stroke-dasharray:1 1;stroke-dashoffset:1;animation:draw 1.4s ease-out var(--t) forwards}" +
+  ".f{opacity:0;animation:wash .8s ease-out calc(var(--t) + .6s) forwards}" +
   "@keyframes draw{from{visibility:visible}to{stroke-dashoffset:0;visibility:visible}}@keyframes wash{to{opacity:1}}" +
   // The page asks for a still drawing by loading the file as `#still`: a
   // browser does not reliably pass its reduced motion setting on to an image.
@@ -216,33 +220,39 @@ function build(variant: Variant) {
     return `${out}</g>`;
   }
 
-  // Painted back to front, the ground first, so near walls hide what is behind them. Drawn in
-  // a different order: the hotel and its trees, near to far; then the village; then the
-  // ground and the mountain, so the eye goes to the hotel first.
+  // Keep the paint order independent of the timing so near walls hide what is behind them.
   type Item = { depth: number; draw: (t: number) => string; stage: 0 | 1 | 2; ground?: boolean };
   const items: Item[] = [];
+  const start = new Map<Item, number>();
   for (const part of parts) {
-    const stage = part.ground || part.name === "mountains" ? 2 : part.far ? 1 : 0;
-    if ((part.faces.length || part.lines) && inFrame(part))
-      items.push({ depth: depth(centre(partPoints(part))), draw: (t) => render(part, t), stage, ground: part.ground });
+    if ((part.faces.length || part.lines) && inFrame(part)) {
+      const item: Item = {
+        depth: depth(centre(partPoints(part))),
+        draw: (t) => render(part, t),
+        stage: part.ground ? 2 : part.far ? 1 : 0,
+        ground: part.ground,
+      };
+      items.push(item);
+      const at = HOTEL.get(part.name);
+      if (at !== undefined) start.set(item, at);
+    }
     for (const t of part.trees ?? [])
       if (inFrame({ name: "tree", faces: [], lines: [[t.at, [t.at[0], t.at[1] + t.h, t.at[2]]]] }))
         items.push({ depth: depth(t.at), draw: (time) => tree(t, time), stage: 0 });
   }
   const STAGES: [from: number, to: number][] = [
-    [0.2, 3],
-    [2.5, 4.2],
-    [3.8, 4.4],
+    [0.35, 1.3], // Trees and rear wings
+    [1, 2.4], // Village
+    [2, 2.6], // Ground and mountain
   ];
-  const start = new Map<Item, number>();
   for (const stage of [0, 1, 2] as const) {
-    const group = items.filter((i) => i.stage === stage).sort((a, b) => a.depth - b.depth);
+    const group = items.filter((i) => i.stage === stage && !start.has(i)).sort((a, b) => a.depth - b.depth);
     const [from, to] = STAGES[stage];
     group.forEach((item, i) => start.set(item, from + ((to - from) * i) / Math.max(1, group.length - 1)));
   }
   items.sort((a, b) => Number(!!b.ground) - Number(!!a.ground) || b.depth - a.depth);
   const inner = items.map((item) => item.draw(start.get(item) ?? 0)).join("");
-  const end = Math.max(...start.values()) + 1.6;
+  const end = Math.max(...start.values()) + 1.4;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" id="still" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><style>${CSS}</style>${inner}</svg>\n`;
   const name = variant === "wide" ? "hotel.svg" : "hotel-narrow.svg";
