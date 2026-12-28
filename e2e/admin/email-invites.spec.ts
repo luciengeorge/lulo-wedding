@@ -122,6 +122,13 @@ test.describe("emailing invitations", () => {
     const sendButton = dialog.getByRole("button", { name: "Hold to send 2 invitations" });
     await sendButton.dblclick();
     await expect(sendButton).toBeEnabled();
+    const alternative = dialog.getByRole("button", { name: "Can’t hold? Open confirmation" });
+    await alternative.click();
+    const confirmation = page.getByRole("dialog", { name: "Send 2 invitations?" });
+    const cancel = confirmation.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeFocused();
+    await cancel.click();
+    await expect(alternative).toBeFocused();
     expect(await backend.emailCount(AMAL.email)).toBe(0);
     await holdToSend(dialog, "2 invitations");
 

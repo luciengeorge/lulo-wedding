@@ -202,15 +202,16 @@ function HoldToSend({
   messages,
   starting,
   onSend,
-  describedBy,
+  sentBy,
 }: {
   prepared: Prepared | undefined;
   kind: EmailKind;
   messages: number;
   starting: boolean;
   onSend: () => Promise<void>;
-  describedBy: string;
+  sentBy?: string;
 }) {
+  const holdHint = useId();
   const fill = useRef<HTMLSpanElement>(null);
   const frame = useRef<number | null>(null);
   const pointer = useRef<number | null>(null);
@@ -266,22 +267,26 @@ function HoldToSend({
     if (pointer.current === pointerId) resetHold();
   }
 
+  function openConfirmation(opener: HTMLButtonElement) {
+    if (disabled) return;
+    resetHold();
+    trigger.current = opener;
+    setConfirming(true);
+  }
+
   const button = (
     <button
-      ref={trigger}
       type="button"
       disabled={disabled}
       aria-busy={starting}
-      aria-describedby={describedBy}
+      aria-describedby={holdHint}
       className={cn(
         "relative inline-flex h-[50px] w-full touch-manipulation items-center justify-center gap-2 overflow-hidden rounded-[11px] border border-input text-[16px] font-semibold outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         starting ? "bg-foreground text-background" : "bg-background text-foreground disabled:opacity-40",
       )}
       onClick={(event) => {
         // Assistive tools can activate the button without any pointer or key events.
-        if (event.detail !== 0 || disabled) return;
-        resetHold();
-        setConfirming(true);
+        if (event.detail === 0) openConfirmation(event.currentTarget);
       }}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return;
@@ -334,6 +339,21 @@ function HoldToSend({
   return (
     <Dialog open={confirming} onOpenChange={setConfirming}>
       {button}
+      <p id={holdHint} className="text-center text-[13px] text-muted-foreground">
+        {starting ? "Sending will start shortly." : `Hold for ${HOLD_MS / 1000} seconds. Release early to cancel. `}
+        {!starting && <span className="sr-only">With a screen reader, activate to open a confirmation dialog.</span>}
+        {sentBy ? ` Sent by ${sentBy}.` : ""}
+      </p>
+      {!disabled && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          className="min-h-6 self-center rounded-sm text-[13px] underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={(event) => openConfirmation(event.currentTarget)}
+        >
+          Can’t hold? Open confirmation
+        </button>
+      )}
       <DialogContent initialFocus={cancel} finalFocus={trigger} showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>Send {messageCount(kind, messages)}?</DialogTitle>
@@ -382,7 +402,6 @@ function Composer({
   const [runs, setRuns] = useState<Id<"campaigns">[]>([]);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
-  const holdHint = useId();
 
   const account = useWhatsAppAccount(!emailOnly);
   const prepared = useQuery(
@@ -522,13 +541,8 @@ function Composer({
           messages={messages}
           starting={starting}
           onSend={start}
-          describedBy={holdHint}
+          sentBy={sender && senderName(sender.name, sender.email)}
         />
-        <p id={holdHint} className="text-center text-[13px] text-[#71717A]">
-          {starting ? "Hold complete." : `Hold for ${HOLD_MS / 1000} seconds. Release early to cancel. `}
-          {!starting && <span className="sr-only">With a screen reader, activate to open a confirmation dialog.</span>}
-          {sender ? ` Sent by ${senderName(sender.name, sender.email)}.` : ""}
-        </p>
       </div>
     </>
   );

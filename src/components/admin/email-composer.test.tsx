@@ -296,6 +296,7 @@ describe("EmailComposerDialog", () => {
 
     expect(await screen.findByRole("note")).toHaveTextContent(refusal);
     expect(sendButton()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Open confirmation/ })).not.toBeInTheDocument();
     holdToSend();
     expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
     expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
@@ -398,23 +399,31 @@ describe("EmailComposerDialog", () => {
     expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
   });
 
-  it("requires a separate confirmation for click-only assistive input, with Cancel focused first", async () => {
-    vi.useRealTimers(); // Let the dialog move focus on its own animation frame.
-    renderComposer();
-    await waitFor(() => expect(sendButton()).toBeEnabled());
-    fireEvent.click(sendButton(), { detail: 0 });
-    const dialog = await screen.findByRole("dialog", { name: "Send 3 invitations?" });
-    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
-    await waitFor(() => expect(cancel).toHaveFocus());
-    fireEvent.click(cancel);
-    await waitFor(() => expect(sendButton()).toHaveFocus());
-    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
-    expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
-    fireEvent.click(sendButton(), { detail: 0 });
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm and send" }));
-    await waitFor(() => expect(mocks.mutations.startCampaign).toHaveBeenCalledTimes(1));
-    expect(mocks.actions.startWhatsAppCampaign).toHaveBeenCalledTimes(1);
-  });
+  it.each(["screen reader", "short click"])(
+    "requires a separate confirmation for %s input, with Cancel focused first",
+    async (input) => {
+      vi.useRealTimers(); // Let the dialog move focus on its own animation frame.
+      renderComposer();
+      await waitFor(() => expect(sendButton()).toBeEnabled());
+      const opener =
+        input === "screen reader"
+          ? sendButton()
+          : screen.getByRole("button", { name: "Can’t hold? Open confirmation" });
+      const activate = () => fireEvent.click(opener, { detail: input === "screen reader" ? 0 : 1 });
+      activate();
+      const dialog = await screen.findByRole("dialog", { name: "Send 3 invitations?" });
+      const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      fireEvent.click(cancel);
+      await waitFor(() => expect(opener).toHaveFocus());
+      expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+      expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+      activate();
+      fireEvent.click(await screen.findByRole("button", { name: "Confirm and send" }));
+      await waitFor(() => expect(mocks.mutations.startCampaign).toHaveBeenCalledTimes(1));
+      expect(mocks.actions.startWhatsAppCampaign).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("withdraws a click-only confirmation when the recipients change", async () => {
     prepared = plan({ email: [byEmail(rae, "Rae & Cherif")] });
