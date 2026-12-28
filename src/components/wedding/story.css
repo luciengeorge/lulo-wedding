@@ -114,8 +114,8 @@
 
   .lulo-ampersand {
     position: absolute;
-    right: calc(100% + 0.12em);
-    bottom: 0.1em;
+    right: calc(100% + 0.2em);
+    bottom: 0.3em;
   }
 }
 

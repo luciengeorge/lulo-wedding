@@ -91,10 +91,7 @@ function Hero({ guest, isAdmin }: { guest: string | null; isAdmin: boolean }) {
         {guest ? <Welcome name={guest} /> : null}
         <Monogram className="z-1 w-[min(56px,8svh)] lg:w-[calc(var(--hero-u)*8.6)] short:w-[7svh]" />
 
-        <h1
-          className="lulo-names lulo-rise font-title tracking-[-0.05em]"
-          style={{ "--rise-delay": "1500ms" } as React.CSSProperties}
-        >
+        <h1 className="lulo-names lulo-rise font-script" style={{ "--rise-delay": "1500ms" } as React.CSSProperties}>
           <span>Laura</span>{" "}
           <span>
             <span className="lulo-ampersand">&amp; </span>Lucien
