@@ -83,7 +83,7 @@ const FIELD_CLASS =
 // Faded with a solid tint, not opacity: on a phone the olive branch reaches behind
 // the button, and would show through it.
 const SUBMIT_CLASS =
-  "mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-label text-[14px] font-medium tracking-caps text-paper transition-[background-color,opacity] hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[color-mix(in_srgb,var(--color-ink)_45%,var(--color-paper))] short:mt-2.5 short:h-12";
+  "mt-3.5 h-[54px] w-full rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-caps text-paper transition-[background-color,opacity] hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[color-mix(in_srgb,var(--color-ink)_45%,var(--color-paper))] short:mt-2.5 short:h-12";
 
 /**
  * One form. A device that has never been here gives its name and the password

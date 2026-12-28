@@ -63,7 +63,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
             aria-current={active === section.id ? "location" : undefined}
             onClick={(event) => jumpTo(event, section.id)}
             className={cn(
-              "flex h-11 shrink-0 items-center border-b pb-0.5 font-label text-xs font-medium tracking-[0.15em] whitespace-nowrap uppercase transition-colors",
+              "flex h-11 shrink-0 items-center border-b pb-0.5 font-display text-xs font-semibold tracking-[0.18em] whitespace-nowrap uppercase transition-colors lg:text-[13px]",
               "focus-visible:-mx-1 focus-visible:px-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink",
               active === section.id ? "border-ink text-ink" : "border-transparent text-faded hover:text-ink",
             )}
@@ -79,7 +79,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
         <div className="flex shrink-0 justify-end md:w-22 lg:w-[140px] xl:w-[220px]">
           <Link
             to="/rsvp"
-            className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-label text-xs font-medium tracking-[0.15em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper md:mr-0 lg:h-10 lg:px-6"
+            className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-display text-xs font-semibold tracking-[0.18em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper md:mr-0 lg:h-10 lg:px-6 lg:text-[13px]"
           >
             RSVP
           </Link>

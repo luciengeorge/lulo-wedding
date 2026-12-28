@@ -99,7 +99,7 @@ function Hero({ guest, isAdmin }: { guest: string | null; isAdmin: boolean }) {
         </h1>
 
         <p
-          className="lulo-rise mt-[min(38px,4.5svh)] flex items-center gap-[0.48em] font-display text-[length:min(29px,4.3svh)] leading-[1.18] tracking-[0.02em] lg:text-[length:calc(var(--hero-u)*3.95)] short:mt-1"
+          className="lulo-rise mt-[min(38px,4.5svh)] flex items-center gap-[0.48em] font-display text-[length:min(29px,4.3svh)] leading-[1.18] font-semibold tracking-[0.1em] lg:text-[length:calc(var(--hero-u)*3.95)] short:mt-1"
           style={{ "--rise-delay": "1800ms" } as React.CSSProperties}
         >
           <span>17</span>
@@ -110,7 +110,7 @@ function Hero({ guest, isAdmin }: { guest: string | null; isAdmin: boolean }) {
         </p>
 
         <p
-          className="lulo-rise mt-[min(13px,1.8svh)] pl-[0.25em] font-label text-xs font-medium tracking-[0.25em] lg:text-sm short:mt-1"
+          className="lulo-rise mt-[min(13px,1.8svh)] pl-[0.34em] font-display text-[14px] font-semibold tracking-place lg:text-[19px] short:mt-1"
           style={{ "--rise-delay": "2000ms" } as React.CSSProperties}
         >
           FARAYA · LEBANON
@@ -136,7 +136,7 @@ function Welcome({ name }: { name: string }) {
       className="lulo-welcome lulo-rise mb-[min(27px,3.8svh)] flex flex-wrap items-baseline justify-center gap-x-3 gap-y-1 lg:mb-[calc(var(--hero-u)*2.8)] compact:mb-2"
       style={{ "--rise-delay": "1300ms" } as React.CSSProperties}
     >
-      <p className="max-w-[72vw] font-display text-base leading-6 text-balance wrap-anywhere text-bark">
+      <p className="max-w-[72vw] font-display text-[17px] leading-6 text-balance wrap-anywhere text-bark lg:text-[19px]">
         Welcome, <span className="font-medium">{name}</span>
       </p>
       <button
@@ -177,13 +177,13 @@ function Closing() {
   return (
     <div className="flex flex-col items-center gap-5 px-6 py-16 lg:py-24">
       <span aria-hidden className="block h-px w-[52px] bg-amber" />
-      <p className="text-center font-title text-[34px] leading-10 tracking-tight text-ink lg:text-[44px] lg:leading-[52px]">
+      <p className="text-center font-script text-[34px] leading-10 text-ink lg:text-[44px] lg:leading-[52px]">
         We cannot wait to see you
       </p>
       {FEATURES.rsvp ? (
         <Link
           to="/rsvp"
-          className="flex h-[52px] w-full max-w-[342px] items-center justify-center rounded-[3px] bg-ink font-label text-sm font-medium tracking-[0.16em] text-paper transition-opacity hover:opacity-90"
+          className="flex h-[52px] w-full max-w-[342px] items-center justify-center rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-[0.16em] text-paper transition-opacity hover:opacity-90"
         >
           RSVP
         </Link>
