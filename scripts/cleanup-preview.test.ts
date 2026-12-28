@@ -36,16 +36,18 @@ describe("Convex preview cleanup", () => {
   it("deletes only the exact preview after checking all open PRs for the branch", async () => {
     const mock = mockApi([...other, preview])
       .mockResolvedValueOnce(Response.json([preview]))
+      .mockResolvedValueOnce(Response.json([]))
       .mockResolvedValueOnce(new Response());
     await cleanupPreview(event, env);
-    expect(mock).toHaveBeenCalledTimes(4);
+    expect(mock).toHaveBeenCalledTimes(5);
     expect(mock).toHaveBeenNthCalledWith(
       2,
       "https://api.github.com/repos/owner/site/pulls?state=open&head=owner%3Afeature%2Fa%2Bb&per_page=1",
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer fixture" }) }),
     );
+    expect(mock.mock.calls[3]).toEqual(mock.mock.calls[1]);
     expect(mock).toHaveBeenNthCalledWith(
-      4,
+      5,
       "https://api.convex.dev/v1/deployments/test-branch-123/delete",
       expect.objectContaining({
         method: "POST",
@@ -77,6 +79,15 @@ describe("Convex preview cleanup", () => {
     const mock = mockApi([preview], [{ number: 2 }]);
     await cleanupPreview(event, env);
     expect(mock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the unchanged preview if a PR opens during the second Convex lookup", async () => {
+    const mock = mockApi([preview])
+      .mockResolvedValueOnce(Response.json([preview]))
+      .mockResolvedValueOnce(Response.json([{ number: 2 }]));
+    await expect(cleanupPreview(event, env)).resolves.toBe("Preview still in use");
+    expect(mock).toHaveBeenCalledTimes(4);
+    expect(mock.mock.calls[3]).toEqual(mock.mock.calls[1]);
   });
 
   it("keeps newer deployments when an old job is retried", async () => {

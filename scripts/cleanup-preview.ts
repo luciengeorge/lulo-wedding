@@ -44,6 +44,13 @@ async function findPreview(project: number, branch: string, key: string) {
   return preview;
 }
 
+async function hasOpenPullRequest(url: string, credential: string) {
+  const prs = await request(url, credential);
+  const open = await prs.json();
+  if (!Array.isArray(open)) throw new Error("Could not verify open pull requests");
+  return open.length > 0;
+}
+
 export async function cleanupPreview(event: CloseEvent, env: NodeJS.ProcessEnv) {
   const {
     repository,
@@ -75,10 +82,8 @@ export async function cleanupPreview(event: CloseEvent, env: NodeJS.ProcessEnv) 
   // Includes reopened PRs and PRs targeting a different base branch.
   const owner = repository.full_name.split("/")[0];
   const query = new URLSearchParams({ state: "open", head: `${owner}:${head.ref}`, per_page: "1" });
-  const prs = await request(`https://api.github.com/repos/${repository.full_name}/pulls?${query}`, env.GH_TOKEN);
-  const open = await prs.json();
-  if (!Array.isArray(open)) throw new Error("Could not verify open pull requests");
-  if (open.length) return "Preview still in use";
+  const pulls = `https://api.github.com/repos/${repository.full_name}/pulls?${query}`;
+  if (await hasOpenPullRequest(pulls, env.GH_TOKEN)) return "Preview still in use";
 
   // Vercel can reuse the same preview while GitHub answers.
   const current = await findPreview(project, head.ref, key);
@@ -92,6 +97,8 @@ export async function cleanupPreview(event: CloseEvent, env: NodeJS.ProcessEnv) 
     return "Preview changed during cleanup";
   }
 
+  // Reopening a PR during the Convex lookup need not trigger a new deployment.
+  if (await hasOpenPullRequest(pulls, env.GH_TOKEN)) return "Preview still in use";
   await request(`${api}/deployments/${preview.name}/delete`, key, "POST");
   return "Deleted the closed branch's Convex preview";
 }
