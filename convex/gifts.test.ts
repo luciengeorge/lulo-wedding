@@ -148,3 +148,63 @@ it("lists Revolut first and keeps the original details on a rejected change", as
   );
   expect(await owner.query(api.admin.publishedGift, { id })).toMatchObject({ bank: "Revolut" });
 });
+
+it("publishes multiple currencies for one IBAN and checks for duplicates beyond the first row", async () => {
+  const { owner } = await setup();
+  for (const currency of ["EUR", "USD", "GBP"]) {
+    await owner.mutation(api.admin.saveGiftAccount, {
+      slot: currency,
+      previous: null,
+      details: {
+        ...details,
+        currency,
+        ...(currency === "GBP" ? { sortCode: "00-00-12", accountNumber: "0000 0001" } : {}),
+      },
+    });
+  }
+  const labels = await owner.query(api.admin.giftLabels, {});
+  expect(labels.map((label) => label.currency)).toEqual(["EUR", "USD", "GBP"]);
+  expect(await owner.query(api.admin.publishedGift, { id: labels[2].id })).toMatchObject({
+    sortCode: "000012",
+    accountNumber: "00000001",
+  });
+  await expect(
+    owner.mutation(api.admin.saveGiftAccount, {
+      slot: "duplicate",
+      previous: null,
+      details: { ...details, currency: "usd" },
+    }),
+  ).rejects.toThrow("already listed");
+  await expect(
+    owner.mutation(api.admin.saveGiftAccount, {
+      slot: "local",
+      previous: null,
+      details: {
+        ...details,
+        iban: "LT86" + "0".repeat(15) + "1",
+        currency: "GBP",
+        sortCode: "000012",
+        accountNumber: "00000001",
+      },
+    }),
+  ).rejects.toThrow("already listed");
+});
+
+it("requires both UK fields, checks their lengths and keeps them off other currencies", async () => {
+  const { owner } = await setup();
+  const uk = { ...details, currency: "GBP", sortCode: "000012", accountNumber: "00000001" };
+  for (const patch of [
+    { sortCode: "" },
+    { accountNumber: "" },
+    { sortCode: "00001X" },
+    { accountNumber: "000000001" },
+    { currency: "USD" },
+  ]) {
+    await expect(
+      owner.mutation(api.admin.saveGiftAccount, {
+        ...publish,
+        details: { ...uk, ...patch },
+      }),
+    ).rejects.toThrow("Check the bank details");
+  }
+});

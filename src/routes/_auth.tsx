@@ -44,7 +44,9 @@ function AuthLayout() {
           wedding identity rather than the admin tool's neutral chrome. */}
       <div className="relative z-10 flex w-full max-w-sm flex-col items-center">
         <Monogram className="w-[54px] text-ink" />
-        <p className="mt-4 mb-7 font-script text-[38px] leading-none text-ink">Laura and Lucien</p>
+        <p className="mt-4 mb-7 font-script text-[38px] leading-none text-ink">
+          Laura <span className="lulo-ampersand">&amp;</span> Lucien
+        </p>
         <div className="w-full">
           <Outlet />
         </div>

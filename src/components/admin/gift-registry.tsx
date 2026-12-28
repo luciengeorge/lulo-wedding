@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { api } from "@/../convex/_generated/api";
+import { AdminSelect } from "@/components/admin/admin-select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,10 +21,10 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input";
 import {
   displayIban,
-  GIFT_SLOTS,
+  displaySortCode,
   type GiftAccount,
   GiftAccountSchema,
-  type GiftSlot,
+  GiftCurrencySchema,
 } from "@/lib/schemas/gift-account";
 
 type Published = FunctionReturnType<typeof api.admin.giftAccounts>[number];
@@ -47,7 +48,7 @@ export function GiftRegistry() {
 function Accounts() {
   const accounts = useQuery(api.admin.giftAccounts, {});
   // Keep the original version through review so a change in another tab triggers the save conflict.
-  const [editing, setEditing] = useState<{ slot: GiftSlot; current?: Published } | null>(null);
+  const [editing, setEditing] = useState<{ slot: string; current?: Published } | null>(null);
 
   if (editing) {
     return <Editor {...editing} back={() => setEditing(null)} />;
@@ -61,31 +62,32 @@ function Accounts() {
         </DialogDescription>
       </DialogHeader>
       {accounts ? (
-        <div className="divide-y">
-          {(Object.keys(GIFT_SLOTS) as GiftSlot[]).map((key) => {
-            const account = accounts.find((item) => item.slot === key);
-            return (
-              <div key={key} className="flex items-center justify-between gap-4 py-3">
-                <div className="min-w-0 wrap-anywhere">
-                  <p className="font-medium">{account?.details.bank ?? GIFT_SLOTS[key]}</p>
-                  <p className="text-muted-foreground">
-                    {account
-                      ? `${account.details.currency} · IBAN ending in ${account.details.iban.slice(-4)}`
-                      : "Not published"}
-                  </p>
+        <>
+          <div className="divide-y">
+            {accounts.map((account) => {
+              const { id, slot, details } = account;
+              return (
+                <div key={id} className="flex items-center justify-between gap-4 py-3">
+                  <div className="min-w-0 wrap-anywhere">
+                    <p className="font-medium">{details.bank}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {details.currency} · IBAN ending in {details.iban.slice(-4)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEditing({ slot, current: account })}
+                    aria-label={`Edit ${details.bank} ${details.currency} ending in ${details.iban.slice(-4)}`}
+                  >
+                    Edit
+                  </Button>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEditing({ slot: key, current: account })}
-                  aria-label={`${account ? "Edit" : "Add"} ${account?.details.bank ?? GIFT_SLOTS[key]}`}
-                >
-                  {account ? "Edit" : "Add"}
-                </Button>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+          <Button onClick={() => setEditing({ slot: crypto.randomUUID() })}>Add account</Button>
+        </>
       ) : (
         <p role="status">Loading accounts…</p>
       )}
@@ -100,21 +102,41 @@ const fields = [
   ["holder", "Account holder as shown by the bank"],
   ["iban", "IBAN"],
   ["bic", "BIC / SWIFT"],
+  ["sortCode", "Sort code"],
+  ["accountNumber", "Account number"],
 ] as const;
 
-function Editor({ slot, current, back }: { slot: GiftSlot; current?: Published; back: () => void }) {
+const currencyNames = new Intl.DisplayNames("en", { type: "currency" });
+const currencies = [...new Set(["EUR", "GBP", "USD", ...(Intl.supportedValuesOf?.("currency") ?? [])])]
+  .filter((code) => GiftCurrencySchema.safeParse(code).success)
+  .map((value) => ({
+    value,
+    label: `${value} · ${currencyNames.of(value)}`,
+  }));
+
+function formatted(name: keyof GiftAccount, value: string) {
+  if (name === "iban") return displayIban(value);
+  if (name === "sortCode") return displaySortCode(value);
+  return value;
+}
+
+function Editor({ slot, current, back }: { slot: string; current?: Published; back: () => void }) {
   const save = useMutation(api.admin.saveGiftAccount);
   const [review, setReview] = useState<GiftAccount | null | undefined>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const defaults: GiftAccount = current
+    ? {
+        ...current.details,
+        iban: displayIban(current.details.iban),
+        sortCode: displaySortCode(current.details.sortCode ?? ""),
+      }
+    : { bank: "", currency: "EUR", holder: "", iban: "", bic: "" };
+  const options = currencies.some(({ value }) => value === defaults.currency)
+    ? currencies
+    : [...currencies, { value: defaults.currency, label: defaults.currency }];
   const form = useForm({
-    defaultValues: current?.details ?? {
-      bank: slot === "revolut" ? "Revolut" : "",
-      currency: "EUR",
-      holder: "",
-      iban: "",
-      bic: "",
-    },
+    defaultValues: defaults,
     validators: { onSubmit: GiftAccountSchema },
     onSubmit: ({ value }) => setReview(GiftAccountSchema.parse(value)),
   });
@@ -141,19 +163,19 @@ function Editor({ slot, current, back }: { slot: GiftSlot; current?: Published; 
           <DialogDescription>
             {review
               ? "Check these details against your bank statement. Guests will see them immediately."
-              : `Guests will no longer see ${current?.details.bank} ending in ${current?.details.iban.slice(-4)}.`}
+              : `Guests will no longer see ${current?.details.bank} (${current?.details.currency}) ending in ${current?.details.iban.slice(-4)}.`}
           </DialogDescription>
         </DialogHeader>
         {review ? (
           <dl className="flex flex-col gap-3">
-            {fields.map(([name, label]) => (
-              <div key={name}>
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="font-medium wrap-anywhere">
-                  {name === "iban" ? displayIban(review.iban) : review[name]}
-                </dd>
-              </div>
-            ))}
+            {fields
+              .filter(([name]) => review[name])
+              .map(([name, label]) => (
+                <div key={name}>
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="font-medium wrap-anywhere">{formatted(name, review[name] ?? "")}</dd>
+                </div>
+              ))}
           </dl>
         ) : null}
         {error ? <FieldError>{error}</FieldError> : null}
@@ -179,8 +201,8 @@ function Editor({ slot, current, back }: { slot: GiftSlot; current?: Published; 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{GIFT_SLOTS[slot]}</DialogTitle>
-        <DialogDescription>Enter only the details guests need for a bank transfer.</DialogDescription>
+        <DialogTitle>{current ? "Edit account" : "Add account"}</DialogTitle>
+        <DialogDescription>Use the bank details for the currency guests will send.</DialogDescription>
       </DialogHeader>
       <form
         className="flex flex-col gap-5"
@@ -191,25 +213,62 @@ function Editor({ slot, current, back }: { slot: GiftSlot; current?: Published; 
         }}
       >
         <FieldGroup className="gap-4">
-          {fields.map(([name, label]) => (
-            <form.Field key={name} name={name}>
-              {(field) => (
-                <Field className="gap-1.5">
-                  <FieldLabel htmlFor={name}>{label}</FieldLabel>
-                  <Input
-                    id={name}
-                    name={name}
-                    value={field.state.value}
-                    spellCheck={false}
-                    aria-invalid={!field.state.meta.isValid}
-                    onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                  />
-                  {field.state.meta.isValid ? null : <FieldError errors={field.state.meta.errors} />}
-                </Field>
-              )}
-            </form.Field>
-          ))}
+          <form.Subscribe selector={(state) => state.values.currency}>
+            {(currency) =>
+              fields.map(([name, label]) => {
+                const local = name === "sortCode" || name === "accountNumber";
+                if (local && currency !== "GBP") return null;
+                return (
+                  <form.Field key={name} name={name}>
+                    {(field) => (
+                      <Field className="gap-1.5">
+                        {name === "sortCode" ? (
+                          <p className="mb-1 text-sm text-muted-foreground">
+                            For UK transfers, enter both fields or leave both blank.
+                          </p>
+                        ) : null}
+                        <FieldLabel htmlFor={name}>{label}</FieldLabel>
+                        {name === "currency" ? (
+                          <AdminSelect
+                            id={name}
+                            className="w-full text-sm"
+                            value={currency}
+                            options={options}
+                            onChange={(next) => {
+                              if (next !== "GBP") {
+                                form.setFieldValue("sortCode", "");
+                                form.setFieldValue("accountNumber", "");
+                              }
+                              field.handleChange(next);
+                            }}
+                          />
+                        ) : (
+                          <Input
+                            id={name}
+                            name={name}
+                            value={field.state.value ?? ""}
+                            inputMode={local ? "numeric" : "text"}
+                            spellCheck={false}
+                            aria-invalid={!field.state.meta.isValid}
+                            onBlur={(event) => {
+                              const value = formatted(name, event.target.value);
+                              if (value !== field.state.value) field.handleChange(value);
+                              field.handleBlur();
+                            }}
+                            onChange={(event) => {
+                              const { value, selectionStart } = event.target;
+                              field.handleChange(selectionStart === value.length ? formatted(name, value) : value);
+                            }}
+                          />
+                        )}
+                        {field.state.meta.isValid ? null : <FieldError errors={field.state.meta.errors} />}
+                      </Field>
+                    )}
+                  </form.Field>
+                );
+              })
+            }
+          </form.Subscribe>
         </FieldGroup>
         <DialogFooter>
           {current ? (
