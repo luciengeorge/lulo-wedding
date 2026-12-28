@@ -236,7 +236,7 @@
   gap: 12px;
   min-height: 44px;
   margin-top: min(3.5svh, 31px);
-  font: 400 min(5vw, clamp(18px, 2.6svh, 22px)) var(--font-display);
+  font: 500 min(5vw, clamp(18px, 2.4svh, 22px)) var(--font-display);
   cursor: pointer;
 }
 

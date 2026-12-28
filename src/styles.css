@@ -4,9 +4,6 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/eb-garamond";
 @import "@fontsource/pinyon-script";
-@import "@fontsource/cormorant-garamond/400.css";
-@import "@fontsource/cormorant-garamond/latin-400-italic.css";
-@import "@fontsource/jost/latin-500.css";
 
 @custom-variant dark (&:is(.dark *));
 /* A very short screen, or a landscape phone under 640px tall. The welcome
@@ -50,8 +47,6 @@
  */
 @theme {
   --font-display: "EB Garamond Variable", "EB Garamond", Georgia, serif;
-  --font-title: "Cormorant Garamond", "EB Garamond Variable", Georgia, serif;
-  --font-label: "Jost", sans-serif;
   --font-script: "Pinyon Script", "Snell Roundhand", cursive;
 
   --color-paper: #f9f1e5;
@@ -73,11 +68,9 @@
 }
 
 .lulo-ampersand {
-  font-family: var(--font-title);
-  font-size: 0.68em;
-  font-style: italic;
-  letter-spacing: normal;
-  vertical-align: 0.1em;
+  font-family: var(--font-display);
+  font-size: 0.62em;
+  vertical-align: 0.12em;
 }
 
 @theme inline {
