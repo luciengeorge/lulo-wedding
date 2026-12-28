@@ -7,6 +7,7 @@ import type { MutationCtx } from "./_generated/server";
 import { matches, nameKeys } from "../src/lib/name-search";
 import { reset as registeredReset, seed as registeredSeed } from "./smoke";
 
+vi.mock("./cards/store", () => ({ deleteCardFile: vi.fn() }));
 vi.mock("./rateLimiter", () => ({ rateLimiter: { reset: vi.fn(async () => undefined) } }));
 
 type Row = Record<string, unknown> & { _id: string };
@@ -19,10 +20,11 @@ const reset = handlerOf(registeredReset);
 
 /** Just enough of a database for the seed: rows by table, found by one indexed field. */
 function fakeDb() {
-  const tables: Record<string, Row[]> = { parties: [], guests: [], sends: [], visits: [] };
+  const tables: Record<string, Row[]> = { parties: [], guests: [], sends: [], visits: [], giftAccounts: [] };
   let next = 0;
   const db = {
     query: (table: string) => ({
+      first: async () => tables[table]?.[0] ?? null,
       withIndex: (_name: string, where: (q: { eq: (field: string, value: unknown) => unknown }) => unknown) => {
         let found: Row[] = [];
         where({ eq: (field, value) => (found = (tables[table] as Row[]).filter((row) => row[field] === value)) });
@@ -38,7 +40,11 @@ function fakeDb() {
       for (const table of Object.keys(tables)) tables[table] = (tables[table] as Row[]).filter((row) => row._id !== id);
     },
   };
-  return { ctx: { db } as unknown as MutationCtx, parties: () => tables.parties as Row[] };
+  return {
+    ctx: { db } as unknown as MutationCtx,
+    parties: () => tables.parties as Row[],
+    accounts: () => tables.giftAccounts as Row[],
+  };
 }
 
 describe("what a preview is seeded with", () => {
@@ -56,6 +62,18 @@ describe("what a preview is seeded with", () => {
     expect(weekend).toMatchObject({ invitedToPreWedding: true, invitedToWedding: true, invitedToBrunch: true });
     expect(smoke).toMatchObject({ invitedToPreWedding: false, invitedToWedding: true, invitedToBrunch: false });
     expect(weekend.token).not.toBe(smoke.token);
+  });
+
+  it("adds two sample accounts once and leaves existing details alone", async () => {
+    const { ctx, accounts } = fakeDb();
+    await seed._handler(ctx, {});
+    expect(accounts()).toMatchObject([
+      { slot: "revolut", details: { iban: expect.stringMatching(/^LT00X+$/) } },
+      { slot: "france", details: { iban: expect.stringMatching(/^FR00X+$/) } },
+    ]);
+    accounts().pop();
+    await seed._handler(ctx, {});
+    expect(accounts()).toHaveLength(1);
   });
 
   it("finds each by its own name and not by the other's", async () => {

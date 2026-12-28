@@ -1,10 +1,13 @@
-import { Fragment, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
 import type { FaqBlock, Hotel } from "@/lib/wedding-info";
 
 import { HotelSketch } from "@/components/wedding/hotel-sketch";
 import { SectionHeading, sectionWidth } from "@/components/wedding/section-heading";
+import { getGiftAccount, getGiftLabels } from "@/lib/functions/gifts";
+import { displayIban } from "@/lib/schemas/gift-account";
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
@@ -12,7 +15,6 @@ import {
   BEIRUT_HOTELS,
   NEARBY_HOTELS,
   PLACES,
-  REGISTRY,
   ROOM_BLOCK,
   TAXI,
   telHref,
@@ -463,7 +465,7 @@ function Stay() {
 function RowSummary({ title, detail }: { title: string; detail: string }) {
   return (
     <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2.5 font-display text-[17px] leading-6 text-bark group-open:text-ink hover:text-ink max-[410px]:gap-2 max-[410px]:text-base [&::-webkit-details-marker]:hidden">
-      <span className="flex-1">{title}</span>
+      <span className="min-w-0 flex-1 wrap-anywhere">{title}</span>
       <span className="text-[14px] leading-5 text-faded max-[410px]:text-[13px]">{detail}</span>
       <span aria-hidden className="text-[22px] leading-none text-ink">
         <span className="group-open:hidden">+</span>
@@ -651,18 +653,202 @@ function Discover() {
   );
 }
 
-function Registry() {
+function useGiftClipboard() {
+  const latestCopy = useRef(0);
+  const [feedback, setFeedback] = useState<{ field: string; status: "copied" | "failed" } | null>(null);
+  useEffect(() => {
+    if (!feedback) return;
+    const timeout = window.setTimeout(() => setFeedback(null), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
+
+  async function copy(button: HTMLButtonElement, value: string, verify: () => Promise<void>) {
+    setFeedback(null);
+    const request = ++latestCopy.current;
+    const current = () =>
+      latestCopy.current === request && button.isConnected && button.closest("details")?.open === true;
+    const text = verify().then(() => {
+      if (!current()) throw new Error("Copy cancelled");
+      return new Blob([value], { type: "text/plain" });
+    });
+
+    async function write() {
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        // Safari needs the write to start during the tap. Defer the data until the check succeeds.
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+      } else {
+        await text;
+        if (current()) await navigator.clipboard.writeText(value);
+      }
+    }
+
+    // Clipboard permission can fail first. Only offer manual copy for a verified account.
+    const [check, result] = await Promise.allSettled([text, write()]);
+    if (check.status === "fulfilled" && current()) {
+      setFeedback({ field: button.id, status: result.status === "fulfilled" ? "copied" : "failed" });
+    }
+  }
+
+  return { copy, feedback };
+}
+
+type GiftClipboard = ReturnType<typeof useGiftClipboard>;
+
+export function Registry() {
+  const clipboard = useGiftClipboard();
+  const section = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const node = section.current;
+    if (!node) return;
+    const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting ?? false), {
+      rootMargin: "400px",
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const labels = useQuery({
+    queryKey: ["gift-labels"],
+    queryFn: () => getGiftLabels(),
+    enabled: near,
+    refetchInterval: 30_000,
+    gcTime: 0,
+    retry: false,
+  });
+
+  const banks = labels.isError || labels.isPaused ? undefined : labels.data;
+
   return (
     <InfoSection id="registry" eyebrow="Registry" title="Gifts">
-      <div className="flex flex-col">
-        {REGISTRY.map((option) => (
-          <Item key={option.title} title={option.title}>
-            <p className={body}>
-              {option.text} {option.detail ?? <Pending>Details to come.</Pending>}
-            </p>
-          </Item>
-        ))}
+      <div ref={section} className="ph-no-capture sentry-block">
+        <p className="font-display text-lg leading-[27px] text-faded italic">
+          We can’t wait to have you with us in July.{" "}
+          {banks?.length
+            ? "If you’d like to give us a gift, you can use " +
+              (banks.length === 1 ? "the account below." : "either account below.")
+            : null}
+        </p>
+        {near && (labels.isPending || labels.isPaused) ? (
+          <p className={body} role="status">
+            {labels.isPaused ? "You’re offline. The registry will load when you reconnect." : "Loading the registry…"}
+          </p>
+        ) : labels.isError ? (
+          <button
+            type="button"
+            className="min-h-11 font-display text-ink underline"
+            onClick={() => void labels.refetch()}
+          >
+            Couldn’t load the registry. Try again
+          </button>
+        ) : banks?.length ? (
+          <div className="mt-6 border-b border-rule">
+            {banks.map(({ id, bank, currency }) => (
+              <GiftRow key={id} bank={bank} currency={currency}>
+                {near ? <GiftDetails id={id} clipboard={clipboard} /> : null}
+              </GiftRow>
+            ))}
+          </div>
+        ) : null}
       </div>
     </InfoSection>
+  );
+}
+
+function GiftRow({ children, bank, currency }: { children: ReactNode; bank: string; currency: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      name="gift-account"
+      className="group border-t border-rule"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <RowSummary title={bank} detail={currency} />
+      {open ? children : null}
+    </details>
+  );
+}
+
+function GiftDetails({ id, clipboard }: { id: string; clipboard: GiftClipboard }) {
+  const client = useQueryClient();
+  const account = useQuery({
+    queryKey: ["gift-account", id],
+    queryFn: () => getGiftAccount({ data: { id } }),
+    refetchInterval: 30_000,
+    networkMode: "always",
+    gcTime: 0,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (account.data === null) void client.invalidateQueries({ queryKey: ["gift-labels"] });
+  }, [account.data, client]);
+
+  // A replacement always has a new ID. Only a fresh read of this ID authorises a copy.
+  async function verify() {
+    const fresh = await account.refetch({ throwOnError: true });
+    if (!fresh.data) throw new Error("Account withdrawn");
+  }
+
+  if (account.isPending)
+    return (
+      <p className={body} role="status">
+        Loading details…
+      </p>
+    );
+  if (account.isError || !account.data)
+    return (
+      <p className={body} role="alert">
+        Details unavailable. Please refresh the page.
+      </p>
+    );
+
+  const { holder, iban, bic } = account.data;
+  return (
+    <dl className="flex flex-col gap-3 pb-5">
+      <GiftField label="Account holder" value={holder} verify={verify} clipboard={clipboard} />
+      <GiftField label="IBAN" value={iban} verify={verify} clipboard={clipboard} />
+      <GiftField label="BIC / SWIFT" value={bic} verify={verify} clipboard={clipboard} />
+    </dl>
+  );
+}
+
+function GiftField({
+  label,
+  value,
+  verify,
+  clipboard,
+}: {
+  label: string;
+  value: string;
+  verify: () => Promise<void>;
+  clipboard: GiftClipboard;
+}) {
+  const field = useId();
+  const status = clipboard.feedback?.field === field ? clipboard.feedback.status : null;
+
+  return (
+    <div className="grid grid-cols-[1fr_auto] items-center gap-x-3">
+      <dt className="font-label text-[11px] font-medium tracking-[0.13em] text-faded uppercase">{label}</dt>
+      <dd className="col-start-1 font-display text-base wrap-anywhere text-bark select-all">
+        {label === "IBAN" ? displayIban(value) : value}
+      </dd>
+      <dd className="col-start-2 row-span-2 row-start-1">
+        <button
+          type="button"
+          className="min-h-11 min-w-11 font-display text-base text-ink underline decoration-amber underline-offset-4"
+          id={field}
+          aria-label={`Copy ${label}`}
+          onClick={(event) => void clipboard.copy(event.currentTarget, value, verify)}
+        >
+          <span aria-live="polite">{status === "copied" ? "Copied" : "Copy"}</span>
+        </button>
+      </dd>
+      {status === "failed" ? (
+        <dd className="col-span-2 font-display text-faded" role="status">
+          Select the text to copy it manually.
+        </dd>
+      ) : null}
+    </div>
   );
 }

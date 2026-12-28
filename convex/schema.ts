@@ -13,7 +13,18 @@ const rsvpStatus = v.union(v.literal("pending"), v.literal("yes"), v.literal("no
 /** Which of the three events a seat is asked about. */
 const eventFlags = v.object({ preWedding: v.boolean(), wedding: v.boolean(), brunch: v.boolean() });
 
+export const giftSlot = v.union(v.literal("revolut"), v.literal("france"));
+export const giftDetails = v.object({
+  bank: v.string(),
+  currency: v.string(),
+  holder: v.string(),
+  iban: v.string(),
+  bic: v.string(),
+});
+
 export default defineSchema({
+  giftAccounts: defineTable({ slot: giftSlot, details: giftDetails }).index("by_slot", ["slot"]),
+
   /**
    * One row per invitation. The invite unit is a party, not a person: the couple's
    * sheet is party-shaped ("Rae & Cherif et famille", head count 4), and `token` is
