@@ -36,7 +36,7 @@ import {
   useGuestListTable,
   useRowWindow,
 } from "@/components/admin/guest-list-table";
-import { GuestListTour } from "@/components/admin/guest-list-tour";
+import { TourLauncher, useTourTable } from "@/components/admin/guest-list-tour";
 import { GuestTabs, TabHint } from "@/components/admin/guest-tabs";
 import { ImportCsvDialog } from "@/components/admin/import-csv-dialog";
 import { PartyFormDialog } from "@/components/admin/party-form-dialog";
@@ -190,10 +190,12 @@ function GuestListPage() {
     }
   };
 
+  const tourTable = useTourTable();
   const table = useGuestListTable(
     data?.rows,
     { siteUrl: SITE_URL, selectionDisabled: bulkBusy, onEdit: (party) => openForm(party), onStep: handleStep },
     tab,
+    tourTable,
   );
 
   const handleExport = () => {
@@ -351,12 +353,16 @@ function GuestListPage() {
                 ·
               </span>
               <ColourKey />
-              {view === "table" && data && admin.status === "ok" ? (
-                <GuestListTour
-                  key={admin.user.id}
-                  userId={admin.user.id}
-                  hasRows={matching > 0}
-                  autoStart={tab === "all"}
+              {view === "table" && data ? (
+                <TourLauncher
+                  section={tab}
+                  table={{
+                    tab,
+                    filters: table.state.columnFilters.filter((filter) => filter.id !== "status"),
+                    search: table.state.globalFilter,
+                    sorting: table.state.sorting,
+                    selection: table.state.rowSelection,
+                  }}
                 />
               ) : null}
             </div>

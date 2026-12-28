@@ -1,4 +1,11 @@
-import type { ColumnFiltersState, FilterFn, RowSelectionState, SortFn, Updater } from "@tanstack/react-table";
+import type {
+  ColumnFiltersState,
+  FilterFn,
+  RowSelectionState,
+  SortFn,
+  SortingState,
+  Updater,
+} from "@tanstack/react-table";
 
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -391,15 +398,28 @@ const RSVP_CLASS: Record<RsvpState, string> = {
   notInvited: "text-[#C4C4C8]",
 };
 
+export type GuestListSnapshot = {
+  tab: AdminTab;
+  filters: ColumnFiltersState;
+  search: string | undefined;
+  sorting: SortingState;
+  selection: RowSelectionState;
+};
+
 /**
  * Builds the table. Called by the page rather than by `GuestListTable` so the
  * toolbar and the footer, which live up there, re-render on table state changes
  * and can read `table.state` directly.
  */
-export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListTableMeta, tab: AdminTab = "all") {
+export function useGuestListTable(
+  rows: PartyRow[] | undefined,
+  meta: GuestListTableMeta,
+  tab: AdminTab = "all",
+  tour?: GuestListSnapshot,
+) {
   // The tab is owned by the URL and the other filters by this state. Together
   // they are the table's filters, so the toolbar still reads one place.
-  const [filters, setFilters] = useState<ColumnFiltersState>([]);
+  const [filters, setFilters] = useState<ColumnFiltersState>(tour?.filters ?? []);
   const columnFilters = useMemo(
     () => (tab === "all" ? filters : [...filters, { id: "status", value: tab }]),
     [filters, tab],
@@ -410,14 +430,16 @@ export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListT
   };
 
   // A tab decides which message to send. Search and the other filters only hide rows.
-  const [selectionTab, setSelectionTab] = useState(tab);
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  // Tour navigation only previews other tabs. Keep the selection tied to its original tab.
+  const owner = tour?.tab ?? tab;
+  const [selectionTab, setSelectionTab] = useState(owner);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>(tour?.selection ?? {});
   const selectedCount = Object.keys(rowSelection).length;
-  if (selectionTab !== tab) {
-    setSelectionTab(tab);
+  if (selectionTab !== owner) {
+    setSelectionTab(owner);
     setRowSelection({});
   } else if (rows && selectedCount > 0) {
-    const kept = rows.filter((row) => rowSelection[row._id] && (tab === "all" || tabOf(row) === tab));
+    const kept = rows.filter((row) => rowSelection[row._id] && (owner === "all" || tabOf(row) === owner));
     if (kept.length !== selectedCount) setRowSelection(Object.fromEntries(kept.map((row) => [row._id, true])));
   }
 
@@ -431,8 +453,12 @@ export function useGuestListTable(rows: PartyRow[] | undefined, meta: GuestListT
     // Headers toggle asc <-> desc only. The third click would otherwise drop the
     // list back to insertion order, which for a guest list reads as "broken".
     enableSortingRemoval: false,
-    initialState: { sorting: [{ id: "party", desc: false }], columnVisibility: HIDDEN },
-    state: { columnFilters, rowSelection },
+    initialState: {
+      globalFilter: tour?.search,
+      sorting: tour?.sorting ?? [{ id: "party", desc: false }],
+      columnVisibility: HIDDEN,
+    },
+    state: { columnFilters, rowSelection: tour ? {} : rowSelection },
     onColumnFiltersChange,
     onRowSelectionChange: setRowSelection,
   });
@@ -444,7 +470,7 @@ function StatusCell({ party }: { party: PartyRow }) {
   const now = useNow();
   const status = statusOf(party, now);
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
+    <div data-tour="status" className="flex min-w-0 flex-col items-start gap-1">
       <StatusPill status={status} />
       <StatusLine party={party} status={status} now={now} className="max-w-full" />
     </div>
@@ -840,7 +866,7 @@ function PartyCard({
         <RowActions party={party} meta={meta} className="-mt-1 -mr-1.5" />
       </div>
       <div data-tour="progress" className="flex flex-col gap-2.5 pl-[34px]">
-        <div className="flex min-w-0 flex-col items-start gap-1">
+        <div data-tour="status" className="flex min-w-0 flex-col items-start gap-1">
           <StatusPill status={status} large />
           <StatusLine party={party} status={status} now={now} className="max-w-full text-[13px]" />
         </div>

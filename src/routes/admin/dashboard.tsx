@@ -7,6 +7,7 @@ import { DashboardCharts } from "@/components/admin/dashboard/dashboard-charts";
 import { formatCount, plural } from "@/components/admin/dashboard/format";
 import { FunnelStrip } from "@/components/admin/funnel-strip";
 import { GiftRegistry } from "@/components/admin/gift-registry";
+import { TourLauncher } from "@/components/admin/guest-list-tour";
 import { RecentSends } from "@/components/admin/recent-sends";
 import { Skeleton } from "@/components/ui/skeleton";
 import { seo } from "@/lib/seo";
@@ -32,7 +33,10 @@ function DashboardPage() {
     <main className="flex flex-col">
       {/* A scrolling strip on a phone rather than a grid: five stats stacked two
           abreast push the charts below the fold. */}
-      <section className="flex shrink-0 gap-7 overflow-x-auto border-b border-[#E4E4E7] px-4 py-4 sm:gap-10 sm:overflow-x-visible sm:px-6">
+      <section
+        data-tour="stats"
+        className="flex shrink-0 gap-7 overflow-x-auto border-b border-[#E4E4E7] px-4 py-4 sm:gap-10 sm:overflow-x-visible sm:px-6"
+      >
         <Stat label="Parties" value={stats?.parties} hint="invited units" />
         <Stat
           label="Maximum guests"
@@ -56,9 +60,10 @@ function DashboardPage() {
 
       <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[15px] font-semibold">Dashboard</h1>
             <GiftRegistry />
+            <TourLauncher section="dashboard" />
           </div>
           {data ? (
             <p className="text-[12px] text-muted-foreground" style={{ fontVariantNumeric: "tabular-nums" }}>

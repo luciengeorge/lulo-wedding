@@ -1,99 +1,23 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { ArrowRight02Icon, Cancel01Icon, Compass01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
+import type { GuestListSnapshot } from "@/components/admin/guest-list-table";
+import type { TourName, TourSection, TourStep } from "@/components/admin/tour-steps";
+
+import { SECTION_NAMES, TOURS } from "@/components/admin/tour-steps";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { AnalyticsEvent, useAnalytics } from "@/lib/analytics";
-import { reviewLabel } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
-
-const STEPS = [
-  {
-    target: "add",
-    title: "Welcome to your guest list",
-    body: (
-      <>
-        A party is one person, a couple or a family sharing an invitation. Choose <strong>Add party</strong> to enter
-        their details or use the three-dot menu to <strong>Import CSV</strong>.
-      </>
-    ),
-  },
-  {
-    target: "tabs",
-    title: "See who needs an invitation",
-    body: (
-      <>
-        Start with <strong>Need inviting</strong> to see who hasn’t been invited yet. Switch to{" "}
-        <strong>Waiting for a reply</strong> to see who might need a reminder.
-      </>
-    ),
-  },
-  {
-    target: "search",
-    title: "Find a guest",
-    body: (
-      <>
-        Type a first name or surname to search the current tab. If someone’s missing, switch to{" "}
-        <strong>Everyone</strong> and clear any filters.
-      </>
-    ),
-  },
-  {
-    target: "action",
-    title: "Invite one party",
-    body: (
-      <>
-        Look here for the next step, like adding a phone number. Choose <strong>{reviewLabel("invite")}</strong> to see
-        who’ll get the message and how. Nothing goes out yet.
-      </>
-    ),
-    needsRow: true,
-  },
-  {
-    target: "progress",
-    title: "Follow an invitation",
-    body: (
-      <>
-        The dots update automatically from <strong>Sent</strong> to <strong>Arrived</strong>, <strong>Seen</strong> and{" "}
-        <strong>Replied</strong>. A red cross means delivery failed. Check <strong>Problems</strong> to see what to fix.
-      </>
-    ),
-    needsRow: true,
-  },
-  {
-    target: "select",
-    title: "Invite several parties at once",
-    body: (
-      <>
-        Tick the box beside each party. Use the bar at the bottom to review invitations or reminders. Check the
-        recipients, then hold the send button for two seconds.
-      </>
-    ),
-    needsRow: true,
-  },
-  {
-    target: "colours",
-    title: "Track replies as they come in",
-    body: (
-      <>
-        Once you’ve sent an invitation, its status updates automatically. Open{" "}
-        <strong>What do these colours mean?</strong> for an example of each status and what to do next.
-      </>
-    ),
-    emptyOnly: true,
-  },
-  {
-    target: "navigation",
-    title: "Check replies and messages",
-    body: (
-      <>
-        Open <strong>Dashboard</strong> for headcounts by event and <strong>Messages</strong> for WhatsApp
-        conversations. To see this guide again, choose <strong>Take a tour</strong> on the guest list.
-      </>
-    ),
-  },
-];
 
 const MARGIN = 16;
 const GAP = 20;
@@ -103,8 +27,8 @@ function targetFor(name: string) {
 }
 
 /** Keep the highlight and card together, including when the table scrolls sideways. */
-function useSpotlight(target: string) {
-  const [rect, setRect] = useState<DOMRect | null>(null);
+function useSpotlight(step: TourStep) {
+  const [anchor, setAnchor] = useState<{ rect?: DOMRect; count?: number; empty: boolean }>({ empty: false });
 
   useLayoutEffect(() => {
     const table = targetFor("table");
@@ -115,30 +39,50 @@ function useSpotlight(target: string) {
   }, []);
 
   useLayoutEffect(() => {
-    function measure() {
-      setRect(targetFor(target)?.getBoundingClientRect() ?? null);
-    }
-
+    let element: HTMLElement | null = null;
+    const measure = () => {
+      setAnchor({
+        rect: element?.getBoundingClientRect(),
+        count: Number(element?.dataset.tourCount) || undefined,
+        empty: element !== null && element.dataset.tour !== step.target,
+      });
+    };
+    const observer = new ResizeObserver(measure);
     function reveal() {
-      const element = targetFor(target);
       element?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
       measure();
     }
 
-    reveal();
-    const observer = new ResizeObserver(measure);
+    // The guest rows, charts and messages can arrive after the route has changed.
+    function locate() {
+      const match = targetFor(step.target) ?? (step.empty ? targetFor(step.emptyTarget ?? "hint") : null);
+      if (match === element) return;
+      if (element) observer.unobserve(element);
+      element = match;
+      if (element) observer.observe(element);
+      reveal();
+    }
+
+    targetFor(`tab-${step.section}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
+    locate();
+    if (!element) measure();
+    const changes = new MutationObserver((records) => {
+      locate();
+      if (records.some((record) => record.target === element)) measure();
+    });
+    changes.observe(document.body, { childList: true, subtree: true, attributeFilter: ["data-tour-count"] });
     observer.observe(document.body);
-    const element = targetFor(target);
-    if (element) observer.observe(element);
     window.addEventListener("resize", reveal);
     window.addEventListener("scroll", measure, true);
     return () => {
+      changes.disconnect();
       observer.disconnect();
       window.removeEventListener("resize", reveal);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [target]);
+  }, [step]);
 
+  const { rect } = anchor;
   if (!rect || !rect.width) return null;
   const { innerHeight: height, innerWidth: width } = window;
   const center = rect.left + rect.width / 2;
@@ -148,6 +92,8 @@ function useSpotlight(target: string) {
   const edge = (above ? height - rect.top : rect.bottom) + GAP;
 
   return {
+    empty: anchor.empty,
+    count: anchor.count,
     highlight: { left: rect.left - 5, top: rect.top - 5, width: rect.width + 10, height: rect.height + 10 },
     card: { left, width: cardWidth, [above ? "bottom" : "top"]: edge },
     arrow: { left: Math.max(20, Math.min(center - left, cardWidth - 20)), [above ? "bottom" : "top"]: -6 },
@@ -155,14 +101,20 @@ function useSpotlight(target: string) {
   };
 }
 
-function TourCard({ hasRows, onFinish }: { hasRows: boolean; onFinish: () => void }) {
-  const [index, setIndex] = useState(0);
-  const steps = STEPS.filter((step) => (hasRows ? !step.emptyOnly : !step.needsRow));
-  const current = Math.min(index, steps.length - 1);
+type Session = {
+  origin: TourSection;
+  name: TourName;
+  index: number;
+  table?: GuestListSnapshot;
+};
+
+function TourCard({ session, busy, onStep }: { session: Session; busy: boolean; onStep: (index: number) => void }) {
+  const steps = TOURS[session.name];
+  const current = session.index;
   const step = steps[current];
   const last = current === steps.length - 1;
   const next = useRef<HTMLButtonElement>(null);
-  const position = useSpotlight(step.target);
+  const position = useSpotlight(step);
 
   return (
     <>
@@ -177,6 +129,9 @@ function TourCard({ hasRows, onFinish }: { hasRows: boolean; onFinish: () => voi
       </Dialog.Backdrop>
       <Dialog.Popup
         initialFocus={next}
+        finalFocus={() => targetFor("launcher")}
+        aria-busy={busy}
+        data-tour-step={step.target}
         style={position?.card}
         className={cn(
           "fixed z-50 rounded-2xl bg-popover text-popover-foreground shadow-xl ring-1 ring-foreground/10 outline-none",
@@ -190,13 +145,10 @@ function TourCard({ hasRows, onFinish }: { hasRows: boolean; onFinish: () => voi
           style={{ maxHeight: position?.maxHeight }}
           className="relative max-h-[90dvh] overflow-y-auto rounded-2xl p-5"
         >
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <span aria-hidden className="flex gap-1">
-                {steps.map(({ target }, i) => (
-                  <span key={target} className={cn("h-1 w-3 rounded-full", i <= current ? "bg-primary" : "bg-muted")} />
-                ))}
-              </span>
+              <span className="text-primary">{SECTION_NAMES[step.section]}</span>
+              <span aria-hidden>·</span>
               {current + 1} of {steps.length}
             </div>
             <Dialog.Close
@@ -206,10 +158,18 @@ function TourCard({ hasRows, onFinish }: { hasRows: boolean; onFinish: () => voi
               <HugeiconsIcon icon={Cancel01Icon} aria-hidden />
             </Dialog.Close>
           </div>
+          <div aria-hidden className="mb-4 flex gap-1">
+            {steps.map((item, i) => (
+              <span
+                key={item.title}
+                className={cn("h-1 flex-1 rounded-full", i <= current ? "bg-primary" : "bg-muted")}
+              />
+            ))}
+          </div>
           <div aria-live="polite" aria-atomic="true">
             <Dialog.Title className="text-base font-semibold tracking-tight">
               <span className="sr-only">
-                Step {current + 1} of {steps.length}.{" "}
+                {SECTION_NAMES[step.section]}. Step {current + 1} of {steps.length}.{" "}
               </span>
               {step.title}
             </Dialog.Title>
@@ -217,19 +177,19 @@ function TourCard({ hasRows, onFinish }: { hasRows: boolean; onFinish: () => voi
               key={step.target}
               className="mt-1.5 text-sm leading-relaxed text-foreground/75 motion-safe:animate-in motion-safe:fade-in [&_strong]:font-semibold [&_strong]:text-foreground"
             >
-              {step.body}
+              {position?.empty ? step.empty : typeof step.body === "function" ? step.body(position?.count) : step.body}
             </Dialog.Description>
           </div>
           <div className="mt-5 flex items-center gap-2">
             <Dialog.Close render={<Button variant="link" className="mr-auto px-0 text-muted-foreground" />}>
-              Skip tour
+              {current === 0 ? "Skip tour" : "Pause"}
             </Dialog.Close>
             {current > 0 && (
-              <Button variant="ghost" onClick={() => setIndex(current - 1)}>
+              <Button variant="ghost" disabled={busy} onClick={() => onStep(current - 1)}>
                 Back
               </Button>
             )}
-            <Button ref={next} onClick={() => (last ? onFinish() : setIndex(current + 1))}>
+            <Button ref={next} disabled={busy} onClick={() => onStep(current + 1)}>
               {last ? "Finish" : "Next"}
               {!last && <HugeiconsIcon icon={ArrowRight02Icon} data-icon="inline-end" aria-hidden />}
             </Button>
@@ -240,46 +200,209 @@ function TourCard({ hasRows, onFinish }: { hasRows: boolean; onFinish: () => voi
   );
 }
 
-export function GuestListTour({
-  userId,
-  hasRows,
-  autoStart = true,
-}: {
-  userId: string;
-  hasRows: boolean;
-  autoStart?: boolean;
-}) {
-  const key = `admin.guestListTour.${userId}`;
-  const { capture } = useAnalytics();
-  // Mounted once the guest list has loaded, keyed by the signed-in admin.
-  const [open, setOpen] = useState(() => {
-    if (!autoStart || typeof window === "undefined") return false;
-    try {
-      return localStorage.getItem(key) !== "1";
-    } catch {
-      return true;
-    }
-  });
+type TourControls = {
+  table?: GuestListSnapshot;
+  restored?: () => void;
+  resume: (name: TourName) => number;
+  start: (session: Session, automatic?: boolean) => void;
+};
 
-  function close(completed: boolean) {
-    setOpen(false);
+const TourContext = createContext<TourControls | null>(null);
+
+export function useTourTable() {
+  const controls = useContext(TourContext);
+  // The table initializes even while rows are loading or the launcher is hidden.
+  // Release the snapshot before a tab change can inherit the tour's selection state.
+  useLayoutEffect(() => {
+    controls?.restored?.();
+  }, [controls]);
+  return controls?.table;
+}
+
+function readStep(key: string, name: TourName) {
+  try {
+    const index = Number(localStorage.getItem(`${key}.${name}`));
+    return Number.isInteger(index) && index > 0 && index < TOURS[name].length ? index : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Lives above the router outlet so the same dialog stays open between pages. */
+export function AdminTourProvider({ userId, children }: { userId: string; children: ReactNode }) {
+  const key = `admin.guestListTour.${userId}`;
+  const navigate = useNavigate();
+  const { capture } = useAnalytics();
+  const [session, setSession] = useState<Session | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Router navigation can resolve before React mounts the returning guest list.
+  const [restoring, setRestoring] = useState<GuestListSnapshot>();
+  const offered = useRef(false);
+  const progress = useRef(new Map<TourName, number>());
+  const transitionId = useRef(0);
+
+  useEffect(() => {
+    // The tour uses replaceState. Browser Back or Forward leaves the tour for
+    // a page the user chose, even if a step is still waiting for navigation.
+    const leaveTour = () => {
+      transitionId.current++;
+      setSession(null);
+      setRestoring(undefined);
+      setBusy(false);
+    };
+    window.addEventListener("popstate", leaveTour);
+    return () => window.removeEventListener("popstate", leaveTour);
+  }, []);
+
+  function remember(name: TourName, index: number) {
+    progress.current.set(name, index);
     try {
       localStorage.setItem(key, "1");
+      localStorage.setItem(`${key}.${name}`, String(index));
     } catch {
-      // The tour still closes if browser storage is blocked.
+      // The in-memory bookmark still works when browser storage is disabled.
     }
-    capture(AnalyticsEvent.guestListTourClosed, { completed });
+  }
+
+  function go(section: TourSection) {
+    const options = { replace: true, resetScroll: false };
+    if (section === "dashboard") return navigate({ ...options, to: "/admin/dashboard" });
+    if (section === "messages") return navigate({ ...options, to: "/admin/messages", search: {} });
+    if (section === "conversation") return;
+    return navigate({ ...options, to: "/admin", search: { tab: section === "all" ? undefined : section } });
+  }
+
+  async function changeSection(section: TourSection) {
+    const id = ++transitionId.current;
+    setBusy(true);
+    try {
+      await go(section);
+      return id === transitionId.current;
+    } catch {
+      if (id === transitionId.current) {
+        toast.error("Couldn’t open that page. You can resume the tour later.");
+        setSession(null);
+        setRestoring(undefined);
+      }
+      return false;
+    } finally {
+      if (id === transitionId.current) setBusy(false);
+    }
+  }
+
+  async function move(next: Session) {
+    if (busy) return;
+    const from = session ? TOURS[session.name][session.index].section : next.origin;
+    const to = TOURS[next.name][next.index].section;
+    if (!session) setSession(next);
+    if (from !== to && !(await changeSection(to))) return;
+    setSession(next);
+    remember(next.name, next.index);
+  }
+
+  function closeTour(completed = false) {
+    if (!session) return;
+    // Close immediately. A return trip supersedes any navigation still in flight,
+    // even when the last visible card was on the original tab.
+    setSession(null);
+    if (session.name === "full") setRestoring(session.table);
+    if (busy || TOURS[session.name][session.index].section !== session.origin) {
+      void changeSection(session.origin);
+    }
+    remember(session.name, completed ? 0 : session.index);
+    capture(AnalyticsEvent.guestListTourClosed, { completed, tour: session.name, step: session.index + 1 });
+  }
+
+  function start(next: Session, automatic = false) {
+    if (session || busy) return;
+    if (automatic) {
+      if (offered.current) return;
+      offered.current = true;
+      try {
+        if (localStorage.getItem(key) === "1") return;
+      } catch {
+        // Offer once per visit.
+      }
+    }
+    offered.current = true;
+    void move(next);
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(value) => (value ? setOpen(true) : close(false))}>
-      <Dialog.Trigger className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-medium whitespace-nowrap text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+    <TourContext.Provider
+      value={{
+        table: session?.name === "full" ? session.table : restoring,
+        restored: restoring && !busy ? () => setRestoring(undefined) : undefined,
+        resume: (name) => progress.current.get(name) ?? readStep(key, name),
+        start,
+      }}
+    >
+      {children}
+      <Dialog.Root
+        open={session !== null}
+        onOpenChange={(open) => {
+          if (!open) closeTour();
+        }}
+      >
+        <Dialog.Portal>
+          {session && (
+            <TourCard
+              session={session}
+              busy={busy}
+              onStep={(index) => {
+                if (index === TOURS[session.name].length) closeTour(true);
+                else void move({ ...session, index });
+              }}
+            />
+          )}
+        </Dialog.Portal>
+      </Dialog.Root>
+    </TourContext.Provider>
+  );
+}
+
+export function TourLauncher({ section, table }: { section: TourSection; table?: GuestListSnapshot }) {
+  const controls = useContext(TourContext);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (section === "all") controls?.start({ origin: section, name: "full", index: 0, table }, true);
+  }, [controls, section, table]);
+
+  if (!controls) return null;
+  // Stay inside an open thread. Navigating away would discard an unsent draft.
+  const options: TourName[] = section === "conversation" ? [section] : [section, "full"];
+  return (
+    <DropdownMenu open={menu} onOpenChange={setMenu}>
+      <DropdownMenuTrigger
+        data-tour="launcher"
+        className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-medium whitespace-nowrap text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <HugeiconsIcon icon={Compass01Icon} size={15} strokeWidth={1.6} aria-hidden />
         Take a tour
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <TourCard hasRows={hasRows} onFinish={() => close(true)} />
-      </Dialog.Portal>
-    </Dialog.Root>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-64 bg-popover">
+        {menu &&
+          options.map((name) => {
+            const index = controls.resume(name);
+            const title = name === "full" ? "Full tour" : SECTION_NAMES[name];
+            const start = (at: number) => controls.start({ origin: section, name, index: at, table });
+            return (
+              <div key={name} className="border-b border-border p-1 last:border-none">
+                <DropdownMenuItem className="flex items-center justify-between gap-2" onClick={() => start(index)}>
+                  <span>{index ? `Resume · ${title}` : title}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {index ? `${index + 1} of ${TOURS[name].length}` : `${TOURS[name].length} steps`}
+                  </span>
+                </DropdownMenuItem>
+                {index > 0 && (
+                  <DropdownMenuItem className="text-xs text-muted-foreground" onClick={() => start(0)}>
+                    Restart {title}
+                  </DropdownMenuItem>
+                )}
+              </div>
+            );
+          })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

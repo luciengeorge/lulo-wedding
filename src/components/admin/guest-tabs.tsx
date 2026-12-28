@@ -66,6 +66,7 @@ export function GuestTabs({
           const alarm = info.alarm && (count ?? 0) > 0;
           return (
             <Tabs.Tab
+              data-tour={`tab-${tab}`}
               key={tab}
               value={tab}
               className={cn(
@@ -183,6 +184,7 @@ export function TabHint({
 
   return (
     <div
+      data-tour="hint"
       role="note"
       className={cn(
         "flex flex-col gap-3 rounded-[10px] border px-4 py-3.5 md:flex-row md:items-center md:justify-between md:gap-6",
@@ -206,6 +208,8 @@ export function TabHint({
         <button
           type="button"
           aria-haspopup="dialog"
+          data-tour={`review-${hint.action}`}
+          data-tour-count={count}
           onClick={() => onSend(hint.action === "reminder" ? "reminder" : "invite")}
           className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#18181B] px-4 text-[15px] font-medium text-[#FFFFFF] outline-none hover:bg-[#18181B]/90 focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-1 md:h-[38px] md:text-[13.5px]"
         >

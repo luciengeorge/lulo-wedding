@@ -36,6 +36,7 @@ export function FunnelStrip({ funnel }: { funnel: Funnel | undefined }) {
 
   return (
     <section
+      data-tour="funnel"
       aria-label="Invitation funnel"
       className="flex items-center gap-6 overflow-x-auto border-b border-border px-4 py-2.5 sm:gap-8 sm:px-6"
     >
