@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { AnalyticsEvent, useAnalytics } from "@/lib/analytics";
+import { reviewLabel } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
 const STEPS = [
@@ -43,8 +44,8 @@ const STEPS = [
     title: "Invite one party",
     body: (
       <>
-        Look here for the next step, like adding a phone number. <strong>Send invitation</strong> lets you review the
-        message before it goes out.
+        Look here for the next step, like adding a phone number. Choose <strong>{reviewLabel("invite")}</strong> to see
+        who’ll get the message and how. Nothing goes out yet.
       </>
     ),
     needsRow: true,
@@ -65,8 +66,8 @@ const STEPS = [
     title: "Invite several parties at once",
     body: (
       <>
-        Tick the box beside each party. Check the total in the bar that appears at the bottom, then use it to send
-        invitations or reminders.
+        Tick the box beside each party. Use the bar at the bottom to review invitations or reminders. Check the
+        recipients, then hold the send button for two seconds.
       </>
     ),
     needsRow: true,
