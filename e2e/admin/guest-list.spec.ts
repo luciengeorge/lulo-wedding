@@ -183,24 +183,76 @@ test.describe("the guest list's controls", () => {
     await expect(page.getByRole("tab", { name: /^Everyone 3\b/ })).toBeVisible();
   });
 
-  test("the tour points to visible controls without changing the selection", async ({ page }) => {
+  test("the full tour visits the live controls and restores the list", async ({ page }) => {
     await openAdmin(page);
     const selected = page.getByRole("checkbox", { name: "Select Amal Khalil" });
     await selected.click();
+    const search = page.getByRole("searchbox", { name: "Search by name" });
+    await search.fill("a");
     await page.getByRole("button", { name: "Take a tour" }).click();
+    await page.getByRole("menuitem", { name: /^Full tour/ }).click();
     const card = page.getByRole("dialog");
-    for (const target of ["add", "tabs", "search", "action", "progress", "select", "navigation"]) {
+    const targets = [
+      "navigation",
+      "add",
+      "search",
+      "tab-needInviting",
+      "action",
+      "review-invite",
+      "select",
+      "progress",
+      "review-reminder",
+      "tab-problems",
+      "hint",
+      "hint",
+      "funnel",
+      "seats",
+      "inbox",
+    ];
+    for (const [index, target] of targets.entries()) {
+      await expect(card).toContainText(`Step ${index + 1} of 15.`);
       const control = page.locator(`[data-tour="${target}"]`).first();
       await expect(control).toBeInViewport();
       await expect(card).toBeInViewport({ ratio: 0.99 });
-      const anchor = (await control.boundingBox())!;
-      const box = (await card.boundingBox())!;
-      expect(box.y + box.height <= anchor.y || box.y >= anchor.y + anchor.height).toBe(true);
-      await card.getByRole("button", { name: target === "navigation" ? "Finish" : "Next" }).click();
+      await expect(async () => {
+        const anchor = (await control.boundingBox())!;
+        const box = (await card.boundingBox())!;
+        expect(box.y + box.height <= anchor.y || box.y >= anchor.y + anchor.height).toBe(true);
+      }).toPass({ timeout: 5000 });
+      if (target === "review-invite") {
+        await expect(control).toHaveText("Review invitations for 2");
+        await expect(card).toContainText("Review invitations for 2");
+      }
+      if (target === "review-reminder") await expect(control).toHaveText("Review reminder for 1");
+      if (target === "inbox") await expect(page).toHaveURL(/\/admin\/messages$/);
+      await card.getByRole("button", { name: target === "inbox" ? "Finish" : "Next" }).click();
     }
     await expect(card).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: /^Everyone/ })).toHaveAttribute("aria-selected", "true");
+    await expect(search).toHaveValue("a");
     await expect(selected).toBeChecked();
     await expect(page.getByRole("group", { name: "Selection" })).toContainText("1 selected");
+  });
+
+  test("a short tour resumes on the filtered invitation button without sending", async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole("tab", { name: /^Need inviting/ }).click();
+    await page.getByRole("searchbox", { name: "Search by name" }).fill("Amal");
+    const launch = page.getByRole("button", { name: "Take a tour" });
+    await launch.click();
+    await page.getByRole("menuitem", { name: /^Need inviting/ }).click();
+    const card = page.getByRole("dialog");
+    await card.getByRole("button", { name: "Next" }).click();
+    await card.getByRole("button", { name: "Next" }).click();
+    await card.getByRole("button", { name: "Pause" }).click();
+    await expect(page.getByRole("button", { name: "Review invitation for 1" })).toBeVisible();
+    await page.reload();
+    await launch.click();
+    await page.getByRole("menuitem", { name: /Resume · Need inviting/ }).click();
+    await expect(card).toContainText("every party matching your filters");
+    await expect(card).toContainText("3 of 5");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Review invitations for 2" })).toBeVisible();
   });
 
   test("the colour key explains every status", async ({ page }) => {

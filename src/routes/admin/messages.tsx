@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { api } from "@/../convex/_generated/api";
 import { Conversation, messageText } from "@/components/admin/conversation";
+import { TourLauncher } from "@/components/admin/guest-list-tour";
 import { RelativeTime } from "@/components/admin/relative-time";
 import { displayPhone } from "@/components/admin/whatsapp-composer";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,7 +45,10 @@ function MessagesPage() {
           open ? "hidden" : "flex",
         )}
       >
-        <h1 className="px-4 pt-4 pb-2 text-[15px] font-semibold sm:px-6">Messages</h1>
+        <div data-tour="inbox" className="flex items-center justify-between gap-2 px-4 pt-4 pb-2 sm:px-6">
+          <h1 className="text-[15px] font-semibold">Messages</h1>
+          {!open && <TourLauncher section="messages" />}
+        </div>
         {list === undefined ? (
           <div className="flex flex-col gap-3 px-4 sm:px-6" aria-busy>
             <Skeleton className="h-10 w-full" />
@@ -57,6 +61,7 @@ function MessagesPage() {
         ) : (
           list.map((item) => (
             <Link
+              data-tour="thread"
               key={item.key}
               to="/admin/messages"
               search={{ c: item.key }}
@@ -87,14 +92,17 @@ function MessagesPage() {
       >
         {open ? (
           <>
-            <header className="flex flex-col gap-0.5">
+            <header data-tour="contact" className="flex flex-col gap-0.5">
               <Link
                 to="/admin/messages"
                 className="text-[12.5px] text-[#52525B] underline-offset-4 hover:underline md:hidden"
               >
                 All messages
               </Link>
-              <h2 className="text-[15px] font-semibold">{who(open)}</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-semibold">{who(open)}</h2>
+                <TourLauncher section="conversation" />
+              </div>
               {open.parties.length > 0 ? (
                 <p className="text-[12.5px] text-[#71717A]">{displayPhone(open.phone)}</p>
               ) : null}

@@ -3,6 +3,7 @@ import { useQuery } from "convex/react";
 import { toast } from "sonner";
 
 import { api } from "@/../convex/_generated/api";
+import { AdminTourProvider } from "@/components/admin/guest-list-tour";
 import ConvexProvider from "@/integrations/convex/provider";
 import { signOut } from "@/lib/auth-client";
 import { getAdminSession } from "@/lib/functions/admin-session";
@@ -132,7 +133,9 @@ function AdminLayout() {
         </div>
       </header>
 
-      <Outlet />
+      <AdminTourProvider key={admin.user.id} userId={admin.user.id}>
+        <Outlet />
+      </AdminTourProvider>
     </div>
   );
 }

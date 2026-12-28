@@ -171,7 +171,7 @@ function ReplyBox({ lastInboundAt, onSend }: { lastInboundAt: number | undefined
 
   if (lastInboundAt === undefined || now - lastInboundAt >= WHATSAPP_REPLY_WINDOW_MS) {
     return (
-      <p className="text-[12.5px] text-muted-foreground">
+      <p data-tour="reply" className="text-[12.5px] text-muted-foreground">
         {lastInboundAt === undefined
           ? "They haven't written yet. WhatsApp only lets us reply after they write to us."
           : `They last wrote ${formatRelative(lastInboundAt, now)}. WhatsApp only lets us reply within 24 hours of their last message.`}
@@ -183,6 +183,7 @@ function ReplyBox({ lastInboundAt, onSend }: { lastInboundAt: number | undefined
 
   return (
     <form
+      data-tour="reply"
       aria-label="Reply on WhatsApp"
       className="flex items-end gap-2"
       onSubmit={(event) => {

@@ -71,6 +71,7 @@ export function SeatsChart({ rows }: { rows: readonly EventSeats[] }) {
 
   return (
     <ChartCard
+      tourTarget="seats"
       title="Seats per event"
       question="How many invited seats have said yes, said no, or not answered, for each event."
       empty={

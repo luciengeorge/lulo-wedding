@@ -12,6 +12,7 @@ export type SummaryTable = {
 };
 
 type ChartCardProps = {
+  tourTarget?: string;
   title: string;
   /** One line: the question the chart answers. */
   question: string;
@@ -34,6 +35,7 @@ type ChartCardProps = {
  * screen reader can find "Seats per event" without counting cards.
  */
 export function ChartCard({
+  tourTarget,
   title,
   question,
   empty,
@@ -50,7 +52,7 @@ export function ChartCard({
       aria-labelledby={id}
       className={cn("relative flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4", className)}
     >
-      <header className="flex flex-col gap-0.5">
+      <header data-tour={tourTarget} className="flex flex-col gap-0.5">
         <h2 id={id} className="text-[13.5px] font-semibold">
           {title}
         </h2>
