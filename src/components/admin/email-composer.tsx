@@ -11,7 +11,15 @@ import type { Id } from "@/../convex/_generated/dataModel";
 
 import { api } from "@/../convex/_generated/api";
 import { AdminSelect } from "@/components/admin/admin-select";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { convexErrorMessage } from "@/lib/convex-error";
@@ -205,6 +213,10 @@ function HoldToSend({
 }) {
   const fill = useRef<HTMLSpanElement>(null);
   const frame = useRef<number | null>(null);
+  const pointer = useRef<number | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [confirming, setConfirming] = useState(false);
   const disabled = !prepared || messages === 0 || prepared.refusal !== undefined || starting;
   const label = `Hold to send ${messageCount(kind, messages)}`;
 
@@ -212,26 +224,29 @@ function HoldToSend({
     if (frame.current === null) return;
     cancelAnimationFrame(frame.current);
     frame.current = null;
+    pointer.current = null;
     if (fill.current) {
       fill.current.style.transition = "";
       fill.current.style.clipPath = "";
     }
   }, []);
 
-  // A hold only confirms the plan that was visible when it began.
+  // Both ways of confirming apply only to the plan the admin reviewed.
   useLayoutEffect(() => {
     window.addEventListener("blur", resetHold);
     document.addEventListener("visibilitychange", resetHold);
     return () => {
       resetHold();
+      setConfirming(false);
       window.removeEventListener("blur", resetHold);
       document.removeEventListener("visibilitychange", resetHold);
     };
   }, [resetHold, prepared, kind, disabled]);
 
-  function begin() {
+  function begin(pointerId: number | null = null) {
     const overlay = fill.current;
-    if (!overlay || disabled || frame.current !== null || document.hidden) return;
+    if (!overlay || disabled || confirming || frame.current !== null || document.hidden) return;
+    pointer.current = pointerId;
     const started = performance.now();
     overlay.style.transition = "none";
     const advance = () => {
@@ -247,8 +262,13 @@ function HoldToSend({
     advance();
   }
 
-  return (
+  function endPointer({ pointerId }: { pointerId: number }) {
+    if (pointer.current === pointerId) resetHold();
+  }
+
+  const button = (
     <button
+      ref={trigger}
       type="button"
       disabled={disabled}
       aria-busy={starting}
@@ -257,21 +277,29 @@ function HoldToSend({
         "relative inline-flex h-[50px] w-full touch-manipulation items-center justify-center gap-2 overflow-hidden rounded-[11px] border border-input text-[16px] font-semibold outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         starting ? "bg-foreground text-background" : "bg-background text-foreground disabled:opacity-40",
       )}
+      onClick={(event) => {
+        // Assistive tools can activate the button without any pointer or key events.
+        if (event.detail !== 0 || disabled) return;
+        resetHold();
+        setConfirming(true);
+      }}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        begin();
+        begin(event.pointerId);
       }}
       onPointerMove={(event) => {
-        if (frame.current === null) return;
+        if (pointer.current !== event.pointerId) return;
+        // Releasing the primary button while another stays down fires pointermove.
+        if ((event.buttons & 1) === 0) return resetHold();
         // Touch captures the pointer, so leaving the button may not fire pointerleave.
         const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
         if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) resetHold();
       }}
-      onPointerUp={resetHold}
-      onPointerLeave={resetHold}
-      onPointerCancel={resetHold}
-      onLostPointerCapture={resetHold}
+      onPointerUp={endPointer}
+      onPointerLeave={endPointer}
+      onPointerCancel={endPointer}
+      onLostPointerCapture={endPointer}
       onContextMenu={(event) => event.preventDefault()}
       onBlur={resetHold}
       onKeyDown={(event) => {
@@ -281,7 +309,7 @@ function HoldToSend({
         if (!event.repeat) begin();
       }}
       onKeyUp={(event) => {
-        if (event.key === " " || event.key === "Enter") resetHold();
+        if (pointer.current === null && (event.key === " " || event.key === "Enter")) resetHold();
       }}
     >
       {starting ? (
@@ -301,6 +329,32 @@ function HoldToSend({
         </>
       )}
     </button>
+  );
+
+  return (
+    <Dialog open={confirming} onOpenChange={setConfirming}>
+      {button}
+      <DialogContent initialFocus={cancel} finalFocus={trigger} showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Send {messageCount(kind, messages)}?</DialogTitle>
+          <DialogDescription>Sending will start as soon as you confirm.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button ref={cancel} variant="outline" onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!confirming || disabled}
+            onClick={() => {
+              setConfirming(false);
+              void onSend();
+            }}
+          >
+            Confirm and send
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -471,7 +525,8 @@ function Composer({
           describedBy={holdHint}
         />
         <p id={holdHint} className="text-center text-[13px] text-[#71717A]">
-          {starting ? "Hold complete." : `Hold for ${HOLD_MS / 1000} seconds. Release early to cancel.`}
+          {starting ? "Hold complete." : `Hold for ${HOLD_MS / 1000} seconds. Release early to cancel. `}
+          {!starting && <span className="sr-only">With a screen reader, activate to open a confirmation dialog.</span>}
           {sender ? ` Sent by ${senderName(sender.name, sender.email)}.` : ""}
         </p>
       </div>
