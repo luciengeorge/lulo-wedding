@@ -50,6 +50,38 @@ it("validates the form and requires a separate publish action", async () => {
   await waitFor(() => expect(state.save).toHaveBeenCalledWith({ previous: null, slot: "revolut", details }));
 });
 
+it("keeps the branch code when a spaced BIC is pasted", async () => {
+  state.accounts = [{ id: "original", slot: "revolut", details }];
+  render(<GiftRegistry />);
+  await click("Gift registry");
+  await click("Edit Revolut");
+  const input = screen.getByLabelText("BIC / SWIFT");
+  expect(input).not.toHaveAttribute("maxlength");
+  fireEvent.change(input, { target: { value: "T E S T L T 2 2 A B C" } });
+
+  await click("Review details");
+  expect(await screen.findByText("TESTLT22ABC")).toBeInTheDocument();
+  await click("Publish account");
+  expect(state.save).toHaveBeenCalledWith({
+    previous: "original",
+    slot: "revolut",
+    details: { ...details, bic: "TESTLT22ABC" },
+  });
+});
+
+it("rejects a longer currency code instead of cutting it down to USD", async () => {
+  state.accounts = [{ id: "original", slot: "revolut", details }];
+  render(<GiftRegistry />);
+  await click("Gift registry");
+  await click("Edit Revolut");
+  const input = screen.getByLabelText("Currency");
+  expect(input).not.toHaveAttribute("maxlength");
+  fireEvent.change(input, { target: { value: "USDT" } });
+  await click("Review details");
+  expect(await screen.findByText("Enter a currency code such as EUR")).toBeInTheDocument();
+  expect(state.save).not.toHaveBeenCalled();
+});
+
 it("asks before removing an account and uses the original version", async () => {
   state.accounts = [{ id: "original", slot: "revolut", details }];
   render(<GiftRegistry />);

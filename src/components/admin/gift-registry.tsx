@@ -93,12 +93,13 @@ function Accounts() {
   );
 }
 
+// Validate the full input. Truncating a paste can turn it into a different valid code.
 const fields = [
-  ["bank", "Bank name", 60],
-  ["currency", "Currency", 3],
-  ["holder", "Account holder as shown by the bank", 150],
-  ["iban", "IBAN", 80],
-  ["bic", "BIC / SWIFT", 15],
+  ["bank", "Bank name"],
+  ["currency", "Currency"],
+  ["holder", "Account holder as shown by the bank"],
+  ["iban", "IBAN"],
+  ["bic", "BIC / SWIFT"],
 ] as const;
 
 function Editor({ slot, current, back }: { slot: GiftSlot; current?: Published; back: () => void }) {
@@ -190,7 +191,7 @@ function Editor({ slot, current, back }: { slot: GiftSlot; current?: Published; 
         }}
       >
         <FieldGroup className="gap-4">
-          {fields.map(([name, label, max]) => (
+          {fields.map(([name, label]) => (
             <form.Field key={name} name={name}>
               {(field) => (
                 <Field className="gap-1.5">
@@ -199,7 +200,6 @@ function Editor({ slot, current, back }: { slot: GiftSlot; current?: Published; 
                     id={name}
                     name={name}
                     value={field.state.value}
-                    maxLength={max}
                     spellCheck={false}
                     aria-invalid={!field.state.meta.isValid}
                     onBlur={field.handleBlur}
