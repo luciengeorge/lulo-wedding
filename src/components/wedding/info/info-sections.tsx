@@ -653,7 +653,17 @@ function Discover() {
   );
 }
 
+type BeginCopy = (button: HTMLButtonElement) => () => boolean;
+
 export function Registry() {
+  const latestCopy = useRef(0);
+
+  // The row can close or a newer tap can win while the bank details are being checked.
+  const beginCopy: BeginCopy = (button) => {
+    const request = ++latestCopy.current;
+    return () => latestCopy.current === request && button.isConnected && button.closest("details")?.open === true;
+  };
+
   const section = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -701,7 +711,9 @@ export function Registry() {
         ) : labels.data?.length ? (
           <div className="mt-6 border-b border-rule">
             {labels.data.map(({ id, bank, currency }) => (
-              <GiftRow key={id} id={id} bank={bank} currency={currency} />
+              <GiftRow key={id} bank={bank} currency={currency}>
+                <GiftDetails id={id} beginCopy={beginCopy} />
+              </GiftRow>
             ))}
           </div>
         ) : null}
@@ -710,7 +722,7 @@ export function Registry() {
   );
 }
 
-function GiftRow({ id, bank, currency }: { id: string; bank: string; currency: string }) {
+function GiftRow({ children, bank, currency }: { children: ReactNode; bank: string; currency: string }) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -719,12 +731,12 @@ function GiftRow({ id, bank, currency }: { id: string; bank: string; currency: s
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <RowSummary title={bank} detail={currency} />
-      {open ? <GiftDetails id={id} /> : null}
+      {open ? children : null}
     </details>
   );
 }
 
-function GiftDetails({ id }: { id: string }) {
+function GiftDetails({ id, beginCopy }: { id: string; beginCopy: BeginCopy }) {
   const client = useQueryClient();
   const account = useQuery({
     queryKey: ["gift-account", id],
@@ -761,14 +773,24 @@ function GiftDetails({ id }: { id: string }) {
   const { holder, iban, bic } = account.data;
   return (
     <dl className="flex flex-col gap-3 pb-5">
-      <GiftField label="Account holder" value={holder} verify={verify} />
-      <GiftField label="IBAN" value={iban} verify={verify} />
-      <GiftField label="BIC / SWIFT" value={bic} verify={verify} />
+      <GiftField label="Account holder" value={holder} verify={verify} beginCopy={beginCopy} />
+      <GiftField label="IBAN" value={iban} verify={verify} beginCopy={beginCopy} />
+      <GiftField label="BIC / SWIFT" value={bic} verify={verify} beginCopy={beginCopy} />
     </dl>
   );
 }
 
-function GiftField({ label, value, verify }: { label: string; value: string; verify: () => Promise<void> }) {
+function GiftField({
+  label,
+  value,
+  verify,
+  beginCopy,
+}: {
+  label: string;
+  value: string;
+  verify: () => Promise<void>;
+  beginCopy: BeginCopy;
+}) {
   const [status, setStatus] = useState<"copied" | "failed" | null>(null);
   useEffect(() => {
     if (!status) return;
@@ -776,19 +798,24 @@ function GiftField({ label, value, verify }: { label: string; value: string; ver
     return () => window.clearTimeout(timeout);
   }, [status]);
 
-  async function copy() {
+  async function copy(button: HTMLButtonElement) {
+    const current = beginCopy(button);
     try {
       if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
         // Safari needs the write to start during the tap. Defer the data until the check succeeds.
-        const text = verify().then(() => new Blob([value], { type: "text/plain" }));
+        const text = verify().then(() => {
+          if (!current()) throw new Error("Copy cancelled");
+          return new Blob([value], { type: "text/plain" });
+        });
         await Promise.all([text, navigator.clipboard.write([new ClipboardItem({ "text/plain": text })])]);
       } else {
         await verify();
+        if (!current()) return;
         await navigator.clipboard.writeText(value);
       }
-      setStatus("copied");
+      if (current()) setStatus("copied");
     } catch {
-      setStatus("failed");
+      if (current()) setStatus("failed");
     }
   }
 
@@ -803,7 +830,7 @@ function GiftField({ label, value, verify }: { label: string; value: string; ver
           type="button"
           className="min-h-11 min-w-11 font-display text-base text-ink underline decoration-amber underline-offset-4"
           aria-label={`Copy ${label}`}
-          onClick={copy}
+          onClick={(event) => void copy(event.currentTarget)}
         >
           <span aria-live="polite">{status === "copied" ? "Copied" : "Copy"}</span>
         </button>

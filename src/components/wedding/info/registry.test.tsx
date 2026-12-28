@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { Id } from "@/../convex/_generated/dataModel";
@@ -127,4 +127,34 @@ it("starts the clipboard write on tap but withholds its data if the fresh check 
   await screen.findByText(/Details unavailable/);
   expect(receive).not.toHaveBeenCalled();
   expect(screen.queryByText(account.holder)).not.toBeInTheDocument();
+});
+
+it("does not overwrite the second IBAN when the first verification finishes last", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const other = { ...account, bank: "Other bank", holder: "Other recipient", iban: "LT00XXXXXXXXXXXXXXXX" };
+  vi.mocked(getGiftLabels).mockResolvedValue([
+    { id: "example" as Id<"giftAccounts">, bank: account.bank, currency: account.currency },
+    { id: "other" as Id<"giftAccounts">, bank: other.bank, currency: other.currency },
+  ]);
+  let finish!: (value: typeof account) => void;
+  const delayed = new Promise<typeof account>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(getGiftAccount).mockResolvedValueOnce(account).mockReturnValueOnce(delayed).mockResolvedValue(other);
+
+  show();
+  const first = await screen.findByText(account.bank);
+  fireEvent.click(first);
+  fireEvent.click(await screen.findByRole("button", { name: "Copy IBAN" }));
+  expect(getGiftAccount).toHaveBeenCalledTimes(2);
+  fireEvent.click(first);
+  await waitFor(() => expect(screen.queryByText(account.holder)).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByText(other.bank));
+  fireEvent.click(await screen.findByRole("button", { name: "Copy IBAN" }));
+  await screen.findByText("Copied");
+  expect(writeText).toHaveBeenCalledWith(other.iban);
+  await act(async () => finish(account));
+  expect(writeText).toHaveBeenCalledOnce();
 });
