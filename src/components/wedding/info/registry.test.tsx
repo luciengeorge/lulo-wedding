@@ -18,7 +18,7 @@ const account = {
   bic: "TESTFRPP",
 };
 
-let setNear: (near: boolean) => void;
+let setNear: (...states: boolean[]) => void;
 
 beforeEach(() => {
   vi.mocked(getGiftLabels).mockResolvedValue([
@@ -30,7 +30,7 @@ beforeEach(() => {
     class {
       constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
       observe() {
-        setNear = (near) => this.callback([{ isIntersecting: near }]);
+        setNear = (...states) => this.callback(states.map((isIntersecting) => ({ isIntersecting })));
         setNear(true);
       }
       disconnect() {}
@@ -105,6 +105,20 @@ it("stops fetching open account details away from Gifts and reads them again on 
   act(() => setNear(true));
   await screen.findByText(account.holder);
   expect(getGiftAccount).toHaveBeenCalledTimes(2);
+});
+
+it("uses the last visibility change when a fast scroll batches several crossings", async () => {
+  vi.mocked(getGiftAccount).mockResolvedValue(account);
+  show();
+  fireEvent.click(await screen.findByText(account.bank));
+  await screen.findByText(account.holder);
+
+  act(() => setNear(false, true));
+  expect(screen.getByText(account.holder)).toBeInTheDocument();
+  act(() => setNear(false));
+  act(() => setNear(true, false));
+  expect(screen.queryByText(account.holder)).not.toBeInTheDocument();
+  expect(getGiftAccount).toHaveBeenCalledOnce();
 });
 
 it("only requests an expanded account, copies the unspaced IBAN and clears it on collapse", async () => {

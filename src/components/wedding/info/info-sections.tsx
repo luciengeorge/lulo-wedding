@@ -701,7 +701,9 @@ export function Registry() {
   useEffect(() => {
     const node = section.current;
     if (!node) return;
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: "400px" });
+    const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting ?? false), {
+      rootMargin: "400px",
+    });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
