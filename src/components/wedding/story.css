@@ -95,55 +95,11 @@
   }
 }
 
-.lulo-names {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: min(24px, 2.85svh);
-  font-size: min(94px, 24vw, 11svh);
-  line-height: 0.9;
-
-  > :first-child {
-    translate: -0.29em;
-  }
-
-  > :last-child {
-    position: relative;
-    translate: 0.27em;
-  }
-
-  .lulo-ampersand {
-    position: absolute;
-    right: calc(100% + 0.2em);
-    bottom: 0.3em;
-  }
-}
-
-/* Set the names on one line between the wide lifts. */
+/* Keep the mountain crest clear of longer guest names on wide screens. */
 @media (min-width: 64rem), (min-aspect-ratio: 13/10) {
-  /* Break the crest around the actual lettering, including longer guest names. */
-  .lulo-welcome,
-  .lulo-names {
+  .lulo-welcome {
     background-color: var(--paper-tone);
     box-shadow: 0 0 8px 10px var(--paper-tone);
-  }
-
-  .lulo-names {
-    flex-direction: row;
-    gap: 0.2em;
-    font-size: min(9.6vw, 15.25svh, 146px);
-    line-height: 1.02;
-
-    > :first-child,
-    > :last-child {
-      translate: none;
-    }
-
-    .lulo-ampersand {
-      position: static;
-      display: inline-block;
-      margin-right: 0.3em;
-    }
   }
 }
 
@@ -233,9 +189,9 @@
 .lulo-watch {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-height: 44px;
-  margin-top: min(3.5svh, 31px);
+  margin-top: min(2.4svh, 20px);
   font: 500 min(5vw, clamp(18px, 2.4svh, 22px)) var(--font-display);
   cursor: pointer;
 }
@@ -247,9 +203,6 @@
 }
 
 .lulo-watch span {
-  border-color: currentColor;
-  width: min(8.2vw, 34px);
-  height: min(8.2vw, 34px);
   transition:
     background-color 200ms ease,
     color 200ms ease;
