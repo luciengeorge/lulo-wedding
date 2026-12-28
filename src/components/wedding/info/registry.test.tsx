@@ -158,3 +158,42 @@ it("does not overwrite the second IBAN when the first verification finishes last
   await act(async () => finish(account));
   expect(writeText).toHaveBeenCalledOnce();
 });
+
+it("waits for verification before offering manual copy after an immediate clipboard denial", async () => {
+  const write = vi.fn().mockRejectedValue(new Error("Blocked"));
+  vi.stubGlobal("navigator", { clipboard: { write } });
+  vi.stubGlobal("ClipboardItem", class {});
+  let finish!: (value: null) => void;
+  const delayed = new Promise<null>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(getGiftAccount).mockResolvedValueOnce(account).mockReturnValueOnce(delayed);
+  show();
+  fireEvent.click(await screen.findByText(account.bank));
+  const iban = await screen.findByRole("button", { name: "Copy IBAN" });
+  await act(async () => {
+    fireEvent.click(iban);
+  });
+  expect(write).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/copy it manually/)).not.toBeInTheDocument();
+
+  vi.mocked(getGiftLabels).mockResolvedValue([]);
+  await act(async () => finish(null));
+  await waitFor(() => expect(screen.queryByText(account.bank)).not.toBeInTheDocument());
+  expect(screen.queryByText(/copy it manually/)).not.toBeInTheDocument();
+});
+
+it("shows Copied only for the most recent field", async () => {
+  vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+  vi.mocked(getGiftAccount).mockResolvedValue(account);
+  show();
+  fireEvent.click(await screen.findByText(account.bank));
+  const iban = await screen.findByRole("button", { name: "Copy IBAN" });
+  const bic = screen.getByRole("button", { name: "Copy BIC / SWIFT" });
+  fireEvent.click(iban);
+  await waitFor(() => expect(iban).toHaveTextContent("Copied"));
+  fireEvent.click(bic);
+  expect(iban).not.toHaveTextContent("Copied");
+  await waitFor(() => expect(bic).toHaveTextContent("Copied"));
+  expect(screen.getAllByText("Copied")).toHaveLength(1);
+});

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
 import type { FaqBlock, Hotel } from "@/lib/wedding-info";
@@ -653,17 +653,49 @@ function Discover() {
   );
 }
 
-type BeginCopy = (button: HTMLButtonElement) => () => boolean;
+function useGiftClipboard() {
+  const latestCopy = useRef(0);
+  const [feedback, setFeedback] = useState<{ field: string; status: "copied" | "failed" } | null>(null);
+  useEffect(() => {
+    if (!feedback) return;
+    const timeout = window.setTimeout(() => setFeedback(null), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
+
+  async function copy(button: HTMLButtonElement, value: string, verify: () => Promise<void>) {
+    setFeedback(null);
+    const request = ++latestCopy.current;
+    const current = () =>
+      latestCopy.current === request && button.isConnected && button.closest("details")?.open === true;
+    const text = verify().then(() => {
+      if (!current()) throw new Error("Copy cancelled");
+      return new Blob([value], { type: "text/plain" });
+    });
+
+    async function write() {
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        // Safari needs the write to start during the tap. Defer the data until the check succeeds.
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+      } else {
+        await text;
+        if (current()) await navigator.clipboard.writeText(value);
+      }
+    }
+
+    // Clipboard permission can fail first. Only offer manual copy for a verified account.
+    const [check, result] = await Promise.allSettled([text, write()]);
+    if (check.status === "fulfilled" && current()) {
+      setFeedback({ field: button.id, status: result.status === "fulfilled" ? "copied" : "failed" });
+    }
+  }
+
+  return { copy, feedback };
+}
+
+type GiftClipboard = ReturnType<typeof useGiftClipboard>;
 
 export function Registry() {
-  const latestCopy = useRef(0);
-
-  // The row can close or a newer tap can win while the bank details are being checked.
-  const beginCopy: BeginCopy = (button) => {
-    const request = ++latestCopy.current;
-    return () => latestCopy.current === request && button.isConnected && button.closest("details")?.open === true;
-  };
-
+  const clipboard = useGiftClipboard();
   const section = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -712,7 +744,7 @@ export function Registry() {
           <div className="mt-6 border-b border-rule">
             {labels.data.map(({ id, bank, currency }) => (
               <GiftRow key={id} bank={bank} currency={currency}>
-                <GiftDetails id={id} beginCopy={beginCopy} />
+                <GiftDetails id={id} clipboard={clipboard} />
               </GiftRow>
             ))}
           </div>
@@ -736,7 +768,7 @@ function GiftRow({ children, bank, currency }: { children: ReactNode; bank: stri
   );
 }
 
-function GiftDetails({ id, beginCopy }: { id: string; beginCopy: BeginCopy }) {
+function GiftDetails({ id, clipboard }: { id: string; clipboard: GiftClipboard }) {
   const client = useQueryClient();
   const account = useQuery({
     queryKey: ["gift-account", id],
@@ -773,9 +805,9 @@ function GiftDetails({ id, beginCopy }: { id: string; beginCopy: BeginCopy }) {
   const { holder, iban, bic } = account.data;
   return (
     <dl className="flex flex-col gap-3 pb-5">
-      <GiftField label="Account holder" value={holder} verify={verify} beginCopy={beginCopy} />
-      <GiftField label="IBAN" value={iban} verify={verify} beginCopy={beginCopy} />
-      <GiftField label="BIC / SWIFT" value={bic} verify={verify} beginCopy={beginCopy} />
+      <GiftField label="Account holder" value={holder} verify={verify} clipboard={clipboard} />
+      <GiftField label="IBAN" value={iban} verify={verify} clipboard={clipboard} />
+      <GiftField label="BIC / SWIFT" value={bic} verify={verify} clipboard={clipboard} />
     </dl>
   );
 }
@@ -784,40 +816,15 @@ function GiftField({
   label,
   value,
   verify,
-  beginCopy,
+  clipboard,
 }: {
   label: string;
   value: string;
   verify: () => Promise<void>;
-  beginCopy: BeginCopy;
+  clipboard: GiftClipboard;
 }) {
-  const [status, setStatus] = useState<"copied" | "failed" | null>(null);
-  useEffect(() => {
-    if (!status) return;
-    const timeout = window.setTimeout(() => setStatus(null), 3000);
-    return () => window.clearTimeout(timeout);
-  }, [status]);
-
-  async function copy(button: HTMLButtonElement) {
-    const current = beginCopy(button);
-    try {
-      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        // Safari needs the write to start during the tap. Defer the data until the check succeeds.
-        const text = verify().then(() => {
-          if (!current()) throw new Error("Copy cancelled");
-          return new Blob([value], { type: "text/plain" });
-        });
-        await Promise.all([text, navigator.clipboard.write([new ClipboardItem({ "text/plain": text })])]);
-      } else {
-        await verify();
-        if (!current()) return;
-        await navigator.clipboard.writeText(value);
-      }
-      if (current()) setStatus("copied");
-    } catch {
-      if (current()) setStatus("failed");
-    }
-  }
+  const field = useId();
+  const status = clipboard.feedback?.field === field ? clipboard.feedback.status : null;
 
   return (
     <div className="grid grid-cols-[1fr_auto] items-center gap-x-3">
@@ -829,8 +836,9 @@ function GiftField({
         <button
           type="button"
           className="min-h-11 min-w-11 font-display text-base text-ink underline decoration-amber underline-offset-4"
+          id={field}
           aria-label={`Copy ${label}`}
-          onClick={(event) => void copy(event.currentTarget)}
+          onClick={(event) => void clipboard.copy(event.currentTarget, value, verify)}
         >
           <span aria-live="polite">{status === "copied" ? "Copied" : "Copy"}</span>
         </button>
