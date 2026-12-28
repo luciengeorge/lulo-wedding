@@ -701,15 +701,7 @@ export function Registry() {
   useEffect(() => {
     const node = section.current;
     if (!node) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setNear(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "400px" },
-    );
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: "400px" });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
@@ -718,6 +710,7 @@ export function Registry() {
     queryKey: ["gift-labels"],
     queryFn: () => getGiftLabels(),
     enabled: near,
+    refetchInterval: 30_000,
     gcTime: 0,
     retry: false,
   });

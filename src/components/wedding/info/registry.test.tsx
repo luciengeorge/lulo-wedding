@@ -18,6 +18,8 @@ const account = {
   bic: "TESTFRPP",
 };
 
+let setNear: (near: boolean) => void;
+
 beforeEach(() => {
   vi.mocked(getGiftLabels).mockResolvedValue([
     { id: "example" as Id<"giftAccounts">, bank: account.bank, currency: account.currency },
@@ -28,7 +30,8 @@ beforeEach(() => {
     class {
       constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
       observe() {
-        this.callback([{ isIntersecting: true }]);
+        setNear = (near) => this.callback([{ isIntersecting: near }]);
+        setNear(true);
       }
       disconnect() {}
     },
@@ -54,6 +57,22 @@ it("shows only the welcome when no destination is published", async () => {
   await waitFor(() => expect(getGiftLabels).toHaveBeenCalled());
   expect(screen.getByText(/We can’t wait/)).not.toHaveTextContent(/account/);
   expect(getGiftAccount).not.toHaveBeenCalled();
+});
+
+it("picks up the first published account and stops refreshing labels away from the registry", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.mocked(getGiftLabels).mockResolvedValueOnce([]);
+  show();
+  await waitFor(() => expect(getGiftLabels).toHaveBeenCalledOnce());
+  expect(screen.queryByText(account.bank)).not.toBeInTheDocument();
+
+  vi.advanceTimersByTime(30_000);
+  await screen.findByText(account.bank);
+  expect(getGiftAccount).not.toHaveBeenCalled();
+
+  act(() => setNear(false));
+  vi.advanceTimersByTime(60_000);
+  expect(getGiftLabels).toHaveBeenCalledTimes(2);
 });
 
 it("only requests an expanded account, copies the unspaced IBAN and clears it on collapse", async () => {
