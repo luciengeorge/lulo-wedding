@@ -6,6 +6,7 @@ import type { StatusKey, StatusTone } from "@/lib/party-filters";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/party-filters";
+import { reviewLabel } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
 import { Dot, LabelledDots, StatusPill } from "./party-status";
@@ -122,11 +123,11 @@ const MEANING: Record<StatusKey, string> = {
 /** What the row's button says for each status, or a quiet note when there is none. */
 const WHAT_TO_DO: Record<StatusKey, { label: string; button?: "dark" | "light" }> = {
   replied: { label: "Nothing to do" },
-  read: { label: "Send reminder", button: "light" },
-  visited: { label: "Send reminder", button: "light" },
-  arrived: { label: "Send reminder", button: "light" },
+  read: { label: reviewLabel("reminder"), button: "light" },
+  visited: { label: reviewLabel("reminder"), button: "light" },
+  arrived: { label: reviewLabel("reminder"), button: "light" },
   reminded: { label: "Wait 7 days" },
-  notSent: { label: "Send invitation", button: "dark" },
+  notSent: { label: reviewLabel("invite"), button: "dark" },
   sending: { label: "Nothing to do" },
   notArrived: { label: "Check the number", button: "light" },
   emailBounced: { label: "Fix the email", button: "light" },

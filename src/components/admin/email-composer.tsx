@@ -1,10 +1,10 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { ArrowDown01Icon, ArrowRight02Icon, SentIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight02Icon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { Id } from "@/../convex/_generated/dataModel";
@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { FREE_PLAN_DAILY_LIMIT, MAX_CAMPAIGN, senderName } from "@/lib/email-campaign";
+import { reviewLabel } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
 import {
@@ -185,12 +186,127 @@ export function EmailComposerDialog({
   );
 }
 
-const BIG_BUTTON_CLASS =
-  "inline-flex h-[50px] w-full items-center justify-center gap-2 rounded-[11px] bg-[#18181B] text-[16px] font-semibold text-[#FFFFFF] outline-none hover:bg-[#18181B]/90 focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-40";
+const HOLD_MS = 2_000;
+
+function HoldToSend({
+  prepared,
+  kind,
+  messages,
+  starting,
+  onSend,
+  describedBy,
+}: {
+  prepared: Prepared | undefined;
+  kind: EmailKind;
+  messages: number;
+  starting: boolean;
+  onSend: () => Promise<void>;
+  describedBy: string;
+}) {
+  const fill = useRef<HTMLSpanElement>(null);
+  const frame = useRef<number | null>(null);
+  const disabled = !prepared || messages === 0 || prepared.refusal !== undefined || starting;
+  const label = `Hold to send ${messageCount(kind, messages)}`;
+
+  const resetHold = useCallback(() => {
+    if (frame.current === null) return;
+    cancelAnimationFrame(frame.current);
+    frame.current = null;
+    if (fill.current) {
+      fill.current.style.transition = "";
+      fill.current.style.clipPath = "";
+    }
+  }, []);
+
+  // A hold only confirms the plan that was visible when it began.
+  useLayoutEffect(() => {
+    window.addEventListener("blur", resetHold);
+    document.addEventListener("visibilitychange", resetHold);
+    return () => {
+      resetHold();
+      window.removeEventListener("blur", resetHold);
+      document.removeEventListener("visibilitychange", resetHold);
+    };
+  }, [resetHold, prepared, kind, disabled]);
+
+  function begin() {
+    const overlay = fill.current;
+    if (!overlay || disabled || frame.current !== null || document.hidden) return;
+    const started = performance.now();
+    overlay.style.transition = "none";
+    const advance = () => {
+      const progress = Math.min(1, (performance.now() - started) / HOLD_MS);
+      overlay.style.clipPath = `inset(0 ${100 * (1 - progress)}% 0 0)`;
+      if (progress < 1) {
+        frame.current = requestAnimationFrame(advance);
+      } else {
+        resetHold();
+        void onSend();
+      }
+    };
+    advance();
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-busy={starting}
+      aria-describedby={describedBy}
+      className={cn(
+        "relative inline-flex h-[50px] w-full touch-manipulation items-center justify-center gap-2 overflow-hidden rounded-[11px] border border-input text-[16px] font-semibold outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        starting ? "bg-foreground text-background" : "bg-background text-foreground disabled:opacity-40",
+      )}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        begin();
+      }}
+      onPointerMove={(event) => {
+        if (frame.current === null) return;
+        // Touch captures the pointer, so leaving the button may not fire pointerleave.
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) resetHold();
+      }}
+      onPointerUp={resetHold}
+      onPointerLeave={resetHold}
+      onPointerCancel={resetHold}
+      onLostPointerCapture={resetHold}
+      onContextMenu={(event) => event.preventDefault()}
+      onBlur={resetHold}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") resetHold();
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        if (!event.repeat) begin();
+      }}
+      onKeyUp={(event) => {
+        if (event.key === " " || event.key === "Enter") resetHold();
+      }}
+    >
+      {starting ? (
+        <>
+          <Spinner /> Starting…
+        </>
+      ) : (
+        <>
+          {label}
+          <span
+            ref={fill}
+            aria-hidden
+            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-foreground text-background transition-[clip-path] duration-150 ease-out [clip-path:inset(0_100%_0_0)] motion-reduce:transition-none"
+          >
+            {label}
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
 
 /**
  * The composer opens on what will happen, not a form: who gets it on WhatsApp,
- * who by email, who is skipped and why. One press starts a run per channel.
+ * who by email, who is skipped and why. One hold starts a run per channel.
  */
 function Composer({
   partyIds,
@@ -212,6 +328,7 @@ function Composer({
   const [runs, setRuns] = useState<Id<"campaigns">[]>([]);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
+  const holdHint = useId();
 
   const account = useWhatsAppAccount(!emailOnly);
   const prepared = useQuery(
@@ -233,14 +350,12 @@ function Composer({
   const emailParties = prepared?.email ?? [];
   const numbers = whatsAppParties.reduce((sum, party) => sum + party.numbers.length, 0);
   const messages = numbers + emailParties.length;
-  const guests = partyIds.length;
-  const plural = kind === "invite" ? "invitations" : "reminders";
 
   async function start() {
     if (startingRef.current || !prepared) return;
     startingRef.current = true;
     setStarting(true);
-    // One request id per run, minted per press: the server starts each run once
+    // One request id per run, minted per hold: the server starts each run once
     // however often the same request arrives.
     const base = { kind, includeAlreadySent };
     try {
@@ -284,9 +399,7 @@ function Composer({
     <>
       <DialogHeader className="gap-1 border-b border-[#F4F4F5] px-6 pt-[22px] pr-14 pb-[18px]">
         <DialogTitle className="font-sans text-[20px] leading-[26px] font-semibold tracking-[-0.01em]">
-          {guests === 1
-            ? `Send ${kind === "invite" ? "an invitation" : "a reminder"} to 1 guest`
-            : `Send ${plural} to ${guests} guests`}
+          {reviewLabel(kind, partyIds.length)} for {partyCount(partyIds.length)}
         </DialogTitle>
         <DialogDescription className="text-[14px] leading-5 text-[#71717A]">
           {emailOnly ? "By email, as you asked." : "We pick WhatsApp when we have their number, email when we don't."}
@@ -348,17 +461,17 @@ function Composer({
       {prepared ? <Previews prepared={prepared} kind={kind} /> : null}
 
       <div className="flex flex-col gap-2.5 px-6 pt-5 pb-[22px]">
-        <button
-          type="button"
-          className={BIG_BUTTON_CLASS}
-          disabled={prepared === undefined || messages === 0 || prepared.refusal !== undefined || starting}
-          onClick={() => void start()}
-        >
-          {starting ? <Spinner /> : <HugeiconsIcon icon={SentIcon} size={16} strokeWidth={1.6} aria-hidden />}
-          Send {messageCount(kind, messages)}
-        </button>
-        <p className="text-center text-[13px] text-[#71717A]">
-          Nothing goes out until you press this.
+        <HoldToSend
+          key={String(includeAlreadySent)}
+          prepared={prepared}
+          kind={kind}
+          messages={messages}
+          starting={starting}
+          onSend={start}
+          describedBy={holdHint}
+        />
+        <p id={holdHint} className="text-center text-[13px] text-[#71717A]">
+          {starting ? "Hold complete." : `Hold for ${HOLD_MS / 1000} seconds. Release early to cancel.`}
           {sender ? ` Sent by ${senderName(sender.name, sender.email)}.` : ""}
         </p>
       </div>
@@ -701,7 +814,7 @@ function DrawCardsButton() {
 }
 
 /**
- * Both runs of one press, counted together: how many are out, and that the
+ * Both runs of one hold, counted together: how many are out, and that the
  * page can be closed. The rows on the guest list update by themselves.
  */
 function Progress({
@@ -847,7 +960,7 @@ function stopMessage(stopped: number, inFlight: number, channel?: Channel) {
   return [`Stopped. ${result}`, pending].filter(Boolean).join(" ");
 }
 
-/** Stops every run of one press, the same as Stop on each. */
+/** Stops every run of one hold, the same as Stop on each. */
 function StopRuns({ campaignIds }: { campaignIds: Id<"campaigns">[] }) {
   const cancel = useMutation(api.admin.cancelCampaign);
   const [stopping, setStopping] = useState(false);

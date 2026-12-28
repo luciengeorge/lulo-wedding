@@ -133,7 +133,7 @@ describe("BulkActionsBar", () => {
     render(<Harness data={rows.slice(0, 12)} />);
     fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
     fireEvent.click(screen.getByRole("button", { name: "Only Laura" }));
-    fireEvent.click(screen.getByRole("button", { name: "Send invitation to 12" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review invitations for 12" }));
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend.mock.calls[0][0]).toHaveLength(12);
   });
@@ -141,7 +141,7 @@ describe("BulkActionsBar", () => {
   it("offers a reminder instead on the Waiting tab", () => {
     render(<Harness data={rows.slice(0, 3)} sendKind="reminder" />);
     fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
-    expect(screen.getByRole("button", { name: "Send reminder to 3" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Review reminders for 3" })).toBeEnabled();
   });
 
   it("stays out of sight until something is ticked", () => {
@@ -149,7 +149,7 @@ describe("BulkActionsBar", () => {
     expect(screen.queryByRole("group", { name: "Selection" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Select rows" }));
     const bar = screen.getByRole("group", { name: "Selection" });
-    for (const name of ["Send invitation to 12", "More actions", "Clear selection"]) {
+    for (const name of ["Review invitations for 12", "More actions", "Clear selection"]) {
       expect(within(bar).getByRole("button", { name })).toBeEnabled();
     }
   });
@@ -235,7 +235,7 @@ describe("BulkActionsBar", () => {
       .mockRejectedValueOnce(new Error("Connection lost"));
     selectRows();
     await inviteToBrunch();
-    for (const name of ["Send invitation to 240", "More actions", "Clear selection"]) {
+    for (const name of ["Review invitations for 240", "More actions", "Clear selection"]) {
       expect(screen.getByRole("button", { name })).toBeDisabled();
     }
     expect(updateParties).toHaveBeenCalledTimes(1);

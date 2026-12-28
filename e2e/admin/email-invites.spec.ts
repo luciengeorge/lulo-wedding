@@ -5,6 +5,7 @@ import {
   ADMIN_STATE,
   backend,
   expect,
+  holdToSend,
   invitedDetail,
   linkFromEmail,
   openAdmin,
@@ -43,12 +44,10 @@ async function select(page: Page, name: string) {
 async function openComposer(page: Page) {
   await page
     .getByRole("group", { name: "Selection" })
-    .getByRole("button", { name: /^Send invitation to \d+$/ })
+    .getByRole("button", { name: /^Review invitations? for \d+$/ })
     .click();
   const dialog = page.getByRole("dialog");
-  await expect(
-    dialog.getByRole("heading", { name: /^Send (invitations|an invitation) to \d+ guests?$/ }),
-  ).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: /^Review invitations? for \d+ part(y|ies)$/ })).toBeVisible();
   return dialog;
 }
 
@@ -120,8 +119,11 @@ test.describe("emailing invitations", () => {
     await outsider.close();
     expect((await backend.activity(BASSAM.token)).visits).toHaveLength(0);
 
-    // A double click starts one run, not two.
-    await dialog.getByRole("button", { name: "Send 2 invitations" }).dblclick();
+    const sendButton = dialog.getByRole("button", { name: "Hold to send 2 invitations" });
+    await sendButton.dblclick();
+    await expect(sendButton).toBeEnabled();
+    expect(await backend.emailCount(AMAL.email)).toBe(0);
+    await holdToSend(dialog, "2 invitations");
 
     const progress = dialog.getByRole("region", { name: "Progress" });
     await expect(progress.getByRole("heading", { name: "All sent" })).toBeVisible();
@@ -182,7 +184,7 @@ test.describe("emailing invitations", () => {
     await openAdmin(page);
     await page.getByRole("checkbox", { name: `Select all ${RUN} matching parties` }).click();
     const dialog = await openComposer(page);
-    await dialog.getByRole("button", { name: `Send ${RUN} invitations` }).click();
+    await holdToSend(dialog, `${RUN} invitations`);
     await dialog.getByRole("button", { name: "Stop sending" }).click();
 
     const progress = dialog.getByRole("region", { name: "Progress" });
@@ -219,7 +221,7 @@ test.describe("emailing invitations", () => {
     await openAdmin(page);
     await page.getByRole("checkbox", { name: `Select all ${RUN} matching parties` }).click();
     const dialog = await openComposer(page);
-    await dialog.getByRole("button", { name: `Send ${RUN} invitations` }).click();
+    await holdToSend(dialog, `${RUN} invitations`);
     const progress = dialog.getByRole("region", { name: "Progress" });
     await expect(progress.getByRole("heading", { name: `Sending ${RUN} invitations` })).toBeVisible();
     await expect(progress).toContainText("You can close this now.");
@@ -284,7 +286,7 @@ test.describe("emailing reminders", () => {
     const dialog = await openComposer(page);
     await dialog.getByRole("radio", { name: "Reminder" }).click();
 
-    await expect(dialog.getByRole("heading", { name: "Send reminders to 3 guests" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Review reminders for 3 parties" })).toBeVisible();
     const summary = dialog.getByRole("region", { name: "What will happen" });
     await expect(summary).toContainText("1By email");
     await expect(summary).toContainText("Skipped: already replied");
@@ -292,7 +294,7 @@ test.describe("emailing reminders", () => {
     await openPreviews(page);
     await expect(previewFrame(page).getByText("A small nudge in case our invitation slipped past you.")).toBeVisible();
 
-    await dialog.getByRole("button", { name: "Send 1 reminder" }).click();
+    await holdToSend(dialog, "1 reminder");
     await expect(
       dialog.getByRole("region", { name: "Progress" }).getByRole("heading", { name: "All sent" }),
     ).toBeVisible();
@@ -322,7 +324,7 @@ test.describe("emailing reminders", () => {
 
     await openAdmin(page, "/admin?view=board");
     const lane = await showLane(page, "Invited");
-    await lane.getByRole("button", { name: "Remind this lane: Invited" }).click();
+    await lane.getByRole("button", { name: "Review reminders for the Invited lane" }).click();
 
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("radio", { name: "Reminder" })).toBeChecked();
@@ -341,7 +343,7 @@ test.describe("the composer on a phone", () => {
     await openAdmin(page);
     await select(page, "Amal Khalil");
     const dialog = await openComposer(page);
-    await expect(dialog.getByRole("button", { name: "Send 1 invitation" })).toBeInViewport();
+    await expect(dialog.getByRole("button", { name: "Hold to send 1 invitation" })).toBeInViewport();
 
     await openPreviews(page);
     await expect(previewFrame(page).getByText("Dear Amal,")).toBeVisible();

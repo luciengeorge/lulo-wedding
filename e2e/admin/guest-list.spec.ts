@@ -129,16 +129,16 @@ test.describe("the guest list's controls", () => {
     await expect(page).toHaveURL(/[?&]tab=needInviting/);
     await expect(page.getByText("Showing 2 of 3")).toBeVisible();
     await expect(guestEntry(page, "Chadi")).toHaveCount(0);
-    await page.getByRole("button", { name: "Send invitation to 2" }).click();
+    await page.getByRole("button", { name: "Review invitations for 2" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "Send invitations to 2 guests" })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Send 2 invitations" })).toBeEnabled();
+    await expect(dialog.getByRole("heading", { name: "Review invitations for 2 parties" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Hold to send 2 invitations" })).toBeEnabled();
     await page.keyboard.press("Escape");
 
     await page.getByRole("tab", { name: /^Waiting for a reply 1\b/ }).click();
-    await page.getByRole("button", { name: "Send reminder to 1" }).click();
-    await expect(dialog.getByRole("heading", { name: "Send a reminder to 1 guest" })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Send 1 reminder" })).toBeEnabled();
+    await page.getByRole("button", { name: "Review reminder for 1" }).click();
+    await expect(dialog.getByRole("heading", { name: "Review reminder for 1 party" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Hold to send 1 reminder" })).toBeEnabled();
 
     // A refresh keeps the tab.
     await page.keyboard.press("Escape");
@@ -146,16 +146,16 @@ test.describe("the guest list's controls", () => {
     await expect(page.getByRole("tab", { name: /^Waiting for a reply/ })).toHaveAttribute("aria-selected", "true");
   });
 
-  test("the selection bar sends to the ticked guests, and its menu reaches Delete", async ({ page }) => {
+  test("the selection bar opens a review for the ticked guests, and its menu reaches Delete", async ({ page }) => {
     await openAdmin(page);
 
     await page.getByRole("checkbox", { name: "Select Amal Khalil" }).click();
     await page.getByRole("checkbox", { name: "Select Bassam Aoun" }).click();
     const bar = page.getByRole("group", { name: "Selection" });
     await expect(bar).toContainText("2 selected");
-    await bar.getByRole("button", { name: "Send invitation to 2" }).click();
+    await bar.getByRole("button", { name: "Review invitations for 2" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "Send invitations to 2 guests" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Review invitations for 2 parties" })).toBeVisible();
     await page.keyboard.press("Escape");
 
     await selectionMenu(page, "Delete…");

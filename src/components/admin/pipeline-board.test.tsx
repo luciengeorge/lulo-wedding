@@ -164,9 +164,10 @@ describe("PipelineBoard", () => {
   it("offers a reminder for the Invited and Seen lanes only", () => {
     const onRemind = vi.fn();
     render(<PipelineBoard parties={board} canDrag onOpen={vi.fn()} onMarkInvited={vi.fn()} onRemind={onRemind} />);
-    expect(screen.queryByRole("button", { name: "Remind this lane: Not invited" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remind this lane: Replied" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remind this lane: Invited" }));
+    expect(within(lane("Not invited")).queryByRole("button", { name: /^Review reminder/ })).not.toBeInTheDocument();
+    expect(within(lane("Replied")).queryByRole("button", { name: /^Review reminder/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review reminder for the Seen lane" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Review reminders for the Invited lane" }));
     expect(onRemind.mock.calls[0][0].map((p: BoardParty) => p.displayName)).toEqual(["Bassam", "Chadi"]);
   });
 

@@ -1,4 +1,4 @@
-import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test as base, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { convexToJson, jsonToConvex, type JSONValue, type Value } from "convex/values";
 import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -384,6 +384,11 @@ export async function openAdmin(
   else if (path === "/admin/dashboard")
     await expect(page.getByRole("region", { name: "Seats per event" })).toBeVisible();
   else await expect(page.getByRole("region", { name: "Pipeline board" })).toBeVisible();
+}
+
+/** Keep the pointer down through the two-second fill and its final frame. */
+export async function holdToSend(dialog: Locator, messages: string) {
+  await dialog.getByRole("button", { name: `Hold to send ${messages}`, exact: true }).click({ delay: 2_250 });
 }
 
 /** One party on /admin: a table row on a wide screen, a card on a phone. */
