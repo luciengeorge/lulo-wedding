@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -38,6 +38,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
@@ -54,8 +55,22 @@ function show() {
 it("shows only the welcome when no destination is published", async () => {
   vi.mocked(getGiftLabels).mockResolvedValue([]);
   show();
-  await waitFor(() => expect(getGiftLabels).toHaveBeenCalled());
+  expect(screen.getByRole("status")).toHaveTextContent("Loading the registry");
+  await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+  expect(getGiftLabels).toHaveBeenCalledOnce();
   expect(screen.getByText(/We can’t wait/)).not.toHaveTextContent(/account/);
+  expect(getGiftAccount).not.toHaveBeenCalled();
+});
+
+it("shows an offline message and loads the registry on reconnect", async () => {
+  onlineManager.setOnline(false);
+  show();
+  expect(screen.getByRole("status")).toHaveTextContent(/offline/);
+  expect(getGiftLabels).not.toHaveBeenCalled();
+
+  act(() => onlineManager.setOnline(true));
+  await screen.findByText(account.bank);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(getGiftAccount).not.toHaveBeenCalled();
 });
 

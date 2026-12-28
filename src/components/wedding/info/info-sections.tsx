@@ -715,17 +715,23 @@ export function Registry() {
     retry: false,
   });
 
+  const banks = labels.isError || labels.isPaused ? undefined : labels.data;
+
   return (
     <InfoSection id="registry" eyebrow="Registry" title="Gifts">
       <div ref={section} className="ph-no-capture sentry-block">
         <p className="font-display text-lg leading-[27px] text-faded italic">
           We can’t wait to have you with us in July.{" "}
-          {labels.data?.length
+          {banks?.length
             ? "If you’d like to give us a gift, you can use " +
-              (labels.data.length === 1 ? "the account below." : "either account below.")
+              (banks.length === 1 ? "the account below." : "either account below.")
             : null}
         </p>
-        {labels.isError ? (
+        {near && (labels.isPending || labels.isPaused) ? (
+          <p className={body} role="status">
+            {labels.isPaused ? "You’re offline. The registry will load when you reconnect." : "Loading the registry…"}
+          </p>
+        ) : labels.isError ? (
           <button
             type="button"
             className="min-h-11 font-display text-ink underline"
@@ -733,9 +739,9 @@ export function Registry() {
           >
             Couldn’t load the registry. Try again
           </button>
-        ) : labels.data?.length ? (
+        ) : banks?.length ? (
           <div className="mt-6 border-b border-rule">
-            {labels.data.map(({ id, bank, currency }) => (
+            {banks.map(({ id, bank, currency }) => (
               <GiftRow key={id} bank={bank} currency={currency}>
                 <GiftDetails id={id} clipboard={clipboard} />
               </GiftRow>
