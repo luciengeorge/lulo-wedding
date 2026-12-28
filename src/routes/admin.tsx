@@ -1,4 +1,4 @@
-import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { toast } from "sonner";
 
@@ -7,6 +7,8 @@ import ConvexProvider from "@/integrations/convex/provider";
 import { signOut } from "@/lib/auth-client";
 import { getAdminSession } from "@/lib/functions/admin-session";
 import { redirectWithToast } from "@/lib/functions/redirect-with-toast";
+import { setToast } from "@/lib/functions/set-toast";
+import { AdminLoginSearchSchema } from "@/lib/schemas/admin-search";
 import { seo } from "@/lib/seo";
 
 /**
@@ -21,14 +23,12 @@ export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: seo({ title: "Admin", description: "Guest list administration.", path: "/admin", noPreview: true }),
   }),
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
     const admin = await getAdminSession();
 
     if (admin.status === "signedOut") {
-      await redirectWithToast({
-        to: "/login",
-        toast: { status: "info", description: "Please sign in to continue" },
-      });
+      await setToast({ data: { status: "info", description: "Please sign in to continue" } });
+      throw redirect({ to: "/login", search: AdminLoginSearchSchema.parse(location.search) });
     }
 
     if (admin.status === "forbidden") {

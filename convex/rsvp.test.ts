@@ -26,7 +26,9 @@ const submit = testMutation(registeredSubmit);
 
 /** The jobs `submit` scheduled, by function name: "rsvp:sendConfirmation", "slack:notifyReply". */
 function scheduled(scheduler: { runAfter: { mock: { calls: unknown[][] } } }, name: string) {
-  return scheduler.runAfter.mock.calls.filter(([, ref]) => getFunctionName(ref as never) === name).map(([, , args]) => args);
+  return scheduler.runAfter.mock.calls
+    .filter(([, ref]) => getFunctionName(ref as never) === name)
+    .map(([, , args]) => args);
 }
 const getByToken = testQuery(registeredGet);
 
@@ -134,10 +136,12 @@ const guestsOf = (rows: Map<Id<"guests">, Doc<"guests">>) => [...rows.values()];
 beforeEach(() => {
   limiter.ok = true;
   vi.clearAllMocks();
+  vi.stubEnv("RSVP_INBOX_EMAIL", undefined);
   delete process.env.RSVP_DEADLINE;
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.RSVP_DEADLINE;
 });
 
@@ -515,6 +519,63 @@ describe("submit: plus ones", () => {
     });
 
     expect(guestsOf(guestRows)).toHaveLength(2);
+  });
+});
+
+describe("RSVP inbox", () => {
+  it("only sends to the configured inbox, with counts for the events each guest was invited to", async () => {
+    vi.stubEnv("RSVP_INBOX_EMAIL", " team@example.com ");
+    const invitedTo = { preWedding: false, wedding: false, brunch: true };
+    const { ctx, scheduler } = harness([{ ...party, plusOneAllowed: true }], [storedGuest("g1", { invitedTo })]);
+    await submit._handler(ctx, {
+      token: TOKEN,
+      declined: false,
+      guestNote: "private message",
+      guests: [
+        card({ guestId: guestId("g1"), brunch: true, dietaryNotes: "private diet" }),
+        card({ firstName: "Plus", isPlusOne: true }),
+        card({ firstName: "", lastName: "" }),
+      ],
+    });
+
+    expect(scheduled(scheduler, "email/send:sendEmail")).toEqual([
+      {
+        to: "team@example.com",
+        subject: "New RSVP · 2 attending",
+        template: "rsvpAlert",
+        props: {
+          title: "New RSVP · 2 attending",
+          displayName: party.displayName,
+          events: [
+            { label: "Wedding", count: 1 },
+            { label: "Brunch", count: 1 },
+          ],
+          submittedAt: expect.any(Number),
+        },
+      },
+    ]);
+    expect(scheduled(scheduler, "rsvp:sendConfirmation")).toHaveLength(0);
+    expect(scheduled(scheduler, "slack:notifyReply")).toHaveLength(1);
+  });
+
+  it("keeps the original counts when a party immediately changes its reply to a decline", async () => {
+    vi.stubEnv("RSVP_INBOX_EMAIL", "team@example.com");
+    const { ctx, scheduler } = harness();
+    await submit._handler(ctx, { token: TOKEN, declined: false, guests: [card()] });
+    await submit._handler(ctx, { token: TOKEN, declined: true, guests: [], contactEmail: "receipt@example.com" });
+    expect(scheduled(scheduler, "email/send:sendEmail")).toMatchObject([
+      { subject: "New RSVP · 1 attending", props: { events: [{ label: "Wedding", count: 1 }] } },
+      { subject: "Updated RSVP · Declined", props: { events: [{ label: "Wedding", count: 0 }] } },
+    ]);
+    expect(scheduled(scheduler, "rsvp:sendConfirmation")).toHaveLength(1);
+  });
+
+  it.each([undefined, " ", "a@example.com,b@example.com"])("skips a missing or invalid inbox (%s)", async (to) => {
+    vi.stubEnv("RSVP_INBOX_EMAIL", to);
+    const { ctx, scheduler } = harness();
+    await submit._handler(ctx, { token: TOKEN, declined: true, guests: [] });
+    expect(scheduled(scheduler, "email/send:sendEmail")).toHaveLength(0);
+    expect(scheduled(scheduler, "slack:notifyReply")).toHaveLength(1);
   });
 });
 

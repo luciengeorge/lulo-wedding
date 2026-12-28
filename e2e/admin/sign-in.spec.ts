@@ -1,4 +1,15 @@
-import { ADMIN_EMAIL, backend, expect, expectNoEmail, requestSignInLink, signIn, test, visit } from "../fixtures";
+import {
+  ADMIN_EMAIL,
+  backend,
+  expect,
+  expectNoEmail,
+  linkFromEmail,
+  requestSignInLink,
+  signIn,
+  test,
+  visit,
+  waitForEmail,
+} from "../fixtures";
 
 /**
  * Signing in to /admin, through the real magic-link flow (see `signIn`).
@@ -16,6 +27,13 @@ test.describe("admin sign-in", () => {
     // The address is hidden on a phone to save the header; the way out is not.
     await expect(page.getByText(ADMIN_EMAIL)).toBeAttached();
     await expect(page.getByRole("button", { name: /Sign out/i })).toBeVisible();
+  });
+
+  test("opens Replied after signing in from an RSVP alert", async ({ page }) => {
+    await requestSignInLink(page, ADMIN_EMAIL, "/admin?tab=replied");
+    const captured = await waitForEmail(ADMIN_EMAIL);
+    await visit(page, linkFromEmail(captured.html, "/api/auth"));
+    await expect(page.getByRole("tab", { name: /^Replied/ })).toHaveAttribute("aria-selected", "true");
   });
 
   /**

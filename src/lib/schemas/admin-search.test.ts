@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AdminSearchSchema } from "./admin-search";
+import { AdminLoginSearchSchema, AdminSearchSchema } from "./admin-search";
 
 describe("AdminSearchSchema", () => {
   it("keeps table or board, and falls back to the table for anything else", () => {
@@ -23,4 +23,12 @@ describe("AdminSearchSchema", () => {
   it("still opens a link from before the tabs", () => {
     expect(AdminSearchSchema.parse({ view: "board", lastSeen: "seen" })).toEqual({ view: "board" });
   });
+});
+
+it("keeps only the Replied tab through admin sign-in", () => {
+  expect(AdminLoginSearchSchema.parse({ tab: "replied", view: "board", redirect: "/other" })).toEqual({
+    tab: "replied",
+  });
+  expect(AdminLoginSearchSchema.parse({ tab: "waiting" }).tab).toBeUndefined();
+  expect(AdminLoginSearchSchema.parse({}).tab).toBeUndefined();
 });

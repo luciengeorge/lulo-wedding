@@ -8,6 +8,7 @@ import { supportEmail } from "./_components";
 interface EmailLayoutProps {
   preview: string;
   appName?: string;
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -22,7 +23,7 @@ interface EmailLayoutProps {
  *
  * Container uses a fluid max-width so it shrinks gracefully on mobile.
  */
-export function EmailLayout({ preview, appName, children }: EmailLayoutProps) {
+export function EmailLayout({ preview, appName, footer, children }: EmailLayoutProps) {
   const name = appName ?? process.env.APP_NAME ?? "Laura & Lucien";
   const logoUrl = process.env.EMAIL_LOGO_URL;
   const support = supportEmail();
@@ -69,17 +70,21 @@ export function EmailLayout({ preview, appName, children }: EmailLayoutProps) {
 
             <Section>
               <Text className="m-0 text-xs leading-5" style={{ color: "#8A7867" }}>
-                You are receiving this because you are on the guest list for {name}.
-                {support ? (
+                {footer ?? (
                   <>
-                    {" "}
-                    Questions? Reach us at{" "}
-                    <Link href={`mailto:${support}`} style={{ color: "#9B0D17" }}>
-                      {support}
-                    </Link>
-                    .
+                    You are receiving this because you are on the guest list for {name}.
+                    {support ? (
+                      <>
+                        {" "}
+                        Questions? Reach us at{" "}
+                        <Link href={`mailto:${support}`} style={{ color: "#9B0D17" }}>
+                          {support}
+                        </Link>
+                        .
+                      </>
+                    ) : null}
                   </>
-                ) : null}
+                )}
               </Text>
             </Section>
           </Container>
