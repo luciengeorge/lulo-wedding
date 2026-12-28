@@ -143,6 +143,16 @@ VITE_POSTHOG_HOST=https://eu.i.posthog.com
 VITE_GA_MEASUREMENT_ID=
 ```
 
+### Shared RSVP inbox
+
+Set `RSVP_INBOX_EMAIL` in production Convex to one private team address. Leave it unset to disable alerts.
+If using a group, restrict membership and conversation history to the planning team. Allow mail from
+`RESEND_FROM_EMAIL` and check delivery with a fictional reply before sharing the inbox.
+
+Each website reply sends the party name, submission time in Beirut and attendance totals for the invited events.
+The link opens **Admin → Replied** and requires an admin login. Dietary details, notes and contact information
+stay out of these alerts. Guest receipts, direct email replies and Slack alerts keep their existing destinations.
+
 ### Gift registry
 
 Set `GIFT_REGISTRY_OWNER_ID` on Convex to the owner's Better Auth user ID for that deployment.

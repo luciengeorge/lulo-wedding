@@ -17,6 +17,7 @@ import InviteEmail from "./templates/invite";
 import MagicLinkEmail from "./templates/magicLink";
 import ReminderEmail from "./templates/reminder";
 import ResetPasswordEmail from "./templates/resetPassword";
+import RsvpAlertEmail from "./templates/rsvpAlert";
 import RsvpConfirmationEmail from "./templates/rsvpConfirmation";
 import VerifyEmail from "./templates/verify";
 import WelcomeEmail from "./templates/welcome";
@@ -30,6 +31,7 @@ const TEMPLATES = {
   changeEmail: ChangeEmail,
   deleteAccount: DeleteAccount,
   accountDeleted: AccountDeletedEmail,
+  rsvpAlert: RsvpAlertEmail,
   rsvpConfirmation: RsvpConfirmationEmail,
   invite: InviteEmail,
   reminder: ReminderEmail,
@@ -92,6 +94,7 @@ export const sendEmail = internalAction({
       v.literal("changeEmail"),
       v.literal("deleteAccount"),
       v.literal("accountDeleted"),
+      v.literal("rsvpAlert"),
       v.literal("rsvpConfirmation"),
       v.literal("invite"),
       v.literal("reminder"),

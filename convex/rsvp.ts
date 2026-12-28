@@ -21,6 +21,7 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import { isAdmin } from "./lib/adminAuth";
 import { constantTimeEqual, requireAppServer } from "./lib/secrets";
 import { rateLimiter } from "./rateLimiter";
+import { scheduleReplyNotifications } from "./rsvpNotifications";
 
 /**
  * The guest-facing half of the RSVP. Everything here is reachable by anyone
@@ -324,9 +325,14 @@ export const submit = mutation({
     }
 
     const now = Date.now();
-    const first = party.firstRespondedAt === undefined && party.respondedAt === undefined;
     // Left blank: no receipt this time, and the address already on file stays for the couple's invitations.
     const email = trimmed(contactEmail);
+    const notification = {
+      first: party.firstRespondedAt === undefined && party.respondedAt === undefined,
+      receipt: !!email,
+      submittedAt: now,
+      existing,
+    };
 
     if (declined) {
       // The names stay. "Actually, we can come" then restores the reply instead of
@@ -344,8 +350,7 @@ export const submit = mutation({
         guestNote: trimmed(guestNote),
       });
 
-      if (email) await ctx.scheduler.runAfter(0, internal.rsvp.sendConfirmation, { partyId: party._id });
-      await ctx.scheduler.runAfter(0, internal.slack.notifyReply, { partyId: party._id, first });
+      await scheduleReplyNotifications(ctx, party, { ...notification, attending: [] });
       return { ok: true as const, seatsNamed: 0, headCount: party.headCount };
     }
 
@@ -385,11 +390,9 @@ export const submit = mutation({
       else await ctx.db.delete(guest._id);
     }
 
+    const attending = reply.filter((guest) => !isBlankCard(guest));
     await ctx.db.patch(party._id, {
-      declined: isEffectiveDecline(
-        party,
-        reply.filter((guest) => !isBlankCard(guest)),
-      ),
+      declined: isEffectiveDecline(party, attending),
       respondedAt: now,
       firstRespondedAt: party.firstRespondedAt ?? now,
       ...(email ? { contactEmail: email } : {}),
@@ -397,8 +400,7 @@ export const submit = mutation({
       guestNote: trimmed(guestNote),
     });
 
-    if (email) await ctx.scheduler.runAfter(0, internal.rsvp.sendConfirmation, { partyId: party._id });
-    await ctx.scheduler.runAfter(0, internal.slack.notifyReply, { partyId: party._id, first });
+    await scheduleReplyNotifications(ctx, party, { ...notification, attending });
 
     return {
       ok: true as const,
