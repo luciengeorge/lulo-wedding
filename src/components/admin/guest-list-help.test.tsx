@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { GuestListSnapshot } from "@/components/admin/guest-list-table";
 
 import { STATUS_LABEL } from "@/lib/party-filters";
 
 import { ColourKey } from "./guest-list-help";
-import { AdminTourProvider, TourLauncher } from "./guest-list-tour";
+import { AdminTourProvider, TourLauncher, useTourTable } from "./guest-list-tour";
 import { TOURS, type TourSection } from "./tour-steps";
 
 const navigate = vi.fn();
@@ -105,6 +107,61 @@ describe("Admin tour", () => {
 
     render(<Guide user="second" />);
     expect(await screen.findByRole("dialog")).toHaveTextContent("Welcome to your guest list");
+  });
+
+  it.each(["Escape", "Close tour", "Pause"])("dismisses with %s while a step is loading", async (action) => {
+    let finishStep!: () => void;
+    let finishReturn!: () => void;
+    navigate
+      .mockReturnValueOnce(new Promise<void>((resolve) => (finishStep = resolve)))
+      .mockReturnValueOnce(new Promise<void>((resolve) => (finishReturn = resolve)));
+    render(<Guide />);
+    const dialog = await screen.findByRole("dialog");
+    click("Next");
+    click("Next");
+    click("Next");
+    expect(dialog).toHaveAttribute("aria-busy", "true");
+    if (action === "Escape") fireEvent.keyDown(dialog, { key: "Escape" });
+    else click(action);
+    await closed();
+    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ search: { tab: undefined } }));
+    await act(async () => finishReturn());
+    await act(async () => finishStep());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await choose(/Resume · Full tour/)).toHaveTextContent("3 of 15");
+  });
+
+  it("releases the returning table snapshot before guest data and the launcher load", async () => {
+    const snapshot: GuestListSnapshot = {
+      tab: "waiting",
+      filters: [],
+      selection: { chadi: true },
+      sorting: [],
+      search: "Chadi",
+    };
+    const read = vi.fn();
+    function LoadingTable() {
+      read(useTourTable());
+      return null;
+    }
+    localStorage.setItem("admin.guestListTour.admin.full", "14");
+    const { rerender } = render(
+      <AdminTourProvider userId="admin">
+        <TourLauncher section="waiting" table={snapshot} />
+      </AdminTourProvider>,
+    );
+    const dialog = await choose(/Resume · Full tour/);
+    await waitFor(() => expect(dialog).toHaveAttribute("aria-busy", "false"));
+    rerender(<AdminTourProvider userId="admin">Messages</AdminTourProvider>);
+    click("Finish");
+    await closed();
+    rerender(
+      <AdminTourProvider userId="admin">
+        <LoadingTable />
+      </AdminTourProvider>,
+    );
+    expect(read).toHaveBeenCalledWith(snapshot);
+    expect(read).toHaveBeenLastCalledWith(undefined);
   });
 
   it("keeps a short tour on its page and doesn't overwrite a full tour bookmark", async () => {

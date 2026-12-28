@@ -210,7 +210,13 @@ type TourControls = {
 const TourContext = createContext<TourControls | null>(null);
 
 export function useTourTable() {
-  return useContext(TourContext)?.table;
+  const controls = useContext(TourContext);
+  // The table initializes even while rows are loading or the launcher is hidden.
+  // Release the snapshot before a tab change can inherit the tour's selection state.
+  useLayoutEffect(() => {
+    controls?.restored?.();
+  }, [controls]);
+  return controls?.table;
 }
 
 function readStep(key: string, name: TourName) {
@@ -233,13 +239,13 @@ export function AdminTourProvider({ userId, children }: { userId: string; childr
   const [restoring, setRestoring] = useState<GuestListSnapshot>();
   const offered = useRef(false);
   const progress = useRef(new Map<TourName, number>());
-  const historyVersion = useRef(0);
+  const transitionId = useRef(0);
 
   useEffect(() => {
     // The tour uses replaceState. Browser Back or Forward leaves the tour for
     // a page the user chose, even if a step is still waiting for navigation.
     const leaveTour = () => {
-      historyVersion.current++;
+      transitionId.current++;
       setSession(null);
       setRestoring(undefined);
       setBusy(false);
@@ -266,33 +272,45 @@ export function AdminTourProvider({ userId, children }: { userId: string; childr
     return navigate({ ...options, to: "/admin", search: { tab: section === "all" ? undefined : section } });
   }
 
-  async function move(next: Session | null, completed = false) {
-    if (busy) return;
-    const trip = session ?? next;
-    if (!trip) return;
-    const from = session ? TOURS[session.name][session.index].section : trip.origin;
-    const to = next ? TOURS[next.name][next.index].section : trip.origin;
-    // Capture the list before the first tab change. Only the step number goes to storage.
-    if (!session) setSession(next);
-    if (from !== to) {
-      const version = historyVersion.current;
-      setBusy(true);
-      try {
-        await go(to);
-      } catch {
-        if (version !== historyVersion.current) return;
+  async function changeSection(section: TourSection) {
+    const id = ++transitionId.current;
+    setBusy(true);
+    try {
+      await go(section);
+      return id === transitionId.current;
+    } catch {
+      if (id === transitionId.current) {
         toast.error("Couldn’t open that page. You can resume the tour later.");
         setSession(null);
-        return;
-      } finally {
-        if (version === historyVersion.current) setBusy(false);
+        setRestoring(undefined);
       }
-      if (version !== historyVersion.current) return;
+      return false;
+    } finally {
+      if (id === transitionId.current) setBusy(false);
     }
-    if (!next && trip.name === "full") setRestoring(trip.table);
+  }
+
+  async function move(next: Session) {
+    if (busy) return;
+    const from = session ? TOURS[session.name][session.index].section : next.origin;
+    const to = TOURS[next.name][next.index].section;
+    if (!session) setSession(next);
+    if (from !== to && !(await changeSection(to))) return;
     setSession(next);
-    remember(trip.name, completed ? 0 : (next ?? trip).index);
-    if (!next) capture(AnalyticsEvent.guestListTourClosed, { completed, tour: trip.name, step: trip.index + 1 });
+    remember(next.name, next.index);
+  }
+
+  function closeTour(completed = false) {
+    if (!session) return;
+    // Close immediately. A return trip supersedes any navigation still in flight,
+    // even when the last visible card was on the original tab.
+    setSession(null);
+    if (session.name === "full") setRestoring(session.table);
+    if (busy || TOURS[session.name][session.index].section !== session.origin) {
+      void changeSection(session.origin);
+    }
+    remember(session.name, completed ? 0 : session.index);
+    capture(AnalyticsEvent.guestListTourClosed, { completed, tour: session.name, step: session.index + 1 });
   }
 
   function start(next: Session, automatic = false) {
@@ -314,7 +332,7 @@ export function AdminTourProvider({ userId, children }: { userId: string; childr
     <TourContext.Provider
       value={{
         table: session?.name === "full" ? session.table : restoring,
-        restored: restoring ? () => setRestoring(undefined) : undefined,
+        restored: restoring && !busy ? () => setRestoring(undefined) : undefined,
         resume: (name) => progress.current.get(name) ?? readStep(key, name),
         start,
       }}
@@ -323,7 +341,7 @@ export function AdminTourProvider({ userId, children }: { userId: string; childr
       <Dialog.Root
         open={session !== null}
         onOpenChange={(open) => {
-          if (!open) void move(null);
+          if (!open) closeTour();
         }}
       >
         <Dialog.Portal>
@@ -332,7 +350,7 @@ export function AdminTourProvider({ userId, children }: { userId: string; childr
               session={session}
               busy={busy}
               onStep={(index) => {
-                if (index === TOURS[session.name].length) void move(null, true);
+                if (index === TOURS[session.name].length) closeTour(true);
                 else void move({ ...session, index });
               }}
             />
@@ -347,7 +365,6 @@ export function TourLauncher({ section, table }: { section: TourSection; table?:
   const controls = useContext(TourContext);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
-    if (controls?.restored && section === controls.table?.tab) controls.restored();
     if (section === "all") controls?.start({ origin: section, name: "full", index: 0, table }, true);
   }, [controls, section, table]);
 
