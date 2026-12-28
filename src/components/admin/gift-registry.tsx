@@ -46,11 +46,11 @@ export function GiftRegistry() {
 
 function Accounts() {
   const accounts = useQuery(api.admin.giftAccounts, {});
-  const [slot, setSlot] = useState<GiftSlot | null>(null);
-  const current = accounts?.find((account) => account.slot === slot);
+  // Keep the original version through review so a change in another tab triggers the save conflict.
+  const [editing, setEditing] = useState<{ slot: GiftSlot; current?: Published } | null>(null);
 
-  if (slot) {
-    return <Editor key={current?.id ?? slot} slot={slot} current={current} back={() => setSlot(null)} />;
+  if (editing) {
+    return <Editor {...editing} back={() => setEditing(null)} />;
   }
   return (
     <>
@@ -77,7 +77,7 @@ function Accounts() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setSlot(key)}
+                  onClick={() => setEditing({ slot: key, current: account })}
                   aria-label={`${account ? "Edit" : "Add"} ${account?.details.bank ?? GIFT_SLOTS[key]}`}
                 >
                   {account ? "Edit" : "Add"}

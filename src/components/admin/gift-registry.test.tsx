@@ -60,3 +60,30 @@ it("asks before removing an account and uses the original version", async () => 
   await click("Confirm removal");
   expect(state.save).toHaveBeenCalledWith({ previous: "original", slot: "revolut", details: null });
 });
+
+it("keeps a draft and its original version when another tab replaces or removes the account", async () => {
+  state.accounts = [{ id: "original", slot: "revolut", details }];
+  const { rerender } = render(<GiftRegistry />);
+  await click("Gift registry");
+  await click("Edit Revolut");
+  fireEvent.change(screen.getByLabelText("Bank name"), { target: { value: "My draft" } });
+
+  state.accounts = [{ id: "replacement", slot: "revolut", details }];
+  rerender(<GiftRegistry />);
+  expect(screen.getByLabelText("Bank name")).toHaveValue("My draft");
+  await click("Review details");
+  await screen.findByText("Review bank details");
+  state.accounts = [];
+  rerender(<GiftRegistry />);
+  expect(screen.getByText("My draft")).toBeInTheDocument();
+
+  state.save.mockRejectedValueOnce(new Error("Conflict"));
+  await click("Publish account");
+  expect(state.save).toHaveBeenCalledWith({
+    previous: "original",
+    slot: "revolut",
+    details: { ...details, bank: "My draft" },
+  });
+  await click("Back");
+  expect(screen.getByLabelText("Bank name")).toHaveValue("My draft");
+});

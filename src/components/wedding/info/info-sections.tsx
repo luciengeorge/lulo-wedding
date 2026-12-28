@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
@@ -725,12 +725,25 @@ function GiftRow({ id, bank, currency }: { id: string; bank: string; currency: s
 }
 
 function GiftDetails({ id }: { id: string }) {
+  const client = useQueryClient();
   const account = useQuery({
     queryKey: ["gift-account", id],
     queryFn: () => getGiftAccount({ data: { id } }),
+    refetchInterval: 30_000,
+    networkMode: "always",
     gcTime: 0,
     retry: false,
   });
+
+  useEffect(() => {
+    if (account.data === null) void client.invalidateQueries({ queryKey: ["gift-labels"] });
+  }, [account.data, client]);
+
+  // A replacement always has a new ID. Only a fresh read of this ID authorises a copy.
+  async function verify() {
+    const fresh = await account.refetch({ throwOnError: true });
+    if (!fresh.data) throw new Error("Account withdrawn");
+  }
 
   if (account.isPending)
     return (
@@ -748,14 +761,14 @@ function GiftDetails({ id }: { id: string }) {
   const { holder, iban, bic } = account.data;
   return (
     <dl className="flex flex-col gap-3 pb-5">
-      <GiftField label="Account holder" value={holder} />
-      <GiftField label="IBAN" value={iban} />
-      <GiftField label="BIC / SWIFT" value={bic} />
+      <GiftField label="Account holder" value={holder} verify={verify} />
+      <GiftField label="IBAN" value={iban} verify={verify} />
+      <GiftField label="BIC / SWIFT" value={bic} verify={verify} />
     </dl>
   );
 }
 
-function GiftField({ label, value }: { label: string; value: string }) {
+function GiftField({ label, value, verify }: { label: string; value: string; verify: () => Promise<void> }) {
   const [status, setStatus] = useState<"copied" | "failed" | null>(null);
   useEffect(() => {
     if (!status) return;
@@ -765,7 +778,14 @@ function GiftField({ label, value }: { label: string; value: string }) {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(value);
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        // Safari needs the write to start during the tap. Defer the data until the check succeeds.
+        const text = verify().then(() => new Blob([value], { type: "text/plain" }));
+        await Promise.all([text, navigator.clipboard.write([new ClipboardItem({ "text/plain": text })])]);
+      } else {
+        await verify();
+        await navigator.clipboard.writeText(value);
+      }
       setStatus("copied");
     } catch {
       setStatus("failed");
