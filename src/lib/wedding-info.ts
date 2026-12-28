@@ -280,15 +280,6 @@ export const WINERIES: readonly { name: string; town: string }[] = [
   { name: "Atibaia Winery", town: "Smar Jbeil" },
 ];
 
-/**
- * Two ways to give, because not everyone can send money abroad. `detail` is the
- * account or the shop, null until the couple have it.
- */
-export const REGISTRY: readonly { title: string; text: string; detail: string | null }[] = [
-  { title: "From abroad", text: "A bank transfer.", detail: null },
-  { title: "In Lebanon", text: "A gift list at a local shop.", detail: null },
-];
-
 /** The planner's advice for guests landing in Beirut: one safe app, with a code for the wedding. */
 export const AIRPORT_TAXI = { name: "Allo Taxi", code: null as string | null };
 

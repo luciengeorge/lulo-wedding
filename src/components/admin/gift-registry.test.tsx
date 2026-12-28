@@ -1,0 +1,62 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { GiftRegistry } from "./gift-registry";
+
+const state = vi.hoisted(() => ({ allowed: true, accounts: [] as unknown[], save: vi.fn() }));
+vi.mock("convex/react", () => ({
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(ref) === "admin:giftEditor" ? state.allowed : state.accounts,
+  useMutation: () => state.save,
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+
+const iban = "LT86" + "0".repeat(15) + "1";
+const details = { bank: "Revolut", currency: "EUR", holder: "Sample Account", iban, bic: "TESTLT22" };
+
+beforeEach(() => {
+  state.allowed = true;
+  state.accounts = [];
+  state.save.mockReset();
+});
+
+async function click(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name }));
+}
+
+it("leaves the dashboard unchanged for other admins", () => {
+  state.allowed = false;
+  render(<GiftRegistry />);
+  expect(screen.queryByText("Gift registry")).toBeNull();
+});
+
+it("validates the form and requires a separate publish action", async () => {
+  render(<GiftRegistry />);
+  await click("Gift registry");
+  await click("Add Revolut");
+  await click("Review details");
+  expect(await screen.findByText("Check the IBAN against your bank statement")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Account holder/), { target: { value: details.holder } });
+  fireEvent.change(screen.getByLabelText("IBAN"), { target: { value: iban.toLowerCase() } });
+  fireEvent.change(screen.getByLabelText("BIC / SWIFT"), { target: { value: "test lt 22" } });
+  await click("Review details");
+  expect(await screen.findByText("Review bank details")).toBeInTheDocument();
+  expect(state.save).not.toHaveBeenCalled();
+  await click("Back");
+  expect(screen.getByLabelText("IBAN")).toHaveValue(iban.toLowerCase());
+  await click("Review details");
+  await click("Publish account");
+  await waitFor(() => expect(state.save).toHaveBeenCalledWith({ previous: null, slot: "revolut", details }));
+});
+
+it("asks before removing an account and uses the original version", async () => {
+  state.accounts = [{ id: "original", slot: "revolut", details }];
+  render(<GiftRegistry />);
+  await click("Gift registry");
+  await click("Edit Revolut");
+  await click("Remove");
+  expect(state.save).not.toHaveBeenCalled();
+  await click("Confirm removal");
+  expect(state.save).toHaveBeenCalledWith({ previous: "original", slot: "revolut", details: null });
+});

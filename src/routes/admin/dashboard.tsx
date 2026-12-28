@@ -6,6 +6,7 @@ import { ChartCardSkeleton } from "@/components/admin/dashboard/chart-card";
 import { DashboardCharts } from "@/components/admin/dashboard/dashboard-charts";
 import { formatCount, plural } from "@/components/admin/dashboard/format";
 import { FunnelStrip } from "@/components/admin/funnel-strip";
+import { GiftRegistry } from "@/components/admin/gift-registry";
 import { RecentSends } from "@/components/admin/recent-sends";
 import { Skeleton } from "@/components/ui/skeleton";
 import { seo } from "@/lib/seo";
@@ -55,7 +56,10 @@ function DashboardPage() {
 
       <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h1 className="text-[15px] font-semibold">Dashboard</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-[15px] font-semibold">Dashboard</h1>
+            <GiftRegistry />
+          </div>
           {data ? (
             <p className="text-[12px] text-muted-foreground" style={{ fontVariantNumeric: "tabular-nums" }}>
               {plural(data.parties, "party", "parties")} · {formatCount(data.replies)} replied

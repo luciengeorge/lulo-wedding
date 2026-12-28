@@ -143,6 +143,15 @@ VITE_POSTHOG_HOST=https://eu.i.posthog.com
 VITE_GA_MEASUREMENT_ID=
 ```
 
+### Gift registry
+
+Set `GIFT_REGISTRY_OWNER_ID` on Convex to the owner's Better Auth user ID for that deployment.
+The account must also have a verified email on the wedding admin allowlist.
+Without a match, nobody can edit the registry. Never put real bank details in preview or test environments.
+
+In **Admin → Dashboard → Gift registry**, review each account before publishing.
+Removing an account withdraws its details from the invitation.
+
 ## Scripts
 
 ```bash

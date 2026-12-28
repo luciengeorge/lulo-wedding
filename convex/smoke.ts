@@ -127,6 +127,22 @@ export const seed = internalMutation({
   handler: async (ctx) => {
     assertSmokeDeployment();
     await ensureWeekendParty(ctx);
+    // Keep both rows usable in a fresh preview without giving anyone a real payment destination.
+    if (!(await ctx.db.query("giftAccounts").first())) {
+      for (const slot of ["revolut", "france"] as const) {
+        const joint = slot === "revolut";
+        await ctx.db.insert("giftAccounts", {
+          slot,
+          details: {
+            bank: joint ? "Revolut · Sample" : "French bank · Sample",
+            currency: "EUR",
+            holder: joint ? "Sample joint account" : "Sample recipient",
+            iban: joint ? "LT00XXXXXXXXXXXXXXXX" : "FR00XXXXXXXXXXXXXXXXXXXXXXX",
+            bic: "DEMO ONLY",
+          },
+        });
+      }
+    }
     return await resetSmokeParty(ctx);
   },
 });

@@ -1,5 +1,6 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
+import { components } from "../_generated/api";
 import { authComponent } from "../betterAuth/auth";
 
 /**
@@ -64,4 +65,18 @@ export async function isAdmin(ctx: QueryCtx | MutationCtx): Promise<boolean> {
   const email = user?.email?.trim().toLowerCase();
   if (!email || !user?.emailVerified) return false;
   return adminEmails().has(email);
+}
+
+/** A team admin, even one impersonating the owner, cannot redirect gifts. */
+export async function canEditGifts(ctx: QueryCtx, userId: string): Promise<boolean> {
+  const owner = process.env.GIFT_REGISTRY_OWNER_ID?.trim();
+  if (!owner || userId !== owner) return false;
+
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity || typeof identity.sessionId !== "string") return false;
+  const session = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+    model: "session",
+    where: [{ field: "_id", value: identity.sessionId }],
+  });
+  return session?.userId === owner && !session.impersonatedBy;
 }

@@ -1,10 +1,13 @@
-import { Fragment, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
 import type { FaqBlock, Hotel } from "@/lib/wedding-info";
 
 import { HotelSketch } from "@/components/wedding/hotel-sketch";
 import { SectionHeading, sectionWidth } from "@/components/wedding/section-heading";
+import { getGiftAccount, getGiftLabels } from "@/lib/functions/gifts";
+import { displayIban } from "@/lib/schemas/gift-account";
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
@@ -12,7 +15,6 @@ import {
   BEIRUT_HOTELS,
   NEARBY_HOTELS,
   PLACES,
-  REGISTRY,
   ROOM_BLOCK,
   TAXI,
   telHref,
@@ -463,7 +465,7 @@ function Stay() {
 function RowSummary({ title, detail }: { title: string; detail: string }) {
   return (
     <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2.5 font-display text-[17px] leading-6 text-bark group-open:text-ink hover:text-ink max-[410px]:gap-2 max-[410px]:text-base [&::-webkit-details-marker]:hidden">
-      <span className="flex-1">{title}</span>
+      <span className="min-w-0 flex-1 wrap-anywhere">{title}</span>
       <span className="text-[14px] leading-5 text-faded max-[410px]:text-[13px]">{detail}</span>
       <span aria-hidden className="text-[22px] leading-none text-ink">
         <span className="group-open:hidden">+</span>
@@ -651,18 +653,146 @@ function Discover() {
   );
 }
 
-function Registry() {
+export function Registry() {
+  const section = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const node = section.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const labels = useQuery({
+    queryKey: ["gift-labels"],
+    queryFn: () => getGiftLabels(),
+    enabled: near,
+    gcTime: 0,
+    retry: false,
+  });
+
   return (
     <InfoSection id="registry" eyebrow="Registry" title="Gifts">
-      <div className="flex flex-col">
-        {REGISTRY.map((option) => (
-          <Item key={option.title} title={option.title}>
-            <p className={body}>
-              {option.text} {option.detail ?? <Pending>Details to come.</Pending>}
-            </p>
-          </Item>
-        ))}
+      <div ref={section} className="ph-no-capture sentry-block">
+        <p className="font-display text-lg leading-[27px] text-faded italic">
+          We can’t wait to have you with us in July.{" "}
+          {labels.data?.length
+            ? "If you’d like to give us a gift, you can use " +
+              (labels.data.length === 1 ? "the account below." : "either account below.")
+            : null}
+        </p>
+        {labels.isError ? (
+          <button
+            type="button"
+            className="min-h-11 font-display text-ink underline"
+            onClick={() => void labels.refetch()}
+          >
+            Couldn’t load the registry. Try again
+          </button>
+        ) : labels.data?.length ? (
+          <div className="mt-6 border-b border-rule">
+            {labels.data.map(({ id, bank, currency }) => (
+              <GiftRow key={id} id={id} bank={bank} currency={currency} />
+            ))}
+          </div>
+        ) : null}
       </div>
     </InfoSection>
+  );
+}
+
+function GiftRow({ id, bank, currency }: { id: string; bank: string; currency: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      name="gift-account"
+      className="group border-t border-rule"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <RowSummary title={bank} detail={currency} />
+      {open ? <GiftDetails id={id} /> : null}
+    </details>
+  );
+}
+
+function GiftDetails({ id }: { id: string }) {
+  const account = useQuery({
+    queryKey: ["gift-account", id],
+    queryFn: () => getGiftAccount({ data: { id } }),
+    gcTime: 0,
+    retry: false,
+  });
+
+  if (account.isPending)
+    return (
+      <p className={body} role="status">
+        Loading details…
+      </p>
+    );
+  if (account.isError || !account.data)
+    return (
+      <p className={body} role="alert">
+        Details unavailable. Please refresh the page.
+      </p>
+    );
+
+  const { holder, iban, bic } = account.data;
+  return (
+    <dl className="flex flex-col gap-3 pb-5">
+      <GiftField label="Account holder" value={holder} />
+      <GiftField label="IBAN" value={iban} />
+      <GiftField label="BIC / SWIFT" value={bic} />
+    </dl>
+  );
+}
+
+function GiftField({ label, value }: { label: string; value: string }) {
+  const [status, setStatus] = useState<"copied" | "failed" | null>(null);
+  useEffect(() => {
+    if (!status) return;
+    const timeout = window.setTimeout(() => setStatus(null), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [status]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus("copied");
+    } catch {
+      setStatus("failed");
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-[1fr_auto] items-center gap-x-3">
+      <dt className="font-label text-[11px] font-medium tracking-[0.13em] text-faded uppercase">{label}</dt>
+      <dd className="col-start-1 font-display text-base wrap-anywhere text-bark select-all">
+        {label === "IBAN" ? displayIban(value) : value}
+      </dd>
+      <dd className="col-start-2 row-span-2 row-start-1">
+        <button
+          type="button"
+          className="min-h-11 min-w-11 font-display text-base text-ink underline decoration-amber underline-offset-4"
+          aria-label={`Copy ${label}`}
+          onClick={copy}
+        >
+          <span aria-live="polite">{status === "copied" ? "Copied" : "Copy"}</span>
+        </button>
+      </dd>
+      {status === "failed" ? (
+        <dd className="col-span-2 font-display text-faded" role="status">
+          Select the text to copy it manually.
+        </dd>
+      ) : null}
+    </div>
   );
 }

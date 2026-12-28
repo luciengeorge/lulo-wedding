@@ -11,6 +11,7 @@ import { deriveRsvp, type LatestInvite, type LatestReminder, type RsvpState } fr
 import { partyPhones } from "../src/lib/phones";
 import { replyOutcome } from "../src/lib/pipeline";
 import { effectiveInvite, type EventFlags, partyFlags, partyInvitedTo } from "../src/lib/rsvp-rules";
+import { GiftAccountSchema } from "../src/lib/schemas/gift-account";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import {
@@ -34,8 +35,9 @@ import {
   whatsAppSendsTo,
 } from "./campaigns";
 import { deleteCardFile, isCardCurrent, scheduleCard } from "./cards/store";
-import { requireAdmin } from "./lib/adminAuth";
+import { canEditGifts, requireAdmin } from "./lib/adminAuth";
 import { generateToken } from "./parties";
+import { giftDetails, giftSlot } from "./schema";
 
 const partyLink = v.union(v.literal("family"), v.literal("friends"));
 const partyWho = v.union(
@@ -1726,5 +1728,85 @@ export const sendTestEmail = mutation({
       props: message.props,
     });
     return { to: admin.email };
+  },
+});
+
+export const giftEditor = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const user = await requireAdmin(ctx);
+    return await canEditGifts(ctx, user._id);
+  },
+});
+
+export const giftAccounts = query({
+  args: {},
+  returns: v.array(v.object({ id: v.id("giftAccounts"), slot: giftSlot, details: giftDetails })),
+  handler: async (ctx) => {
+    const user = await requireAdmin(ctx);
+    if (!(await canEditGifts(ctx, user._id))) throw new Error("Not authorised");
+    const accounts = await ctx.db.query("giftAccounts").collect();
+    return accounts.map(({ _id, slot, details }) => ({ id: _id, slot, details }));
+  },
+});
+
+export const saveGiftAccount = mutation({
+  args: { slot: giftSlot, previous: v.union(v.null(), v.id("giftAccounts")), details: v.union(v.null(), giftDetails) },
+  returns: v.null(),
+  handler: async (ctx, { slot, previous, details }) => {
+    const user = await requireAdmin(ctx);
+    if (!(await canEditGifts(ctx, user._id))) throw new Error("Not authorised");
+    const current = await ctx.db
+      .query("giftAccounts")
+      .withIndex("by_slot", (q) => q.eq("slot", slot))
+      .unique();
+    if ((current?._id ?? null) !== previous) throw new ConvexError("This account changed. Reopen the editor.");
+
+    // A replacement gets a fresh ID so an old invitation page cannot mix two sets of details.
+    if (current) await ctx.db.delete(current._id);
+    if (details) {
+      const result = GiftAccountSchema.safeParse(details);
+      if (!result.success) throw new ConvexError("Check the bank details.");
+      const other = await ctx.db.query("giftAccounts").first();
+      if (other?.details.iban === result.data.iban) throw new ConvexError("That IBAN is already listed.");
+      await ctx.db.insert("giftAccounts", { slot, details: result.data });
+    }
+    return null;
+  },
+});
+
+// Published accounts are available to verified admins and anyone with a live invitation.
+// A guest's token comes from the sealed cookie, never a form field.
+async function requireInvitationOrAdmin(ctx: QueryCtx, token?: string) {
+  if (token === undefined) {
+    await requireAdmin(ctx);
+    return;
+  }
+  const party = await ctx.db
+    .query("parties")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique();
+  if (!token || !party) throw new Error("Invitation unavailable");
+}
+
+export const giftLabels = query({
+  args: { token: v.optional(v.string()) },
+  returns: v.array(v.object({ id: v.id("giftAccounts"), bank: v.string(), currency: v.string() })),
+  handler: async (ctx, { token }) => {
+    await requireInvitationOrAdmin(ctx, token);
+    const accounts = await ctx.db.query("giftAccounts").collect();
+    return accounts
+      .sort((a, b) => Number(a.slot === "france") - Number(b.slot === "france"))
+      .map(({ _id, details }) => ({ id: _id, bank: details.bank, currency: details.currency }));
+  },
+});
+
+export const publishedGift = query({
+  args: { token: v.optional(v.string()), id: v.id("giftAccounts") },
+  returns: v.union(v.null(), giftDetails),
+  handler: async (ctx, { token, id }) => {
+    await requireInvitationOrAdmin(ctx, token);
+    return (await ctx.db.get(id))?.details ?? null;
   },
 });
