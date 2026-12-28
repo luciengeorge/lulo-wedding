@@ -256,7 +256,13 @@ vercel deploy          # preview
 vercel deploy --prod   # production
 ```
 
-Convex deployment is independent — push with `npx convex deploy`.
+Vercel builds deploy Convex first. Each preview uses its Git branch name. When the
+last PR for a branch closes or merges, GitHub Actions deletes that branch's Convex
+preview and its data. Forks are skipped. Old preview links stop working.
+
+The `convex-cleanup` GitHub environment allows only `main`. Set its variable
+`CONVEX_PROJECT_ID` to the numeric project ID and its secret
+`CONVEX_PREVIEW_DEPLOY_KEY` to a dedicated preview key for that project.
 
 ## What works out of the box
 
