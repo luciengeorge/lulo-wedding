@@ -5,6 +5,7 @@
 @import "@fontsource-variable/eb-garamond";
 @import "@fontsource/pinyon-script";
 @import "@fontsource/cormorant-garamond/400.css";
+@import "@fontsource/cormorant-garamond/latin-400-italic.css";
 @import "@fontsource/jost/latin-500.css";
 
 @custom-variant dark (&:is(.dark *));
@@ -69,6 +70,14 @@
 
   --tracking-caps: 0.2em;
   --tracking-place: 0.34em;
+}
+
+.lulo-ampersand {
+  font-family: var(--font-title);
+  font-size: 0.68em;
+  font-style: italic;
+  letter-spacing: normal;
+  vertical-align: 0.1em;
 }
 
 @theme inline {

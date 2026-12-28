@@ -305,10 +305,7 @@ function GatePage() {
           className="lulo-rise mt-5 font-title text-[length:min(50px,12vw)] leading-[1.15] tracking-[-0.045em] whitespace-nowrap lg:mt-6 lg:text-[60px] short:mt-2"
           style={{ "--rise-delay": "1500ms" } as React.CSSProperties}
         >
-          {/* Spaces, not padding — padding renders the gap but leaves the
-              accessible name and copied text as "LauraandLucien". One line,
-              shrinking with the width on the narrowest phones. */}
-          Laura <span className="font-script text-[0.48em] tracking-normal">and</span> Lucien
+          Laura <span className="lulo-ampersand">&amp;</span> Lucien
         </h1>
 
         <span
