@@ -9,5 +9,10 @@ export const AdminSearchSchema = z.object({
   tab: z.enum(["needInviting", "waiting", "problems", "replied", "all"]).optional().catch(undefined),
 });
 
+// Only carry the RSVP alert's tab through sign-in, never a user-supplied return URL.
+export const AdminLoginSearchSchema = z.object({
+  tab: z.literal("replied").optional().catch(undefined),
+});
+
 export type AdminView = NonNullable<z.infer<typeof AdminSearchSchema>["view"]>;
 export type AdminTab = NonNullable<z.infer<typeof AdminSearchSchema>["tab"]>;

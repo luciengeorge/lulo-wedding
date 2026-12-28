@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { AnalyticsEvent, useAnalytics } from "@/lib/analytics";
 import { authClient } from "@/lib/auth-client";
+import { AdminLoginSearchSchema } from "@/lib/schemas/admin-search";
 import { MagicLinkFormSchema } from "@/lib/schemas/auth";
 import { seo } from "@/lib/seo";
 
@@ -23,6 +24,7 @@ import { seo } from "@/lib/seo";
  * which leaves a recovery path without putting a second door on the page.
  */
 export const Route = createFileRoute("/_auth/login")({
+  validateSearch: AdminLoginSearchSchema,
   head: () => ({
     meta: seo({ title: "Sign in", description: "Sign in to the guest list.", path: "/login", noPreview: true }),
   }),
@@ -30,6 +32,7 @@ export const Route = createFileRoute("/_auth/login")({
 });
 
 function LoginPage() {
+  const { tab } = Route.useSearch();
   const { capture } = useAnalytics();
   const [sentTo, setSentTo] = useState<string | null>(null);
 
@@ -40,7 +43,8 @@ function LoginPage() {
       onSubmitAsync: async ({ value: { email } }) => {
         capture(AnalyticsEvent.userLoginSubmitted, { login_method: "magic_link" });
         try {
-          const result = await authClient.signIn.magicLink({ email, callbackURL: "/admin" });
+          const callbackURL = tab === "replied" ? "/admin?tab=replied" : "/admin";
+          const result = await authClient.signIn.magicLink({ email, callbackURL });
           if (result.error) {
             capture(AnalyticsEvent.userLoginFailed, {
               error_message: result.error.message,

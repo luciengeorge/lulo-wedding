@@ -553,8 +553,8 @@ export async function postResendEvent(request: APIRequestContext, body: string, 
  * allowlist, the email template and the redirect in one pass, and there is no
  * session-minting mutation living in the shipped bundle.
  */
-export async function requestSignInLink(page: Page, email: string) {
-  await visit(page, "/login");
+export async function requestSignInLink(page: Page, email: string, startPath = "/login") {
+  await visit(page, startPath);
   // The login form can hydrate after <main> does, and a value typed before then
   // is wiped. Retry until the form actually holds the address and has answered.
   await expect(async () => {
