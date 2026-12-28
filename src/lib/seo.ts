@@ -15,7 +15,7 @@ export const SITE_URL = import.meta.env.VITE_SITE_URL ?? "http://localhost:3000"
 export const OG_IMAGE = `${SITE_URL}/og-cover.jpg`;
 export const OG_IMAGE_WIDTH = "1200";
 export const OG_IMAGE_HEIGHT = "630";
-const OG_IMAGE_ALT = "Save the date — Laura and Lucien, 17 July 2027, Lebanon";
+const OG_IMAGE_ALT = `Save the date — ${SITE_NAME}, 17 July 2027, Lebanon`;
 
 interface SeoInput {
   /** Page title. Omit on the home page to use the bare site name. */

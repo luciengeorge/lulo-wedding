@@ -95,7 +95,7 @@ function AdminLayout() {
           <span className="hidden text-[13.5px] text-[#D4D4D8] sm:inline">/</span>
           {/* Kept on a phone, unlike the breadcrumb it replaced: with two pages it
               is navigation now, not decoration. */}
-          <nav aria-label="Admin" className="flex shrink-0 items-baseline gap-3">
+          <nav data-tour="navigation" aria-label="Admin" className="flex shrink-0 items-baseline gap-3">
             {NAV.map((item) => (
               <Link
                 key={item.to}

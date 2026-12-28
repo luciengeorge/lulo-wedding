@@ -1768,8 +1768,21 @@ export const saveGiftAccount = mutation({
     if (details) {
       const result = GiftAccountSchema.safeParse(details);
       if (!result.success) throw new ConvexError("Check the bank details.");
-      const other = await ctx.db.query("giftAccounts").first();
-      if (other?.details.iban === result.data.iban) throw new ConvexError("That IBAN is already listed.");
+      const { iban, currency, sortCode, accountNumber } = result.data;
+      const duplicate = await ctx.db
+        .query("giftAccounts")
+        .withIndex("by_iban_currency", (q) => q.eq("details.iban", iban).eq("details.currency", currency))
+        .first();
+      if (duplicate) throw new ConvexError("That IBAN is already listed for this currency.");
+      if (sortCode && accountNumber) {
+        const local = await ctx.db
+          .query("giftAccounts")
+          .withIndex("by_uk_account", (q) =>
+            q.eq("details.sortCode", sortCode).eq("details.accountNumber", accountNumber),
+          )
+          .first();
+        if (local) throw new ConvexError("That UK account is already listed.");
+      }
       await ctx.db.insert("giftAccounts", { slot, details: result.data });
     }
     return null;
@@ -1797,7 +1810,7 @@ export const giftLabels = query({
     await requireInvitationOrAdmin(ctx, token);
     const accounts = await ctx.db.query("giftAccounts").collect();
     return accounts
-      .sort((a, b) => Number(a.slot === "france") - Number(b.slot === "france"))
+      .sort((a, b) => Number(b.slot === "revolut") - Number(a.slot === "revolut"))
       .map(({ _id, details }) => ({ id: _id, bank: details.bank, currency: details.currency }));
   },
 });

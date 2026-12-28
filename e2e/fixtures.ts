@@ -582,6 +582,9 @@ export async function signIn(page: Page, email = ADMIN_EMAIL) {
   // swaps the skeleton for the table and reflows the page, and a click fired into
   // that reflow hits a button that is detached or still moving.
   await expect(page.getByText(/^Showing all \d+$/)).toBeVisible();
+  // Fresh sign-ins get the tour. Save the same dismissed state as a returning admin.
+  await page.getByRole("button", { name: "Skip tour" }).click();
+  await expect(page.getByRole("button", { name: "Take a tour" })).toBeVisible();
 }
 
 export { expect };

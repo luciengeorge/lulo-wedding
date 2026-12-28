@@ -42,12 +42,12 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
       <a
         href="#top"
         onClick={(event) => jumpTo(event, "top")}
-        aria-label="Laura and Lucien"
+        aria-label="Laura &amp; Lucien"
         className="hidden w-22 shrink-0 items-center gap-3.5 md:flex lg:w-[140px] xl:w-[220px]"
       >
         <img src="/art/monogram-ink.svg" alt="" className="h-[31px] w-[30px]" />
         <span aria-hidden className="hidden font-title text-[21px] leading-7 tracking-tight text-ink xl:inline">
-          Laura and Lucien
+          Laura <span className="lulo-ampersand">&amp;</span> Lucien
         </span>
       </a>
 

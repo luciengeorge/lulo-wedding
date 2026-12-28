@@ -36,6 +36,7 @@ test.describe("a device that has never been here", () => {
   test("is asked for its name and the password in one form, and lands on its own home page", async ({ page }) => {
     await visit(page, "/");
     await expect(page).toHaveURL(/\/enter$/);
+    await expect(page.getByRole("heading", { name: "Laura & Lucien", level: 1 })).toBeVisible();
     await expect(page.getByLabel(NAME_LABEL)).toBeVisible();
     await expect(page.getByLabel(PASSWORD_LABEL)).toBeVisible();
 

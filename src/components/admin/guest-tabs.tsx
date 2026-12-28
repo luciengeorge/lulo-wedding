@@ -55,6 +55,7 @@ export function GuestTabs({
   return (
     <Tabs.Root value={value} onValueChange={(next) => onChange(next as AdminTab)} className="flex flex-col gap-3">
       <Tabs.List
+        data-tour="tabs"
         aria-label="Guests by stage"
         className="-mx-4 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 md:mx-0 md:grid md:grid-cols-5 md:gap-2.5 md:overflow-visible md:px-0"
       >

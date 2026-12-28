@@ -176,6 +176,7 @@ const columns = helper.columns([
     },
     cell: ({ row, table }) => (
       <Checkbox
+        data-tour="select"
         aria-label={`Select ${`${row.original.displayName} ${row.original.surname}`.trim()}`}
         checked={row.getIsSelected()}
         disabled={table.options.meta?.selectionDisabled}
@@ -705,7 +706,7 @@ export function GuestListTable({
   return (
     // The lanes are fixed. The ones that say where each party is come first and
     // fit a laptop; the details after them scroll sideways.
-    <div className="overflow-x-auto rounded-[9px] border border-[#E4E4E7]">
+    <div data-tour="table" className="overflow-x-auto rounded-[9px] border border-[#E4E4E7]">
       <table className="w-full table-fixed border-collapse" style={{ minWidth: TABLE_WIDTH }}>
         <colgroup>
           {leafColumns.map((column) => (
@@ -822,6 +823,7 @@ function PartyCard({
     >
       <div className="flex items-start gap-3">
         <Checkbox
+          data-tour="select"
           aria-label={`Select ${nameOf(party)}`}
           checked={selected}
           disabled={meta?.selectionDisabled}
@@ -837,7 +839,7 @@ function PartyCard({
         </div>
         <RowActions party={party} meta={meta} className="-mt-1 -mr-1.5" />
       </div>
-      <div className="flex flex-col gap-2.5 pl-[34px]">
+      <div data-tour="progress" className="flex flex-col gap-2.5 pl-[34px]">
         <div className="flex min-w-0 flex-col items-start gap-1">
           <StatusPill status={status} large />
           <StatusLine party={party} status={status} now={now} className="max-w-full text-[13px]" />

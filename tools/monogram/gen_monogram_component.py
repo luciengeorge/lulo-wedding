@@ -63,7 +63,7 @@ function usePrefersReducedMotion() {{
 
 export function Monogram({{
   className,
-  title = "Laura and Lucien",
+  title = "Laura & Lucien",
   animate = true,
 }}: {{
   className?: string;

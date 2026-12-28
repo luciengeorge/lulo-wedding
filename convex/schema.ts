@@ -13,17 +13,23 @@ const rsvpStatus = v.union(v.literal("pending"), v.literal("yes"), v.literal("no
 /** Which of the three events a seat is asked about. */
 const eventFlags = v.object({ preWedding: v.boolean(), wedding: v.boolean(), brunch: v.boolean() });
 
-export const giftSlot = v.union(v.literal("revolut"), v.literal("france"));
+// Existing accounts keep their original keys. New ones use a UUID that survives edits.
+export const giftSlot = v.string();
 export const giftDetails = v.object({
   bank: v.string(),
   currency: v.string(),
   holder: v.string(),
   iban: v.string(),
   bic: v.string(),
+  sortCode: v.optional(v.string()),
+  accountNumber: v.optional(v.string()),
 });
 
 export default defineSchema({
-  giftAccounts: defineTable({ slot: giftSlot, details: giftDetails }).index("by_slot", ["slot"]),
+  giftAccounts: defineTable({ slot: giftSlot, details: giftDetails })
+    .index("by_slot", ["slot"])
+    .index("by_iban_currency", ["details.iban", "details.currency"])
+    .index("by_uk_account", ["details.sortCode", "details.accountNumber"]),
 
   /**
    * One row per invitation. The invite unit is a party, not a person: the couple's

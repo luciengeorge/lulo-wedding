@@ -137,8 +137,41 @@ it("only requests an expanded account, copies the unspaced IBAN and clears it on
   writeText.mockRejectedValueOnce(new Error("Blocked"));
   fireEvent.click(screen.getByRole("button", { name: "Copy BIC / SWIFT" }));
   expect(await screen.findByText(/copy it manually/)).toBeInTheDocument();
+  expect(screen.getByText(account.bic)).not.toHaveClass("bg-amber/20");
+  expect(screen.queryByText("Copied")).not.toBeInTheDocument();
   fireEvent.click(bank);
   await waitFor(() => expect(screen.queryByText(account.holder)).not.toBeInTheDocument());
+});
+
+it("highlights a tapped field immediately, then confirms only once the bank check and copy succeed", async () => {
+  let verify!: (value: typeof account) => void;
+  let finish!: () => void;
+  const check = new Promise<typeof account>((resolve) => {
+    verify = resolve;
+  });
+  const writeText = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  vi.mocked(getGiftAccount).mockResolvedValueOnce(account).mockReturnValueOnce(check);
+  show();
+  fireEvent.click(await screen.findByText(account.bank));
+  const copy = await screen.findByRole("button", { name: "Copy Account holder" });
+  fireEvent.click(copy);
+  expect(copy).toHaveTextContent("Copying…");
+  expect(screen.getByText(account.holder)).toHaveClass("bg-amber/20");
+  fireEvent.click(copy);
+  expect(getGiftAccount).toHaveBeenCalledTimes(2);
+  expect(writeText).not.toHaveBeenCalled();
+
+  await act(async () => verify(account));
+  expect(writeText).toHaveBeenCalledWith(account.holder);
+  expect(copy).toHaveTextContent("Copying…");
+  await act(async () => finish());
+  expect(copy).toHaveTextContent("Copied");
 });
 
 it("clears a withdrawn account in an open tab and refreshes the bank list", async () => {
@@ -261,4 +294,36 @@ it("shows Copied only for the most recent field", async () => {
   expect(iban).not.toHaveTextContent("Copied");
   await waitFor(() => expect(bic).toHaveTextContent("Copied"));
   expect(screen.getAllByText("Copied")).toHaveLength(1);
+});
+
+it("shows both transfer methods for GBP and copies the unformatted details with leading zeros", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  vi.mocked(getGiftLabels).mockResolvedValue(
+    ["GBP", "EUR", "USD"].map((currency) => ({
+      id: currency as Id<"giftAccounts">,
+      bank: account.bank,
+      currency,
+    })),
+  );
+  vi.mocked(getGiftAccount).mockResolvedValue({
+    ...account,
+    currency: "GBP",
+    sortCode: "000012",
+    accountNumber: "00000001",
+  });
+  show();
+  fireEvent.click(await screen.findByText("GBP"));
+  expect(await screen.findByText("UK transfers")).toBeInTheDocument();
+  expect(screen.getByText("International transfers")).toBeInTheDocument();
+  expect(screen.getByText("00-00-12")).toBeInTheDocument();
+  expect(screen.getByText("FR49 0000 0000 0000 0000 0000 001")).toBeInTheDocument();
+  expect(screen.getByText(account.bic)).toBeInTheDocument();
+  for (const [label, value] of [
+    ["Sort code", "000012"],
+    ["Account number", "00000001"],
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: `Copy ${label}` }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(value));
+  }
 });

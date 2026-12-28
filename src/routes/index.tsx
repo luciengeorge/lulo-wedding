@@ -97,7 +97,7 @@ function Hero({ guest, isAdmin }: { guest: string | null; isAdmin: boolean }) {
         >
           <span>Laura</span>{" "}
           <span>
-            <span className="font-script tracking-normal">and </span>Lucien
+            <span className="lulo-ampersand">&amp; </span>Lucien
           </span>
         </h1>
 
