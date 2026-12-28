@@ -302,7 +302,7 @@ function GatePage() {
         <Monogram className="w-[58px] lg:w-[78px] short:w-10" />
 
         <h1
-          className="lulo-rise mt-5 font-title text-[length:min(50px,12vw)] leading-[1.15] tracking-[-0.045em] whitespace-nowrap lg:mt-6 lg:text-[60px] short:mt-2"
+          className="lulo-rise mt-5 font-script text-[length:min(46px,12vw)] leading-[1.15] whitespace-nowrap lg:mt-6 lg:text-[56px] short:mt-2"
           style={{ "--rise-delay": "1500ms" } as React.CSSProperties}
         >
           Laura <span className="lulo-ampersand">&amp;</span> Lucien
