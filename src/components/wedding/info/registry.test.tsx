@@ -90,6 +90,23 @@ it("picks up the first published account and stops refreshing labels away from t
   expect(getGiftLabels).toHaveBeenCalledTimes(2);
 });
 
+it("stops fetching open account details away from Gifts and reads them again on return", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.mocked(getGiftAccount).mockResolvedValue(account);
+  show();
+  fireEvent.click(await screen.findByText(account.bank));
+  await screen.findByText(account.holder);
+
+  act(() => setNear(false));
+  vi.advanceTimersByTime(60_000);
+  expect(getGiftAccount).toHaveBeenCalledOnce();
+  expect(screen.queryByText(account.holder)).not.toBeInTheDocument();
+
+  act(() => setNear(true));
+  await screen.findByText(account.holder);
+  expect(getGiftAccount).toHaveBeenCalledTimes(2);
+});
+
 it("only requests an expanded account, copies the unspaced IBAN and clears it on collapse", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });

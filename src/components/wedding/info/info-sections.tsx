@@ -743,7 +743,7 @@ export function Registry() {
           <div className="mt-6 border-b border-rule">
             {banks.map(({ id, bank, currency }) => (
               <GiftRow key={id} bank={bank} currency={currency}>
-                <GiftDetails id={id} clipboard={clipboard} />
+                {near ? <GiftDetails id={id} clipboard={clipboard} /> : null}
               </GiftRow>
             ))}
           </div>
