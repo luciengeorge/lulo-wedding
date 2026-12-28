@@ -183,6 +183,26 @@ test.describe("the guest list's controls", () => {
     await expect(page.getByRole("tab", { name: /^Everyone 3\b/ })).toBeVisible();
   });
 
+  test("the tour points to visible controls without changing the selection", async ({ page }) => {
+    await openAdmin(page);
+    const selected = page.getByRole("checkbox", { name: "Select Amal Khalil" });
+    await selected.click();
+    await page.getByRole("button", { name: "Take a tour" }).click();
+    const card = page.getByRole("dialog");
+    for (const target of ["add", "tabs", "search", "action", "progress", "select", "navigation"]) {
+      const control = page.locator(`[data-tour="${target}"]`).first();
+      await expect(control).toBeInViewport();
+      await expect(card).toBeInViewport({ ratio: 0.99 });
+      const anchor = (await control.boundingBox())!;
+      const box = (await card.boundingBox())!;
+      expect(box.y + box.height <= anchor.y || box.y >= anchor.y + anchor.height).toBe(true);
+      await card.getByRole("button", { name: target === "navigation" ? "Finish" : "Next" }).click();
+    }
+    await expect(card).toHaveCount(0);
+    await expect(selected).toBeChecked();
+    await expect(page.getByRole("group", { name: "Selection" })).toContainText("1 selected");
+  });
+
   test("the colour key explains every status", async ({ page }) => {
     await openAdmin(page);
     await page.getByRole("button", { name: "What do these colours mean?" }).click();

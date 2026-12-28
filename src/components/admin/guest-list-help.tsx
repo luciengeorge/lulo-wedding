@@ -1,6 +1,5 @@
-import { Cancel01Icon, HelpCircleIcon } from "@hugeicons/core-free-icons";
+import { HelpCircleIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useSyncExternalStore } from "react";
 
 import type { StatusKey, StatusTone } from "@/lib/party-filters";
 
@@ -9,88 +8,6 @@ import { STATUS_LABEL, STATUS_TONE } from "@/lib/party-filters";
 import { cn } from "@/lib/utils";
 
 import { Dot, LabelledDots, StatusPill } from "./party-status";
-
-const GUIDE_KEY = "admin.guideDismissed";
-const guideListeners = new Set<() => void>();
-
-function readDismissed() {
-  try {
-    return localStorage.getItem(GUIDE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function subscribeGuide(listener: () => void) {
-  guideListeners.add(listener);
-  return () => guideListeners.delete(listener);
-}
-
-function dismissGuide() {
-  try {
-    localStorage.setItem(GUIDE_KEY, "1");
-  } catch {
-    // Private windows can refuse storage; the guide then just comes back next visit.
-  }
-  for (const notify of guideListeners) notify();
-}
-
-const STEPS = [
-  ["Pick a tab.", "Each one shows the guests who need the same thing from you."],
-  ["Press the button on a row.", "Or tick several guests and use the bar at the bottom."],
-  ["Watch the status.", "It changes by itself when the message arrives, is read, and when they reply."],
-] as const;
-
-/**
- * Three steps for someone opening the page for the first time. Hidden on the
- * server, so a returning admin never sees it flash before storage is read.
- */
-export function NewHereGuide() {
-  const dismissed = useSyncExternalStore(subscribeGuide, readDismissed, () => true);
-  if (dismissed) return null;
-
-  return (
-    <section
-      aria-labelledby="new-here-title"
-      className="flex items-start justify-between gap-6 rounded-[10px] border border-[#E4E4E7] bg-[#FAFAFA] px-4 py-4 sm:px-[18px]"
-    >
-      <div className="flex min-w-0 flex-col gap-2.5">
-        <h2 id="new-here-title" className="text-[14px] font-semibold">
-          New here? How this page works
-        </h2>
-        <ol className="flex flex-col gap-2.5 lg:flex-row lg:gap-7">
-          {STEPS.map(([lead, rest], index) => (
-            <li key={lead} className="flex items-start gap-2.5 lg:w-[300px] lg:shrink-0">
-              <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-[#18181B] text-[11.5px] font-semibold text-[#FFFFFF]">
-                {index + 1}
-              </span>
-              <p className="text-[13px] leading-[19px] text-[#3F3F46]">
-                <span className="font-semibold text-[#18181B]">{lead}</span> {rest}
-              </p>
-            </li>
-          ))}
-        </ol>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
-          onClick={dismissGuide}
-          className="hidden h-8 items-center rounded-[7px] bg-[#18181B] px-3.5 text-[13px] font-medium text-[#FFFFFF] hover:bg-[#18181B]/90 sm:flex"
-        >
-          Got it
-        </button>
-        <button
-          type="button"
-          onClick={dismissGuide}
-          aria-label="Hide this guide"
-          className="flex size-8 items-center justify-center rounded-[7px] text-[#71717A] hover:bg-[#F4F4F5]"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
-        </button>
-      </div>
-    </section>
-  );
-}
 
 const GROUPS: { tone: StatusTone; title: string; rows: StatusKey[] }[] = [
   { tone: "green", title: "Green · Done", rows: ["replied"] },
@@ -211,7 +128,10 @@ function StatusKeyContent() {
 export function ColourKey() {
   return (
     <Popover>
-      <PopoverTrigger className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-medium text-[#18181B] underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#A1A1AA]">
+      <PopoverTrigger
+        data-tour="colours"
+        className="inline-flex items-center gap-1.5 rounded-sm text-[13px] font-medium text-[#18181B] underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#A1A1AA]"
+      >
         <HugeiconsIcon icon={HelpCircleIcon} size={14} strokeWidth={1.6} aria-hidden />
         What do these colours mean?
       </PopoverTrigger>

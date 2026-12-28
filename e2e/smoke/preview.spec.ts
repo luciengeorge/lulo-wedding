@@ -89,6 +89,7 @@ test("a guest finds their name, replies, and the couple see it", async ({ browse
   // from SITE_URL, which on a preview is the live site. Come back to the preview.
   await go(adminPage, "/admin");
   await expect(adminPage).toHaveURL(new URL("/admin", baseURL).toString());
+  await adminPage.getByRole("button", { name: "Skip tour" }).click();
 
   const row = adminPage.getByRole("row").filter({ has: adminPage.getByText(party.displayName, { exact: true }) });
   await expect(row).toContainText("1 coming");

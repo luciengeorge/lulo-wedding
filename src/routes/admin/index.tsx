@@ -28,7 +28,7 @@ import { api } from "@/../convex/_generated/api";
 import { AdminMultiSelect } from "@/components/admin/admin-multi-select";
 import { BulkActionsBar } from "@/components/admin/bulk-actions-bar";
 import { EmailComposerDialog, type EmailKind } from "@/components/admin/email-composer";
-import { ColourKey, NewHereGuide } from "@/components/admin/guest-list-help";
+import { ColourKey } from "@/components/admin/guest-list-help";
 import {
   GuestCardList,
   GuestListTable,
@@ -36,6 +36,7 @@ import {
   useGuestListTable,
   useRowWindow,
 } from "@/components/admin/guest-list-table";
+import { GuestListTour } from "@/components/admin/guest-list-tour";
 import { GuestTabs, TabHint } from "@/components/admin/guest-tabs";
 import { ImportCsvDialog } from "@/components/admin/import-csv-dialog";
 import { PartyFormDialog } from "@/components/admin/party-form-dialog";
@@ -239,7 +240,7 @@ function GuestListPage() {
 
   const toolbar = (
     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-      <div className="relative w-full sm:w-[320px]">
+      <div data-tour="search" className="relative w-full sm:w-[320px]">
         <HugeiconsIcon
           icon={Search01Icon}
           size={15}
@@ -335,12 +336,10 @@ function GuestListPage() {
       )}
     >
       <div className="flex shrink-0 flex-col gap-5 px-4 pt-5 sm:px-8 sm:pt-6">
-        {view === "table" ? <NewHereGuide /> : null}
-
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
+        <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 sm:flex sm:items-start sm:justify-between">
+          <div className="contents min-w-0 flex-col gap-1 sm:flex">
             <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.01em]">Guest list</h1>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[#71717A]">
+            <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#71717A]">
               {stats ? (
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
                   {stats.parties} parties · up to {stats.maximumGuests} guests
@@ -352,9 +351,17 @@ function GuestListPage() {
                 ·
               </span>
               <ColourKey />
+              {view === "table" && data && admin.status === "ok" ? (
+                <GuestListTour
+                  key={admin.user.id}
+                  userId={admin.user.id}
+                  hasRows={matching > 0}
+                  autoStart={tab === "all"}
+                />
+              ) : null}
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div data-tour="add" className="flex shrink-0 items-center gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label="Page menu"

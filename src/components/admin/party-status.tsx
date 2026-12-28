@@ -202,7 +202,7 @@ const dotsLabel = (dots: Dots) => dots.map((state, index) => `${DOT_LABELS[index
 /** Four dots in the table's lane, under its Sent / Arrived / Seen / Replied header. */
 export function StatusDots({ dots }: { dots: Dots }) {
   return (
-    <span role="img" aria-label={dotsLabel(dots)} className="flex w-[224px]">
+    <span data-tour="progress" role="img" aria-label={dotsLabel(dots)} className="flex w-[224px]">
       {dots.map((state, index) => (
         <span key={DOT_LABELS[index]} className="flex w-14 shrink-0 items-center">
           <span className={cn("h-0.5 flex-1", index === 0 ? "" : linkClass(state))} />
@@ -297,19 +297,25 @@ export function NextStepButton({
   const look = stepLook(next);
   if (!look) {
     return wide ? (
-      <span className="flex h-[42px] items-center justify-center gap-2 rounded-[10px] bg-[#F4F4F5] text-[14px] text-[#52525B]">
+      <span
+        data-tour="action"
+        className="flex h-[42px] items-center justify-center gap-2 rounded-[10px] bg-[#F4F4F5] text-[14px] text-[#52525B]"
+      >
         {next.kind === "remindFrom" ? (
           <HugeiconsIcon icon={Clock01Icon} size={15} strokeWidth={1.6} aria-hidden />
         ) : null}
         {stepNote(next)}
       </span>
     ) : (
-      <span className="text-[13px] text-[#71717A]">{stepNote(next)}</span>
+      <span data-tour="action" className="text-[13px] text-[#71717A]">
+        {stepNote(next)}
+      </span>
     );
   }
   return (
     <button
       type="button"
+      data-tour="action"
       onClick={onPress}
       aria-label={`${look.label}: ${name}`}
       className={cn(
