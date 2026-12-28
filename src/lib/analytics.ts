@@ -7,6 +7,7 @@ import { authClient } from "@/lib/auth-client";
  * Add events to this object as your product grows. Names are typed automatically.
  */
 export const AnalyticsEvent = {
+  guestListTourClosed: "guest_list_tour_closed",
   userSignupSubmitted: "user_signup_submitted",
   userSignupFailed: "user_signup_failed",
   userSignedUp: "user_signed_up",
