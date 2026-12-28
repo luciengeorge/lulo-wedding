@@ -1,5 +1,6 @@
 /* Scan src/ explicitly so builds in the E2E mirror never scan node_modules. */
 @import "./styles.css";
+@import "./components/wedding/story.css";
 @import "./components/wedding/album/album.css";
 
 @source ".";
