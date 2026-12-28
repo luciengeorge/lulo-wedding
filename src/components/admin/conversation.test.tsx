@@ -95,7 +95,7 @@ describe("Conversation: states", () => {
     expect(screen.getByText("No messages yet.")).toBeInTheDocument();
     expect(
       screen.getByText("They haven't written yet. WhatsApp only lets us reply after they write to us."),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("data-tour", "reply-unavailable");
     expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
   });
 
@@ -198,7 +198,7 @@ describe("Conversation: replying", () => {
       screen.getByText(
         "They last wrote 2 days ago. WhatsApp only lets us reply within 24 hours of their last message.",
       ),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("data-tour", "reply-unavailable");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
   });

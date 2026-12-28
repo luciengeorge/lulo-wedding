@@ -234,6 +234,26 @@ test.describe("the guest list's controls", () => {
     await expect(page.getByRole("group", { name: "Selection" })).toContainText("1 selected");
   });
 
+  test("browser Back exits the tour and leaves selection working on the previous tab", async ({ page }) => {
+    await openAdmin(page);
+    const waiting = page.getByRole("tab", { name: /^Waiting for a reply/ });
+    await waiting.click();
+    await expect(waiting).toHaveAttribute("aria-selected", "true");
+    const everyone = page.getByRole("tab", { name: /^Everyone/ });
+    await everyone.click();
+    await expect(everyone).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Take a tour" }).click();
+    await page.getByRole("menuitem", { name: /^Full tour/ }).click();
+    await expect(page.getByRole("dialog")).toContainText("Welcome to your guest list");
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(waiting).toHaveAttribute("aria-selected", "true");
+    const selected = page.getByRole("checkbox", { name: "Select Chadi Mrad" });
+    await selected.click();
+    await expect(selected).toBeChecked();
+    await expect(page.getByRole("group", { name: "Selection" })).toContainText("1 selected");
+  });
+
   test("a short tour resumes on the filtered invitation button without sending", async ({ page }) => {
     await openAdmin(page);
     await page.getByRole("tab", { name: /^Need inviting/ }).click();

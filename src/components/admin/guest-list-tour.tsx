@@ -55,8 +55,7 @@ function useSpotlight(step: TourStep) {
 
     // The guest rows, charts and messages can arrive after the route has changed.
     function locate() {
-      const match =
-        targetFor(step.target) ?? (step.empty ? targetFor(step.section === "messages" ? "inbox" : "hint") : null);
+      const match = targetFor(step.target) ?? (step.empty ? targetFor(step.emptyTarget ?? "hint") : null);
       if (match === element) return;
       if (element) observer.unobserve(element);
       element = match;
@@ -234,6 +233,20 @@ export function AdminTourProvider({ userId, children }: { userId: string; childr
   const [restoring, setRestoring] = useState<GuestListSnapshot>();
   const offered = useRef(false);
   const progress = useRef(new Map<TourName, number>());
+  const historyVersion = useRef(0);
+
+  useEffect(() => {
+    // The tour uses replaceState. Browser Back or Forward leaves the tour for
+    // a page the user chose, even if a step is still waiting for navigation.
+    const leaveTour = () => {
+      historyVersion.current++;
+      setSession(null);
+      setRestoring(undefined);
+      setBusy(false);
+    };
+    window.addEventListener("popstate", leaveTour);
+    return () => window.removeEventListener("popstate", leaveTour);
+  }, []);
 
   function remember(name: TourName, index: number) {
     progress.current.set(name, index);
@@ -262,16 +275,19 @@ export function AdminTourProvider({ userId, children }: { userId: string; childr
     // Capture the list before the first tab change. Only the step number goes to storage.
     if (!session) setSession(next);
     if (from !== to) {
+      const version = historyVersion.current;
       setBusy(true);
       try {
         await go(to);
       } catch {
+        if (version !== historyVersion.current) return;
         toast.error("Couldn’t open that page. You can resume the tour later.");
         setSession(null);
         return;
       } finally {
-        setBusy(false);
+        if (version === historyVersion.current) setBusy(false);
       }
+      if (version !== historyVersion.current) return;
     }
     if (!next && trip.name === "full") setRestoring(trip.table);
     setSession(next);

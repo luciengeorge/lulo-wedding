@@ -182,6 +182,29 @@ describe("Admin tour", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it("explains how to unlock replies until the guest writes", async () => {
+    const { rerender } = render(
+      <>
+        <Guide section="conversation" />
+        <p data-tour="reply-unavailable">Waiting for a message</p>
+      </>,
+    );
+    vi.spyOn(screen.getByText("Waiting for a message"), "getBoundingClientRect").mockReturnValue(
+      new DOMRect(10, 40, 100, 30),
+    );
+    const dialog = await choose(/WhatsApp replies/);
+    click("Next");
+    expect(dialog).toHaveTextContent("Wait for the guest to message you");
+    expect(dialog).not.toHaveTextContent("Send");
+    rerender(
+      <>
+        <Guide section="conversation" />
+        <form data-tour="reply" />
+      </>,
+    );
+    await waitFor(() => expect(dialog).toHaveTextContent("Type your reply"));
+  });
+
   it("can close and resume even if browser storage is blocked", async () => {
     const blocked = () => {
       throw new Error("Private window");

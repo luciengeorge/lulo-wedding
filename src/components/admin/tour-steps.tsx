@@ -24,6 +24,7 @@ export type TourStep = {
   title: string;
   body: ReactNode | ((count?: number) => ReactNode);
   empty?: ReactNode;
+  emptyTarget?: string;
 };
 
 const welcome: TourStep = {
@@ -356,6 +357,7 @@ export const TOURS: Record<TourName, TourStep[]> = {
     {
       section: "messages",
       target: "thread",
+      emptyTarget: "inbox",
       title: "Open a conversation",
       body: (
         <>
@@ -386,7 +388,14 @@ export const TOURS: Record<TourName, TourStep[]> = {
     {
       section: "conversation",
       target: "reply",
-      title: "Send a WhatsApp reply",
+      title: "When you can reply on WhatsApp",
+      emptyTarget: "reply-unavailable",
+      empty: (
+        <>
+          Wait for the guest to message you. The reply box will appear here, and you’ll have 24 hours from their latest
+          message to reply.
+        </>
+      ),
       body: (
         <>
           You can reply for 24 hours after their last message. Type your reply and choose <strong>Send</strong>. On a
