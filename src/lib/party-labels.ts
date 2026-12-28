@@ -53,6 +53,11 @@ export const INVITED_VIA_LABEL: Record<"email" | "whatsapp" | "both", string> = 
   both: "Email + WhatsApp",
 };
 
+export function reviewLabel(kind: "invite" | "reminder", count = 1) {
+  const message = kind === "invite" ? "invitation" : "reminder";
+  return `Review ${message}${count === 1 ? "" : "s"}`;
+}
+
 export type SendStatus =
   | "queued"
   | "sent"

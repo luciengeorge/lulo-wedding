@@ -19,6 +19,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { DotState, Dots, NextStep, PartyStatus, StatusKey, StatusTone } from "@/lib/party-filters";
 
 import { RSVP_LABEL } from "@/lib/party-filters";
+import { reviewLabel } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
 import type { PartyRow } from "./party-row";
@@ -259,9 +260,9 @@ type StepLook = { label: string; icon?: IconSvgElement; dark?: boolean };
 export function stepLook(next: NextStep): StepLook | null {
   switch (next.kind) {
     case "sendInvitation":
-      return { label: "Send invitation", icon: SentIcon, dark: true };
+      return { label: reviewLabel("invite"), icon: ViewIcon, dark: true };
     case "sendReminder":
-      return { label: "Send reminder", icon: Notification01Icon };
+      return { label: reviewLabel("reminder"), icon: ViewIcon };
     case "checkContact":
       return next.channel === "email"
         ? { label: "Check the email", icon: Mail01Icon }
@@ -317,6 +318,7 @@ export function NextStepButton({
       type="button"
       data-tour="action"
       onClick={onPress}
+      aria-haspopup="dialog"
       aria-label={`${look.label}: ${name}`}
       className={cn(
         "inline-flex shrink-0 items-center justify-center gap-[7px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-1",

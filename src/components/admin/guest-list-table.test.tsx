@@ -323,7 +323,7 @@ describe("GuestListTable rendering", () => {
     expect(screen.getByRole("img", { name: "Sent: done, Arrived: done, Seen: done, Replied: waiting" })).toBeVisible();
     expect(screen.getByText("Didn't arrive (email bounced)")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Send reminder: Amal Haddad" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review reminder: Amal Haddad" }));
     expect(onStep).toHaveBeenCalledWith(read, { kind: "sendReminder" });
     fireEvent.click(screen.getByRole("button", { name: "Fix the email: Sami Haddad" }));
     expect(onStep).toHaveBeenLastCalledWith(bounced, { kind: "fixEmail" });
@@ -560,7 +560,7 @@ describe("GuestCardList", () => {
     expect(screen.getByText("Laura's side · 4 seats · Wedding")).toBeInTheDocument();
     expect(screen.getByText("Not sent yet")).toBeInTheDocument();
     expect(screen.getByText("Replied")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Send invitation: Amal Haddad" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review invitation: Amal Haddad" }));
     expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Amal" }), { kind: "sendInvitation" });
   });
 
@@ -569,7 +569,7 @@ describe("GuestCardList", () => {
     render(<Harness rows={[party({ displayName: "Sami" }, "p1")]} onStep={onStep} cards />);
     expect(screen.getByText("Not sent yet")).toBeInTheDocument();
     expect(screen.getByText("No phone or email yet")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Send invitation/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Review invitation/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add a phone or email: Sami Haddad" }));
     expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Sami" }), { kind: "addContact" });
   });

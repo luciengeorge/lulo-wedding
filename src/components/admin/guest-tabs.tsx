@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 
 import { Tabs } from "@base-ui/react/tabs";
-import { Alert02Icon, Clock01Icon, Notification01Icon, SentIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, Clock01Icon, SentIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 import type { AdminTab } from "@/lib/schemas/admin-search";
 
+import { reviewLabel } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
 /**
@@ -130,7 +131,7 @@ function hintFor(tab: AdminTab, count: number): Hint | null {
         ? { title: "Everyone here has an invitation.", body: "Nothing to send." }
         : {
             title: `${these(count)} ${count === 1 ? "hasn't" : "haven't"} had an invitation yet.`,
-            body: "We pick WhatsApp when we have their number, email when we don't.",
+            body: "See who gets an invitation by WhatsApp or email. Hold the send button to confirm.",
             action: "invite",
           };
     case "waiting":
@@ -138,7 +139,7 @@ function hintFor(tab: AdminTab, count: number): Hint | null {
         ? { title: "Nobody here is waiting on a reply.", body: "Everyone invited has answered." }
         : {
             title: `${these(count)} got the invitation but ${count === 1 ? "hasn't" : "haven't"} said yes or no.`,
-            body: "If it's been a few days, send a gentle reminder. Anyone reminded in the last 7 days is skipped for you.",
+            body: "Review the list before sending. We skip anyone reminded in the last 7 days by default.",
             action: "reminder",
           };
     case "problems":
@@ -204,16 +205,12 @@ export function TabHint({
       {hint.action ? (
         <button
           type="button"
+          aria-haspopup="dialog"
           onClick={() => onSend(hint.action === "reminder" ? "reminder" : "invite")}
           className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#18181B] px-4 text-[15px] font-medium text-[#FFFFFF] outline-none hover:bg-[#18181B]/90 focus-visible:ring-2 focus-visible:ring-[#A1A1AA] focus-visible:ring-offset-1 md:h-[38px] md:text-[13.5px]"
         >
-          <HugeiconsIcon
-            icon={hint.action === "reminder" ? Notification01Icon : SentIcon}
-            size={15}
-            strokeWidth={1.6}
-            aria-hidden
-          />
-          {hint.action === "reminder" ? "Send reminder" : "Send invitation"} to {count}
+          <HugeiconsIcon icon={ViewIcon} size={15} strokeWidth={1.6} aria-hidden />
+          {reviewLabel(hint.action, count)} for {count}
         </button>
       ) : null}
     </div>

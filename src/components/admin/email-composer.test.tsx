@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -111,7 +111,7 @@ describe("EmailComposerDialog", () => {
   let campaigns: CampaignSummary[];
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "performance", "requestAnimationFrame", "cancelAnimationFrame"] });
     vi.setSystemTime(NOW);
     prepareArgs.mockReset();
     prepared = plan({
@@ -161,7 +161,7 @@ describe("EmailComposerDialog", () => {
 
   function renderComposer(props: Partial<Parameters<typeof EmailComposerDialog>[0]> = {}) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(
+    const dialog = () => (
       <QueryClientProvider client={client}>
         <EmailComposerDialog
           partyIds={ids}
@@ -170,17 +170,26 @@ describe("EmailComposerDialog", () => {
           sender={{ name: "Sam Taylor", email: "sam@example.com" }}
           {...props}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider>
     );
+    const { rerender, unmount } = render(dialog());
+    return { refresh: () => rerender(dialog()), unmount };
   }
 
   const summary = () => screen.getByRole("region", { name: "What will happen" });
-  const sendButton = () => screen.getByRole("button", { name: /^Send \d+ (invitation|reminder)s?$/ });
+  const sendButton = () => screen.getByRole("button", { name: /^Hold to send \d+ (invitation|reminder)s?$/ });
+  const press = (button: HTMLElement) =>
+    fireEvent.pointerDown(button, { button: 0, buttons: 1, isPrimary: true, pointerId: 1 });
+  const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  function holdToSend() {
+    press(sendButton());
+    advance(2_020); // Include the first animation frame after the two-second mark.
+  }
 
   it("opens on what will happen: who by WhatsApp, who by email, who is skipped and why", async () => {
     renderComposer();
 
-    expect(screen.getByRole("heading", { name: "Send invitations to 3 guests" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Review invitations for 3 parties" })).toBeInTheDocument();
     await waitFor(() =>
       expect(prepareArgs).toHaveBeenLastCalledWith({
         kind: "invite",
@@ -196,9 +205,13 @@ describe("EmailComposerDialog", () => {
     expect(summary()).toHaveTextContent(
       "1Skipped: no phone or emailNoor Haddad. Add a contact on their row, then send.",
     );
-    expect(sendButton()).toHaveAccessibleName("Send 3 invitations");
+    expect(sendButton()).toHaveAccessibleName("Hold to send 3 invitations");
     expect(sendButton()).toBeEnabled();
-    expect(screen.getByText("Nothing goes out until you press this. Sent by Sam.")).toBeInTheDocument();
+    expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+    expect(sendButton()).toHaveAccessibleDescription(
+      "Hold for 2 seconds. Release early to cancel. With a screen reader, activate to open a confirmation dialog. Sent by Sam.",
+    );
   });
 
   it("holds the plan back until the WhatsApp account has answered", async () => {
@@ -222,7 +235,7 @@ describe("EmailComposerDialog", () => {
       includeAlreadySent: false,
       emailOnly: true,
     });
-    expect(screen.getByRole("heading", { name: "Send an invitation to 1 guest" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Review invitation for 1 party" })).toBeInTheDocument();
     expect(screen.getByText("By email, as you asked.")).toBeInTheDocument();
   });
 
@@ -245,7 +258,7 @@ describe("EmailComposerDialog", () => {
     prepared = plan({ email: [byEmail(rae, "Rae & Cherif")], skipped: [skip(amal, "Amal", "remindedRecently")] });
     renderComposer({ initialKind: "reminder" });
 
-    expect(screen.getByRole("heading", { name: "Send reminders to 3 guests" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Review reminders for 3 parties" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "What will happen" })).toHaveTextContent(
       "Skipped: reminded in the last 7 days",
     );
@@ -283,6 +296,10 @@ describe("EmailComposerDialog", () => {
 
     expect(await screen.findByRole("note")).toHaveTextContent(refusal);
     expect(sendButton()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Open confirmation/ })).not.toBeInTheDocument();
+    holdToSend();
+    expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Draw cards" })).not.toBeInTheDocument();
   });
 
@@ -347,7 +364,150 @@ describe("EmailComposerDialog", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 message may still go out."));
   });
 
-  it("starts one run per channel on one press, each with its own request id, and follows both", async () => {
+  it("ignores clicks and starts every hold from zero, even just after a release", async () => {
+    renderComposer();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    const button = sendButton();
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.doubleClick(button, { detail: 2 });
+    expect(screen.queryByRole("button", { name: "Confirm and send" })).not.toBeInTheDocument();
+    press(button);
+    advance(1_999);
+    fireEvent.pointerUp(button, { pointerId: 1 });
+    press(button);
+    advance(1_000);
+    const fill = button.querySelector<HTMLElement>("[aria-hidden]");
+    expect(fill?.style.clipPath).toMatch(/^inset\(0 50[.\d]*% 0 0\)$/);
+    fireEvent.pointerLeave(button, { pointerId: 1 });
+    expect(fill?.style.clipPath).toBe("");
+    advance(2_000);
+    expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+  });
+
+  it("cancels when the primary mouse button is released while another stays down", async () => {
+    renderComposer();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    const button = sendButton();
+    press(button);
+    advance(1_000);
+    fireEvent.pointerMove(button, { pointerId: 1, buttons: 3 });
+    expect(button.querySelector<HTMLElement>("[aria-hidden]")?.style.clipPath).not.toBe("");
+    fireEvent.pointerMove(button, { pointerId: 1, buttons: 2 });
+    advance(1_100);
+    expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+  });
+
+  it.each(["screen reader", "short click"])(
+    "requires a separate confirmation for %s input, with Cancel focused first",
+    async (input) => {
+      vi.useRealTimers(); // Let the dialog move focus on its own animation frame.
+      renderComposer();
+      await waitFor(() => expect(sendButton()).toBeEnabled());
+      const opener =
+        input === "screen reader"
+          ? sendButton()
+          : screen.getByRole("button", { name: "Can’t hold? Open confirmation" });
+      const activate = () => fireEvent.click(opener, { detail: input === "screen reader" ? 0 : 1 });
+      activate();
+      const dialog = await screen.findByRole("dialog", { name: "Send 3 invitations?" });
+      const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      fireEvent.click(cancel);
+      await waitFor(() => expect(opener).toHaveFocus());
+      expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+      expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+      activate();
+      fireEvent.click(await screen.findByRole("button", { name: "Confirm and send" }));
+      await waitFor(() => expect(mocks.mutations.startCampaign).toHaveBeenCalledTimes(1));
+      expect(mocks.actions.startWhatsAppCampaign).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("withdraws a click-only confirmation when the recipients change", async () => {
+    prepared = plan({ email: [byEmail(rae, "Rae & Cherif")] });
+    const { refresh } = renderComposer();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    fireEvent.click(sendButton(), { detail: 0 });
+    const confirm = await screen.findByRole("button", { name: "Confirm and send" });
+    prepared = plan({ email: [byEmail(amal, "Amal")] });
+    refresh();
+    await waitFor(() => expect(confirm).not.toBeInTheDocument());
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+  });
+
+  it("cancels on touch moving outside, pointer cancellation, lost focus and closing the dialog", async () => {
+    const { unmount } = renderComposer();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    const button = sendButton();
+    fireEvent.pointerDown(button, { pointerType: "touch", isPrimary: true, button: 0 });
+    fireEvent.pointerMove(button, { pointerType: "touch", buttons: 1, clientX: -20 });
+    advance(2_100);
+    press(button);
+    fireEvent.pointerCancel(button, { pointerId: 1 });
+    advance(2_100);
+    press(button);
+    fireEvent(window, new Event("blur"));
+    advance(2_100);
+    press(button);
+    fireEvent(document, new Event("visibilitychange"));
+    advance(2_100);
+    press(button);
+    unmount();
+    advance(2_100);
+    expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+  });
+
+  it("requires a fresh hold when recipients change even if the count stays the same", async () => {
+    prepared = plan({ email: [byEmail(rae, "Rae & Cherif")] });
+    const { refresh } = renderComposer();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    press(sendButton());
+    advance(1_000);
+    prepared = plan({ email: [byEmail(amal, "Amal")] });
+    refresh();
+    advance(2_100);
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+    holdToSend();
+    await waitFor(() =>
+      expect(mocks.mutations.startCampaign).toHaveBeenCalledWith(expect.objectContaining({ partyIds: [amal] })),
+    );
+  });
+
+  it("cancels a hold if the message changes under it", async () => {
+    renderComposer();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    press(sendButton());
+    advance(1_000);
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Message" })).getByRole("radio", { name: "Reminder" }),
+    );
+    advance(2_000);
+    expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+  });
+
+  it.each([" ", "Enter"])("requires an uninterrupted keyboard hold of %j", async (key) => {
+    renderComposer({ initialKind: "reminder" });
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    const button = sendButton();
+    fireEvent.keyDown(button, { key });
+    advance(1_000);
+    fireEvent.keyUp(button, { key });
+    advance(2_000);
+    expect(mocks.mutations.startCampaign).not.toHaveBeenCalled();
+    fireEvent.keyDown(button, { key });
+    advance(1_000);
+    fireEvent.keyDown(button, { key, repeat: true });
+    advance(1_020);
+    fireEvent.keyUp(button, { key });
+    await waitFor(() => expect(mocks.mutations.startCampaign).toHaveBeenCalledTimes(1));
+    expect(mocks.actions.startWhatsAppCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts one run per channel on one hold, each with its own request id, and follows both", async () => {
     campaigns = [
       campaign({
         campaignId: "wa1" as CampaignSummary["campaignId"],
@@ -362,7 +522,7 @@ describe("EmailComposerDialog", () => {
     const onWatchWaiting = vi.fn();
     renderComposer({ onWatchWaiting });
     await waitFor(() => expect(sendButton()).toBeEnabled());
-    fireEvent.click(sendButton());
+    holdToSend();
 
     await waitFor(() => expect(mocks.mutations.startCampaign).toHaveBeenCalledTimes(1));
     expect(mocks.actions.startWhatsAppCampaign).toHaveBeenCalledWith({
@@ -399,8 +559,8 @@ describe("EmailComposerDialog", () => {
   it("starts only the email run when nobody goes by WhatsApp", async () => {
     prepared = plan({ email: [byEmail(rae, "Rae & Cherif"), byEmail(amal, "Amal")] });
     renderComposer();
-    await waitFor(() => expect(sendButton()).toHaveAccessibleName("Send 2 invitations"));
-    fireEvent.click(sendButton());
+    await waitFor(() => expect(sendButton()).toHaveAccessibleName("Hold to send 2 invitations"));
+    holdToSend();
     await waitFor(() => expect(mocks.mutations.startCampaign).toHaveBeenCalledTimes(1));
     expect(mocks.actions.startWhatsAppCampaign).not.toHaveBeenCalled();
   });
@@ -410,7 +570,7 @@ describe("EmailComposerDialog", () => {
     campaigns = [campaign({ campaignId: "em1" as CampaignSummary["campaignId"], total: 1, sent: 1 })];
     renderComposer();
     await waitFor(() => expect(sendButton()).toBeEnabled());
-    fireEvent.click(sendButton());
+    holdToSend();
 
     const progress = await screen.findByRole("region", { name: "Progress" });
     expect(within(progress).getByRole("heading", { name: "All sent" })).toBeInTheDocument();
@@ -436,7 +596,7 @@ describe("EmailComposerDialog", () => {
     ];
     renderComposer();
     await waitFor(() => expect(sendButton()).toBeEnabled());
-    fireEvent.click(sendButton());
+    holdToSend();
 
     const progress = await screen.findByRole("region", { name: "Progress" });
     expect(within(progress).getByRole("heading", { name: "Stopped" })).toBeInTheDocument();

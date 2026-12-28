@@ -22,6 +22,7 @@ import type { AttentionFlag, ReplyOutcome, Stage } from "@/lib/pipeline";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { foldForSearch } from "@/lib/party-filters";
+import { reviewLabel } from "@/lib/party-labels";
 import { countStages, REPLY_LABEL, REPLY_OUTCOMES, STAGE_LABEL, STAGES, stageConversion } from "@/lib/pipeline";
 import { cn } from "@/lib/utils";
 
@@ -298,10 +299,11 @@ export function PipelineBoard({
                   <button
                     type="button"
                     onClick={() => onRemind(lanes[stage])}
-                    aria-label={`Remind this lane: ${LANE_LABEL[stage]}`}
+                    aria-haspopup="dialog"
                     className="ml-auto rounded-sm text-[11.5px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Remind
+                    {reviewLabel("reminder", lanes[stage].length)}{" "}
+                    <span className="sr-only">for the {LANE_LABEL[stage]} lane</span>
                   </button>
                 ) : undefined
               }

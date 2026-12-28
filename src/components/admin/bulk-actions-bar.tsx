@@ -1,10 +1,4 @@
-import {
-  ArrowDown01Icon,
-  Cancel01Icon,
-  MoreHorizontalIcon,
-  Notification01Icon,
-  SentIcon,
-} from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, Cancel01Icon, MoreHorizontalIcon, ViewIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useForm } from "@tanstack/react-form";
 import { useRef, useState } from "react";
@@ -40,7 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { runBulkChunks } from "@/lib/party-bulk";
-import { INVITE_EVENTS, LINK_LABEL, WAVE_LABEL, WHO_LONG_LABEL } from "@/lib/party-labels";
+import { INVITE_EVENTS, LINK_LABEL, reviewLabel, WAVE_LABEL, WHO_LONG_LABEL } from "@/lib/party-labels";
 import { cn } from "@/lib/utils";
 
 type PartyId = PartyRow["_id"];
@@ -57,7 +51,7 @@ type BulkActionsBarProps = {
   }) => Promise<{ deletedParties: number; deletedGuests: number; missing: number }>;
   markWhatsApp: (args: { partyIds: PartyId[] }) => Promise<{ marked: number; alreadyMarked: number; missing: number }>;
   unmarkWhatsApp: (args: { partyIds: PartyId[] }) => Promise<{ unmarked: number }>;
-  /** What the bar's send button offers: a reminder on the Waiting tab, else the invitation. */
+  /** Review reminders on the Waiting tab, invitations elsewhere. */
   sendKind: "invite" | "reminder";
   /** Opens the composer for the selection. */
   onSend: (parties: PartyRow[]) => void;
@@ -292,16 +286,12 @@ export function BulkActionsBar({
             <button
               type="button"
               className={cn(BAR_BUTTON_CLASS, "bg-[#FFFFFF] px-3.5 text-[#18181B] hover:bg-[#F4F4F5]")}
+              aria-haspopup="dialog"
               disabled={busy}
               onClick={() => onSend(selected)}
             >
-              <HugeiconsIcon
-                icon={sendKind === "reminder" ? Notification01Icon : SentIcon}
-                size={14}
-                strokeWidth={1.6}
-                aria-hidden
-              />
-              {sendKind === "reminder" ? "Send reminder" : "Send invitation"} to {selected.length}
+              <HugeiconsIcon icon={ViewIcon} size={14} strokeWidth={1.6} aria-hidden />
+              {reviewLabel(sendKind, selected.length)} for {selected.length}
             </button>
 
             <DropdownMenu>

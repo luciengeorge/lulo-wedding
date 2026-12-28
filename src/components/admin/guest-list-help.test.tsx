@@ -39,7 +39,7 @@ describe("GuestListTour", () => {
     const { unmount } = render(
       <>
         <button data-tour="action" onClick={onPress}>
-          Send invitation
+          Review invitation
         </button>
         <GuestListTour userId="admin" hasRows />
       </>,
@@ -59,6 +59,10 @@ describe("GuestListTour", () => {
     ]) {
       click("Next");
       expect(screen.getByRole("heading")).toHaveTextContent(title);
+      if (title === "Invite one party") expect(screen.getByRole("dialog")).toHaveTextContent("Review invitation");
+      if (title === "Invite several parties at once") {
+        expect(screen.getByRole("dialog")).toHaveTextContent("hold the send button for two seconds");
+      }
     }
     click("Finish");
     await closed();
