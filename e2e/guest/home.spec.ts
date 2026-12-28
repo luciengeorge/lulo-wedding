@@ -82,7 +82,7 @@ test.describe("any guest", () => {
     await expect(page.getByRole("heading", { name: "Where to stay" })).toBeInViewport();
     await expect(page.locator("#stay")).toBeFocused();
     await expect(page.getByRole("heading", { name: "InterContinental Mzaar" })).toBeVisible();
-    // The hotel sketch loads as Stay approaches the viewport.
+    // The hotel sketch starts drawing once it comes into view.
     await expect(page.locator('#stay img[src^="/art/hotel/"]')).toBeAttached();
   });
 
