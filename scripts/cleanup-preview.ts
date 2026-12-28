@@ -7,6 +7,7 @@ type CloseEvent = {
 };
 
 type Deployment = {
+  id: number;
   name: string;
   projectId: number;
   deploymentType: string;
@@ -24,6 +25,23 @@ async function request(url: string, credential: string, method = "GET") {
   });
   if (!response.ok) throw new Error(`${method} ${new URL(url).hostname} failed (HTTP ${response.status})`);
   return response;
+}
+
+const api = "https://api.convex.dev/v1";
+
+async function findPreview(project: number, branch: string, key: string) {
+  const list = await request(`${api}/projects/${project}/list_deployments`, key);
+  const deployments: Deployment[] = await list.json();
+  // Match the exact branch. Convex normalises some characters in the reference.
+  const matches = deployments.filter(
+    (d) => d.projectId === project && d.deploymentType === "preview" && d.previewIdentifier === branch,
+  );
+  if (!matches.length) return null;
+  const [preview] = matches;
+  if (matches.length !== 1 || !Number.isSafeInteger(preview.id) || !/^[a-z0-9-]+$/.test(preview.name)) {
+    throw new Error("Ambiguous or invalid preview");
+  }
+  return preview;
 }
 
 export async function cleanupPreview(event: CloseEvent, env: NodeJS.ProcessEnv) {
@@ -46,17 +64,8 @@ export async function cleanupPreview(event: CloseEvent, env: NodeJS.ProcessEnv) 
     throw new Error("Missing or invalid preview cleanup configuration");
   }
 
-  // Vercel uses the full Git branch as the preview identifier. The deployment
-  // reference normalises some characters, so two different branches can look alike.
-  const api = "https://api.convex.dev/v1";
-  const list = await request(`${api}/projects/${project}/list_deployments`, key);
-  const deployments: Deployment[] = await list.json();
-  const matches = deployments.filter(
-    (d) => d.projectId === project && d.deploymentType === "preview" && d.previewIdentifier === head.ref,
-  );
-  if (!matches.length) return "No matching preview";
-  const [preview] = matches;
-  if (matches.length !== 1 || !/^[a-z0-9-]+$/.test(preview.name)) throw new Error("Ambiguous or invalid preview");
+  const preview = await findPreview(project, head.ref, key);
+  if (!preview) return "No matching preview";
 
   // A delayed run must not remove a newer deployment on a reused branch.
   const closed = Date.parse(closed_at);
@@ -70,6 +79,18 @@ export async function cleanupPreview(event: CloseEvent, env: NodeJS.ProcessEnv) 
   const open = await prs.json();
   if (!Array.isArray(open)) throw new Error("Could not verify open pull requests");
   if (open.length) return "Preview still in use";
+
+  // Vercel can reuse the same preview while GitHub answers.
+  const current = await findPreview(project, head.ref, key);
+  if (
+    !current ||
+    current.id !== preview.id ||
+    current.name !== preview.name ||
+    current.createTime !== preview.createTime ||
+    current.lastDeployTime !== preview.lastDeployTime
+  ) {
+    return "Preview changed during cleanup";
+  }
 
   await request(`${api}/deployments/${preview.name}/delete`, key, "POST");
   return "Deleted the closed branch's Convex preview";

@@ -9,6 +9,7 @@ const event = {
   pull_request: { closed_at: "2026-02-01T12:00:00Z", head: { ref: "feature/a+b", repo: { id: 1 } } },
 };
 const preview = {
+  id: 123,
   projectId: 42,
   deploymentType: "preview",
   previewIdentifier: "feature/a+b",
@@ -33,16 +34,18 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Convex preview cleanup", () => {
   it("deletes only the exact preview after checking all open PRs for the branch", async () => {
-    const mock = mockApi([...other, preview]).mockResolvedValueOnce(new Response());
+    const mock = mockApi([...other, preview])
+      .mockResolvedValueOnce(Response.json([preview]))
+      .mockResolvedValueOnce(new Response());
     await cleanupPreview(event, env);
-    expect(mock).toHaveBeenCalledTimes(3);
+    expect(mock).toHaveBeenCalledTimes(4);
     expect(mock).toHaveBeenNthCalledWith(
       2,
       "https://api.github.com/repos/owner/site/pulls?state=open&head=owner%3Afeature%2Fa%2Bb&per_page=1",
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer fixture" }) }),
     );
     expect(mock).toHaveBeenNthCalledWith(
-      3,
+      4,
       "https://api.convex.dev/v1/deployments/test-branch-123/delete",
       expect.objectContaining({
         method: "POST",
@@ -80,6 +83,16 @@ describe("Convex preview cleanup", () => {
     const mock = mockApi([{ ...preview, lastDeployTime: Date.parse(event.pull_request.closed_at) + 60_000 }]);
     await cleanupPreview(event, env);
     expect(mock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { latest: [{ ...preview, lastDeployTime: Date.parse(event.pull_request.closed_at) + 1 }] },
+    { latest: [{ ...preview, id: 456 }] },
+    { latest: [] },
+  ])("skips a preview changed during the GitHub request", async ({ latest }) => {
+    const mock = mockApi([preview]).mockResolvedValueOnce(Response.json(latest));
+    await expect(cleanupPreview(event, env)).resolves.toBe("Preview changed during cleanup");
+    expect(mock).toHaveBeenCalledTimes(3);
   });
 
   it("refuses ambiguous matches", async () => {
