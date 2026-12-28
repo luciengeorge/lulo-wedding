@@ -159,7 +159,10 @@ Set `GIFT_REGISTRY_OWNER_ID` on Convex to the owner's Better Auth user ID for th
 The account must also have a verified email on the wedding admin allowlist.
 Without a match, nobody can edit the registry. Never put real bank details in preview or test environments.
 
-In **Admin → Dashboard → Gift registry**, review each account before publishing.
+In **Admin → Dashboard → Gift registry**, add one entry per receiving account and currency.
+Use the details shown by the bank for that currency. An IBAN may be shared across currencies.
+For GBP, add both the UK sort code and account number if available. Guests can see these
+alongside the international details. Review each account before publishing.
 Removing an account withdraws its details from the invitation.
 
 ## Scripts

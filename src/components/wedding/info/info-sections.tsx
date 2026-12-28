@@ -7,7 +7,7 @@ import type { FaqBlock, Hotel } from "@/lib/wedding-info";
 import { HotelSketch } from "@/components/wedding/hotel-sketch";
 import { SectionHeading, sectionWidth } from "@/components/wedding/section-heading";
 import { getGiftAccount, getGiftLabels } from "@/lib/functions/gifts";
-import { displayIban } from "@/lib/schemas/gift-account";
+import { displayIban, displaySortCode } from "@/lib/schemas/gift-account";
 import { cn } from "@/lib/utils";
 import {
   AIRPORT_TAXI,
@@ -655,15 +655,15 @@ function Discover() {
 
 function useGiftClipboard() {
   const latestCopy = useRef(0);
-  const [feedback, setFeedback] = useState<{ field: string; status: "copied" | "failed" } | null>(null);
+  const [feedback, setFeedback] = useState<{ field: string; status: "copying" | "copied" | "failed" } | null>(null);
   useEffect(() => {
-    if (!feedback) return;
+    if (!feedback || feedback.status === "copying") return;
     const timeout = window.setTimeout(() => setFeedback(null), 3000);
     return () => window.clearTimeout(timeout);
   }, [feedback]);
 
   async function copy(button: HTMLButtonElement, value: string, verify: () => Promise<void>) {
-    setFeedback(null);
+    setFeedback({ field: button.id, status: "copying" });
     const request = ++latestCopy.current;
     const current = () =>
       latestCopy.current === request && button.isConnected && button.closest("details")?.open === true;
@@ -684,9 +684,12 @@ function useGiftClipboard() {
 
     // Clipboard permission can fail first. Only offer manual copy for a verified account.
     const [check, result] = await Promise.allSettled([text, write()]);
-    if (check.status === "fulfilled" && current()) {
-      setFeedback({ field: button.id, status: result.status === "fulfilled" ? "copied" : "failed" });
+    if (latestCopy.current !== request) return;
+    if (check.status !== "fulfilled" || !current()) {
+      setFeedback(null);
+      return;
     }
+    setFeedback({ field: button.id, status: result.status === "fulfilled" ? "copied" : "failed" });
   }
 
   return { copy, feedback };
@@ -726,7 +729,7 @@ export function Registry() {
           We can’t wait to have you with us in July.{" "}
           {banks?.length
             ? "If you’d like to give us a gift, you can use " +
-              (banks.length === 1 ? "the account below." : "either account below.")
+              (banks.length === 1 ? "the account below." : "one of the accounts below.")
             : null}
         </p>
         {near && (labels.isPending || labels.isPaused) ? (
@@ -803,24 +806,48 @@ function GiftDetails({ id, clipboard }: { id: string; clipboard: GiftClipboard }
       </p>
     );
 
-  const { holder, iban, bic } = account.data;
+  const { holder, iban, bic, sortCode, accountNumber } = account.data;
+  const local = sortCode && accountNumber;
+  const heading = "border-t border-rule pt-4 font-display text-lg text-ink";
   return (
-    <dl className="flex flex-col gap-3 pb-5">
-      <GiftField label="Account holder" value={holder} verify={verify} clipboard={clipboard} />
-      <GiftField label="IBAN" value={iban} verify={verify} clipboard={clipboard} />
-      <GiftField label="BIC / SWIFT" value={bic} verify={verify} clipboard={clipboard} />
-    </dl>
+    <div className="flex flex-col gap-4 pb-5">
+      <dl>
+        <GiftField label="Account holder" value={holder} verify={verify} clipboard={clipboard} />
+      </dl>
+      {local ? (
+        <>
+          <h4 className={heading}>UK transfers</h4>
+          <dl className="flex flex-col gap-3">
+            <GiftField
+              label="Sort code"
+              value={sortCode}
+              display={displaySortCode(sortCode)}
+              verify={verify}
+              clipboard={clipboard}
+            />
+            <GiftField label="Account number" value={accountNumber} verify={verify} clipboard={clipboard} />
+          </dl>
+          <h4 className={heading}>International transfers</h4>
+        </>
+      ) : null}
+      <dl className="flex flex-col gap-3">
+        <GiftField label="IBAN" value={iban} display={displayIban(iban)} verify={verify} clipboard={clipboard} />
+        <GiftField label="BIC / SWIFT" value={bic} verify={verify} clipboard={clipboard} />
+      </dl>
+    </div>
   );
 }
 
 function GiftField({
   label,
   value,
+  display = value,
   verify,
   clipboard,
 }: {
   label: string;
   value: string;
+  display?: string;
   verify: () => Promise<void>;
   clipboard: GiftClipboard;
 }) {
@@ -830,18 +857,23 @@ function GiftField({
   return (
     <div className="grid grid-cols-[1fr_auto] items-center gap-x-3">
       <dt className="font-label text-[11px] font-medium tracking-[0.13em] text-faded uppercase">{label}</dt>
-      <dd className="col-start-1 font-display text-base wrap-anywhere text-bark select-all">
-        {label === "IBAN" ? displayIban(value) : value}
+      <dd className="col-start-1 font-display text-base wrap-anywhere text-bark tabular-nums select-all">
+        <span className={cn("rounded-sm", (status === "copying" || status === "copied") && "bg-amber/20")}>
+          {display}
+        </span>
       </dd>
       <dd className="col-start-2 row-span-2 row-start-1">
         <button
           type="button"
-          className="min-h-11 min-w-11 font-display text-base text-ink underline decoration-amber underline-offset-4"
+          className="min-h-11 min-w-16 text-right font-display text-base text-ink underline decoration-amber underline-offset-4"
           id={field}
+          aria-disabled={status === "copying"}
           aria-label={`Copy ${label}`}
-          onClick={(event) => void clipboard.copy(event.currentTarget, value, verify)}
+          onClick={(event) => {
+            if (status !== "copying") void clipboard.copy(event.currentTarget, value, verify);
+          }}
         >
-          <span aria-live="polite">{status === "copied" ? "Copied" : "Copy"}</span>
+          <span aria-live="polite">{status === "copying" ? "Copying…" : status === "copied" ? "Copied" : "Copy"}</span>
         </button>
       </dd>
       {status === "failed" ? (
