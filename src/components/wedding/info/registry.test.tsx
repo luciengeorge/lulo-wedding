@@ -227,6 +227,24 @@ it("starts the clipboard write on tap but withholds its data if the fresh check 
   expect(screen.queryByText(account.holder)).not.toBeInTheDocument();
 });
 
+it("cancels a pending copy when the guest closes the account", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  let finish!: (value: typeof account) => void;
+  const delayed = new Promise<typeof account>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(getGiftAccount).mockResolvedValueOnce(account).mockReturnValueOnce(delayed);
+  show();
+  const bank = await screen.findByRole("button", { name: /Sample Bank/ });
+  fireEvent.click(bank);
+  fireEvent.click(await screen.findByRole("button", { name: "Copy IBAN" }));
+  expect(getGiftAccount).toHaveBeenCalledTimes(2);
+  fireEvent.click(bank);
+  await act(async () => finish(account));
+  expect(writeText).not.toHaveBeenCalled();
+});
+
 it("does not overwrite the second IBAN when the first verification finishes last", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -242,14 +260,13 @@ it("does not overwrite the second IBAN when the first verification finishes last
   vi.mocked(getGiftAccount).mockResolvedValueOnce(account).mockReturnValueOnce(delayed).mockResolvedValue(other);
 
   show();
-  const first = await screen.findByText(account.bank);
+  const first = await screen.findByRole("button", { name: /Sample Bank/ });
   fireEvent.click(first);
   fireEvent.click(await screen.findByRole("button", { name: "Copy IBAN" }));
   expect(getGiftAccount).toHaveBeenCalledTimes(2);
-  fireEvent.click(first);
-  await waitFor(() => expect(screen.queryByText(account.holder)).not.toBeInTheDocument());
-
   fireEvent.click(screen.getByText(other.bank));
+  expect(first).toHaveAttribute("aria-expanded", "false");
+  await waitFor(() => expect(screen.queryByText(account.holder)).not.toBeInTheDocument());
   fireEvent.click(await screen.findByRole("button", { name: "Copy IBAN" }));
   await screen.findByText("Copied");
   expect(writeText).toHaveBeenCalledWith(other.iban);

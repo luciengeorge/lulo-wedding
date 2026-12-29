@@ -4,6 +4,7 @@ import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "re
 import type { ScheduleEvent, ShownFaq, ShownTravelNote } from "@/lib/functions/home-content";
 import type { FaqBlock, Hotel } from "@/lib/wedding-info";
 
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { HotelSketch } from "@/components/wedding/hotel-sketch";
 import { SectionHeading, sectionWidth } from "@/components/wedding/section-heading";
 import { getGiftAccount, getGiftLabels } from "@/lib/functions/gifts";
@@ -97,11 +98,11 @@ export function InfoSections({ events, faqs, travelNotes }: InfoSectionsProps) {
 function Schedule({ events }: { events: readonly ScheduleEvent[] }) {
   return (
     <InfoSection id="schedule" eyebrow="Schedule · July 2027" title={events.length > 1 ? "The weekend" : "The day"}>
-      <ol className="-mt-7 flex flex-col">
+      <Accordion render={<ol />} multiple className="-mt-7">
         {events.map((event) => (
           <EventRow key={event.key} event={event} />
         ))}
-      </ol>
+      </Accordion>
     </InfoSection>
   );
 }
@@ -110,7 +111,9 @@ function Schedule({ events }: { events: readonly ScheduleEvent[] }) {
 function OnlyFor({ label }: { label: string | null }) {
   if (!label) return null;
   return (
-    <p className="font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-faded uppercase">{label}</p>
+    <span className="font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-faded uppercase">
+      {label}
+    </span>
   );
 }
 
@@ -132,7 +135,7 @@ function EventRow({ event }: { event: ScheduleEvent }) {
   const main = event.key === "wedding";
 
   const date = (
-    <div aria-hidden className="flex w-14 shrink-0 flex-col items-center pt-0.5">
+    <span aria-hidden className="flex w-14 shrink-0 flex-col items-center pt-0.5">
       <span
         className={cn(
           "font-display leading-none font-semibold",
@@ -149,26 +152,28 @@ function EventRow({ event }: { event: ScheduleEvent }) {
       >
         {event.weekday.slice(0, 3)}
       </span>
-    </div>
+    </span>
   );
 
+  const Heading = main ? "div" : "span";
+  const Title = main ? "h3" : "span";
   const heading = (
-    <div className="flex flex-col gap-0.5">
-      <p className="font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-faded uppercase">
+    <Heading className="flex flex-col gap-0.5">
+      <span className="font-display text-[11px] leading-4 font-semibold tracking-[0.18em] text-faded uppercase">
         {DAY_LABEL[event.key]}
-      </p>
-      <h3
+      </span>
+      <Title
         className={cn("font-display font-medium text-bark", main ? "text-[24px] leading-8" : "text-[20px] leading-7")}
       >
         <span className="sr-only">
           {event.weekday} {event.day} July:{" "}
         </span>
         {event.name}
-      </h3>
+      </Title>
       {event.for.length > 0 ? (
-        <p className="font-display text-base leading-[22px] text-faded italic">For {names.format(event.for)}</p>
+        <span className="font-display text-base leading-[22px] text-faded italic">For {names.format(event.for)}</span>
       ) : null}
-    </div>
+    </Heading>
   );
 
   if (main) {
@@ -184,28 +189,24 @@ function EventRow({ event }: { event: ScheduleEvent }) {
   }
 
   return (
-    <li className="border-b border-rule">
-      <details className="group">
-        <summary className="flex cursor-pointer list-none gap-[18px] py-6 [&::-webkit-details-marker]:hidden">
+    <AccordionItem render={<li />} value={event.key} className="border-b border-rule">
+      <AccordionTrigger className="gap-[18px] pt-6 pb-3">
+        <span className="flex flex-1 items-start gap-[18px]">
           {date}
-          <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              {heading}
-              <p className="font-display text-base leading-[22px] text-faded group-open:hidden">{oneLine(event)}</p>
-            </div>
-            <span
-              aria-hidden
-              className="mt-5 inline-block font-display text-[22px] leading-none text-ink group-open:rotate-45 motion-safe:transition-transform"
-            >
-              +
+          <span className="flex min-w-0 flex-col">
+            {heading}
+            <span className="grid grid-rows-[1fr] group-aria-expanded/trigger:invisible group-aria-expanded/trigger:grid-rows-[0fr] motion-safe:transition-[grid-template-rows] motion-safe:duration-200 motion-safe:ease-out">
+              <span className="overflow-hidden text-base leading-[22px] text-faded">
+                <span className="block pt-1 pb-3">{oneLine(event)}</span>
+              </span>
             </span>
-          </div>
-        </summary>
-        <div className="-mt-3 flex flex-col gap-3 pb-7 pl-[74px]">
-          <EventDetails event={event} />
-        </div>
-      </details>
-    </li>
+          </span>
+        </span>
+      </AccordionTrigger>
+      <AccordionContent className="flex flex-col gap-3 pb-7 pl-[74px]">
+        <EventDetails event={event} />
+      </AccordionContent>
+    </AccordionItem>
   );
 }
 
@@ -458,22 +459,23 @@ function Stay() {
         </p>
       )}
 
-      <HotelList title="Near the venue" hotels={NEARBY_HOTELS} />
-      <HotelList title="In Beirut" hotels={BEIRUT_HOTELS} />
+      <Accordion>
+        <HotelList title="Near the venue" hotels={NEARBY_HOTELS} />
+        <HotelList title="In Beirut" hotels={BEIRUT_HOTELS} />
+      </Accordion>
     </InfoSection>
   );
 }
 
-function RowSummary({ title, detail }: { title: string; detail: string }) {
+function RowSummary({ title, detail, heading = "h4" }: { title: string; detail: string; heading?: "h3" | "h4" }) {
   return (
-    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2.5 font-display text-[17px] leading-6 text-bark group-open:text-ink hover:text-ink max-[410px]:gap-2 max-[410px]:text-base [&::-webkit-details-marker]:hidden">
+    <AccordionTrigger
+      heading={heading}
+      className="py-2.5 text-[17px] leading-6 max-[410px]:gap-2 max-[410px]:text-base"
+    >
       <span className="min-w-0 flex-1 wrap-anywhere">{title}</span>
       <span className="text-[14px] leading-5 text-faded max-[410px]:text-[13px]">{detail}</span>
-      <span aria-hidden className="text-[22px] leading-none text-ink">
-        <span className="group-open:hidden">+</span>
-        <span className="hidden group-open:inline">−</span>
-      </span>
-    </summary>
+    </AccordionTrigger>
   );
 }
 
@@ -485,35 +487,33 @@ function HotelList({ title, hotels }: { title: string; hotels: readonly Hotel[] 
       <Subhead>{title}</Subhead>
       <ul aria-label={title} className="border-b border-rule">
         {hotels.map((hotel) => (
-          <li key={hotel.name} className="border-t border-rule">
-            <details name="stay-hotel" className="group">
-              <RowSummary title={hotel.name} detail={hotel.location} />
-              <div className="flex flex-col gap-2 pb-3.5 font-display text-base leading-[22px] text-bark">
-                <p>{hotel.text}</p>
-                <div className="flex flex-wrap gap-x-5 gap-y-2 leading-6">
-                  <a
-                    className={link}
-                    href={hotel.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`Hotel website for ${hotel.name}`}
-                  >
-                    Hotel website
+          <AccordionItem render={<li />} key={hotel.name} value={hotel.name} className="border-t border-rule">
+            <RowSummary title={hotel.name} detail={hotel.location} />
+            <AccordionContent className="flex flex-col gap-2 pb-3.5 font-display text-base leading-[22px] text-bark">
+              <p>{hotel.text}</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2 leading-6">
+                <a
+                  className={link}
+                  href={hotel.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Hotel website for ${hotel.name}`}
+                >
+                  Hotel website
+                </a>
+                {hotel.phone ? (
+                  <a className={link} href={telHref(hotel.phone)} aria-label={`Call ${hotel.name}`}>
+                    Call
                   </a>
-                  {hotel.phone ? (
-                    <a className={link} href={telHref(hotel.phone)} aria-label={`Call ${hotel.name}`}>
-                      Call
-                    </a>
-                  ) : null}
-                  {hotel.email ? (
-                    <a className={link} href={`mailto:${hotel.email}`} aria-label={`Email ${hotel.name}`}>
-                      Email
-                    </a>
-                  ) : null}
-                </div>
+                ) : null}
+                {hotel.email ? (
+                  <a className={link} href={`mailto:${hotel.email}`} aria-label={`Email ${hotel.name}`}>
+                    Email
+                  </a>
+                ) : null}
               </div>
-            </details>
-          </li>
+            </AccordionContent>
+          </AccordionItem>
         ))}
       </ul>
     </div>
@@ -546,17 +546,23 @@ function FaqAnswerBlock({ block }: { block: FaqBlock }) {
 function Faq({ faqs }: { faqs: readonly ShownFaq[] }) {
   return (
     <InfoSection id="faq" eyebrow="FAQ" title="Good to know">
-      <div className="flex flex-col gap-7">
+      <Accordion multiple hiddenUntilFound className="border-b border-rule">
         {faqs.map((faq) => (
-          <div key={faq.question} className="flex flex-col gap-2">
-            <OnlyFor label={faq.onlyFor} />
-            <h3 className="font-display text-[19px] leading-[26px] font-semibold text-bark">{faq.question}</h3>
-            {faq.answer.map((block, index) => (
-              <FaqAnswerBlock key={`${faq.question}-${index}`} block={block} />
-            ))}
-          </div>
+          <AccordionItem key={faq.question} value={faq.question} className="border-t border-rule">
+            <AccordionTrigger className="gap-5 py-4 text-[19px] leading-[26px] font-semibold">
+              <span className="flex flex-col gap-1">
+                <OnlyFor label={faq.onlyFor} />
+                {faq.question}
+              </span>
+            </AccordionTrigger>
+            <AccordionContent className="flex flex-col gap-2 pb-5 sm:pr-9">
+              {faq.answer.map((block, index) => (
+                <FaqAnswerBlock key={`${faq.question}-${index}`} block={block} />
+              ))}
+            </AccordionContent>
+          </AccordionItem>
         ))}
-      </div>
+      </Accordion>
     </InfoSection>
   );
 }
@@ -577,80 +583,92 @@ function MapLink({ name, query }: { name: string; query: string }) {
 
 function GuideGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   return (
-    <details
-      name="discover-guide"
-      className="group scroll-mt-(--jump-h) border-t border-rule"
-      onToggle={({ currentTarget }) => {
-        if (!currentTarget.open) return;
-        // "nearest" won't scroll a list that extends past both edges of the screen.
-        const barHeight = Number.parseFloat(getComputedStyle(currentTarget).scrollMarginTop);
-        const fits = currentTarget.offsetHeight <= window.innerHeight - barHeight;
-        currentTarget.scrollIntoView({ block: fits ? "nearest" : "start" });
-      }}
-    >
+    <AccordionItem value={title} className="scroll-mt-(--jump-h) border-t border-rule">
       <RowSummary title={title} detail={`${count} places`} />
-      <div className="pb-3">{children}</div>
-    </details>
+      <AccordionContent className="pb-3">{children}</AccordionContent>
+    </AccordionItem>
   );
 }
 
 function Discover() {
+  const guide = useRef<HTMLDivElement>(null);
+
+  function revealGroup() {
+    const row = guide.current?.querySelector<HTMLElement>('[data-slot="accordion-item"][data-open]');
+    if (!row) return;
+    // "nearest" won't scroll a list that extends past both edges of the screen.
+    const barHeight = Number.parseFloat(getComputedStyle(row).scrollMarginTop);
+    const fits = row.offsetHeight <= window.innerHeight - barHeight;
+    row.scrollIntoView({ block: fits ? "nearest" : "start" });
+  }
+
   return (
     <InfoSection id="discover" eyebrow="Discover" title="Lebanon">
       <p className="font-display text-lg leading-[27px] text-faded italic">
         If you’re staying a little longer, here’s where we’d take you.
       </p>
-      <div className="mt-7 flex flex-col gap-3">
-        <Subhead>Eat &amp; drink in Beirut</Subhead>
-        <div className="border-b border-rule">
-          {BEIRUT_GUIDE.map(({ title, category, venues }) => (
-            <GuideGroup key={title} title={title} count={venues.length}>
-              <ul className="grid grid-cols-2 gap-x-4">
-                {venues.map((name) => (
-                  <li key={name}>
-                    <MapLink name={name} query={`${name} ${category}, Beirut`} />
+      <Accordion
+        ref={guide}
+        onValueChange={() => {
+          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(revealGroup);
+        }}
+        onTransitionEnd={(event) => {
+          // The previous row may finish collapsing after the new row opens.
+          if (event.propertyName === "height") requestAnimationFrame(revealGroup);
+        }}
+      >
+        <div className="mt-7 flex flex-col gap-3">
+          <Subhead>Eat &amp; drink in Beirut</Subhead>
+          <div className="border-b border-rule">
+            {BEIRUT_GUIDE.map(({ title, category, venues }) => (
+              <GuideGroup key={title} title={title} count={venues.length}>
+                <ul className="grid grid-cols-2 gap-x-4">
+                  {venues.map((name) => (
+                    <li key={name}>
+                      <MapLink name={name} query={`${name} ${category}, Beirut`} />
+                    </li>
+                  ))}
+                </ul>
+              </GuideGroup>
+            ))}
+          </div>
+        </div>
+        <div className="mt-7 flex flex-col gap-3">
+          <Subhead>Days out</Subhead>
+          <div className="border-b border-rule">
+            <GuideGroup title="Sightseeing" count={PLACES.length}>
+              <ul className="flex flex-col gap-3">
+                {PLACES.map((place) => (
+                  <li key={place.name}>
+                    <div className="flex items-center justify-between gap-3">
+                      <MapLink name={place.name} query={place.name} />
+                      <span className="font-display text-[15px] text-faded italic">{place.kind}</span>
+                    </div>
+                    <p className={body}>{place.text}</p>
+                  </li>
+                ))}
+              </ul>
+              <p className={cn(body, "mt-4")}>
+                {TOURS.contact ? (
+                  `For a guided day trip, contact ${TOURS.contact}.`
+                ) : (
+                  <Pending>Contact details for guided day trips to come.</Pending>
+                )}
+              </p>
+            </GuideGroup>
+            <GuideGroup title="Wine tours" count={WINERIES.length}>
+              <ul>
+                {WINERIES.map(({ name, town }) => (
+                  <li key={name} className="flex items-center justify-between gap-3">
+                    <MapLink name={name} query={`${name}, ${town}`} />
+                    <span className="font-display text-[15px] text-faded italic">{town}</span>
                   </li>
                 ))}
               </ul>
             </GuideGroup>
-          ))}
+          </div>
         </div>
-      </div>
-      <div className="mt-7 flex flex-col gap-3">
-        <Subhead>Days out</Subhead>
-        <div className="border-b border-rule">
-          <GuideGroup title="Sightseeing" count={PLACES.length}>
-            <ul className="flex flex-col gap-3">
-              {PLACES.map((place) => (
-                <li key={place.name}>
-                  <div className="flex items-center justify-between gap-3">
-                    <MapLink name={place.name} query={place.name} />
-                    <span className="font-display text-[15px] text-faded italic">{place.kind}</span>
-                  </div>
-                  <p className={body}>{place.text}</p>
-                </li>
-              ))}
-            </ul>
-            <p className={cn(body, "mt-4")}>
-              {TOURS.contact ? (
-                `For a guided day trip, contact ${TOURS.contact}.`
-              ) : (
-                <Pending>Contact details for guided day trips to come.</Pending>
-              )}
-            </p>
-          </GuideGroup>
-          <GuideGroup title="Wine tours" count={WINERIES.length}>
-            <ul>
-              {WINERIES.map(({ name, town }) => (
-                <li key={name} className="flex items-center justify-between gap-3">
-                  <MapLink name={name} query={`${name}, ${town}`} />
-                  <span className="font-display text-[15px] text-faded italic">{town}</span>
-                </li>
-              ))}
-            </ul>
-          </GuideGroup>
-        </div>
-      </div>
+      </Accordion>
     </InfoSection>
   );
 }
@@ -667,8 +685,7 @@ function useGiftClipboard() {
   async function copy(button: HTMLButtonElement, value: string, verify: () => Promise<void>) {
     setFeedback({ field: button.id, status: "copying" });
     const request = ++latestCopy.current;
-    const current = () =>
-      latestCopy.current === request && button.isConnected && button.closest("details")?.open === true;
+    const current = () => latestCopy.current === request && button.isConnected;
     const text = verify().then(() => {
       if (!current()) throw new Error("Copy cancelled");
       return new Blob([value], { type: "text/plain" });
@@ -694,7 +711,12 @@ function useGiftClipboard() {
     setFeedback({ field: button.id, status: result.status === "fulfilled" ? "copied" : "failed" });
   }
 
-  return { copy, feedback };
+  function cancel() {
+    latestCopy.current++;
+    setFeedback(null);
+  }
+
+  return { copy, feedback, cancel };
 }
 
 type GiftClipboard = ReturnType<typeof useGiftClipboard>;
@@ -747,30 +769,17 @@ export function Registry() {
             Couldn’t load the registry. Try again
           </button>
         ) : banks?.length ? (
-          <div className="mt-6 border-b border-rule">
+          <Accordion className="mt-6 border-b border-rule" onValueChange={clipboard.cancel}>
             {banks.map(({ id, bank, currency }) => (
-              <GiftRow key={id} bank={bank} currency={currency}>
-                {near ? <GiftDetails id={id} clipboard={clipboard} /> : null}
-              </GiftRow>
+              <AccordionItem key={id} value={id} className="border-t border-rule">
+                <RowSummary heading="h3" title={bank} detail={currency} />
+                <AccordionContent>{near ? <GiftDetails id={id} clipboard={clipboard} /> : null}</AccordionContent>
+              </AccordionItem>
             ))}
-          </div>
+          </Accordion>
         ) : null}
       </div>
     </InfoSection>
-  );
-}
-
-function GiftRow({ children, bank, currency }: { children: ReactNode; bank: string; currency: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details
-      name="gift-account"
-      className="group border-t border-rule"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <RowSummary title={bank} detail={currency} />
-      {open ? children : null}
-    </details>
   );
 }
 

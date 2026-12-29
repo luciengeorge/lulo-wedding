@@ -91,12 +91,12 @@ test.describe("any guest", () => {
     const stay = page.locator("#stay");
     const nearby = stay.getByRole("list", { name: "Near the venue" });
     const city = stay.getByRole("list", { name: "In Beirut" });
-    const openHotels = stay.locator("details[open]");
+    const openHotels = stay.getByRole("button", { expanded: true });
     await expect(openHotels).toHaveCount(0);
     await expect(nearby.getByText("Next door")).toBeVisible();
     await expect(city.getByText("Achrafieh")).toBeVisible();
 
-    await nearby.locator("summary").filter({ hasText: "Eleven Hotel" }).press("Enter");
+    await nearby.getByRole("button").filter({ hasText: "Eleven Hotel" }).press("Enter");
     await expect(nearby.getByRole("link", { name: "Hotel website for Eleven Hotel" })).toBeVisible();
 
     const openCityHotel = async (name: string) => {
@@ -126,7 +126,7 @@ test.describe("any guest", () => {
     await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Discover" }).click();
     const guide = page.getByRole("region", { name: "Lebanon" });
     await expect(guide).toBeFocused();
-    await expect(guide.locator("details[open]")).toHaveCount(0);
+    await expect(guide.getByRole("button", { expanded: true })).toHaveCount(0);
 
     const groups = [
       ["Lebanese restaurants", 9],
@@ -137,10 +137,10 @@ test.describe("any guest", () => {
       ["Wine tours", 4],
     ] as const;
     for (const [title, count] of groups) {
-      const row = guide.locator("summary").filter({ hasText: title });
+      const row = guide.getByRole("button").filter({ hasText: title });
       if (title === "Lebanese restaurants") await row.press("Enter");
       else await row.click();
-      await expect(guide.locator("details[open]")).toHaveCount(1);
+      await expect(guide.getByRole("button", { expanded: true })).toHaveCount(1);
       await expect(row).toBeInViewport({ ratio: 1 });
       const links = guide.getByRole("link", { name: /on Google Maps$/ });
       await expect(links).toHaveCount(count);
@@ -156,14 +156,14 @@ test.describe("any guest", () => {
   });
 
   test("keeps the next guide heading below the sticky bar on a short screen", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 667, height: 375 });
     await asWeddingGuest(page);
     const guide = page.locator("#discover");
     await guide.getByText("Drinks", { exact: true }).click();
     await expect(guide.getByText("Father & Bun")).toBeVisible();
 
-    const sightseeing = guide.locator("summary").filter({ hasText: "Sightseeing" });
+    const sightseeing = guide.getByRole("button").filter({ hasText: "Sightseeing" });
     await sightseeing.evaluate((row) => row.scrollIntoView({ block: "center" }));
     await sightseeing.click();
     await expect(guide.getByText("Downtown Beirut")).toBeInViewport();
@@ -172,6 +172,11 @@ test.describe("any guest", () => {
     await expect
       .poll(() => sightseeing.evaluate((el) => el.getBoundingClientRect().top))
       .toBeGreaterThanOrEqual(barBottom);
+    const wine = guide.getByRole("button", { name: /Wine tours/ });
+    await wine.click();
+    await expect(guide.getByText("Downtown Beirut")).not.toBeAttached();
+    await expect(wine).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => wine.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(barBottom);
   });
 
   test("fits the stay section when a guest turns their phone sideways", async ({ page }) => {
@@ -226,9 +231,19 @@ test.describe("any guest", () => {
   test("explains plus-ones and offers the same taxi calls in Travel and FAQ", async ({ page }) => {
     await asWeddingGuest(page);
 
-    await expect(page.locator("#faq")).toContainText("Can I bring a plus-one?");
+    const faq = page.locator("#faq");
+    const plusOne = faq.getByRole("button", { name: "Can I bring a plus-one?" });
+    const taxis = faq.getByRole("button", { name: "How do I get around?" });
+    await expect(plusOne).toHaveAttribute("aria-expanded", "false");
+    await plusOne.press("Enter");
+    await expect(faq.getByText(/Space is limited/)).toBeVisible();
+    await taxis.press("Space");
+    await expect(faq.getByRole("button", { expanded: true })).toHaveCount(2);
+    await plusOne.click();
+    await expect(plusOne).toHaveAttribute("aria-expanded", "false");
+    await expect(taxis).toHaveAttribute("aria-expanded", "true");
     for (const section of ["#travel", "#faq"]) {
-      const calls = page.locator(`${section} a[href^="tel:"]`);
+      const calls = page.locator(`${section} a[href^="tel:"]:visible`);
       await expect(calls).toHaveCount(3);
       expect(
         await calls.evaluateAll((links) =>
@@ -279,7 +294,9 @@ test.describe("a party whose invitation this device has opened", () => {
     const brunch = section.getByRole("listitem").nth(2);
     await expect(brunch.getByText("Place, time and dress code to come", { exact: true })).toBeVisible();
     await expect(brunch.getByText("Place, time and dress code to come.", { exact: true })).toBeHidden();
-    await brunch.getByRole("heading", { name: /Brunch/ }).click();
+    await section.getByRole("button", { name: /Pre-wedding/ }).click();
+    await brunch.getByRole("button", { name: /Brunch/ }).click();
+    await expect(section.getByRole("button", { expanded: true })).toHaveCount(2);
     await expect(brunch.getByText("Place, time and dress code to come.", { exact: true })).toBeVisible();
   });
 
