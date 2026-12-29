@@ -20,8 +20,8 @@ it("links the planning team to admin replies without guest links or guest footer
     displayName: "Alex & Jamie",
     submittedAt: Date.UTC(2027, 6, 14, 22, 30),
     events: [
-      { label: "Wedding", count: 1 },
-      { label: "Brunch", count: 0 },
+      { label: "Wedding", names: ["Alex Taylor"] },
+      { label: "Brunch", names: [] },
     ],
   };
   await t.action(internal.email.send.sendEmail, {
@@ -34,6 +34,7 @@ it("links the planning team to admin replies without guest links or guest footer
   expect(captured).toMatchObject({ to: "team@example.com", template: "rsvpAlert" });
   const html = captured!.html;
   expect(html).toContain("Alex &amp; Jamie");
+  expect(html).toContain("Alex Taylor");
   expect(html).toContain('href="https://example.com/admin?tab=replied"');
   expect(html).not.toContain("on the guest list for");
   expect(html).not.toContain("/rsvp/");
@@ -42,4 +43,24 @@ it("links the planning team to admin replies without guest links or guest footer
   expect(text).toContain("15 Jul 2027, 01:30 Beirut time");
   expect(text).toContain("Wedding · 1");
   expect(text).toContain("Brunch · 0");
+  expect(text).toContain("No one attending");
+});
+
+it("shows party totals separately from the names in this reply", async () => {
+  const props = {
+    title: "New RSVP · 2 attending",
+    displayName: "Alex & Jamie",
+    submittedAt: 0,
+    events: [{ label: "Wedding", names: ["Alex Taylor", "Jamie Morgan"] }],
+    overview: { total: 12, replied: 7, declined: 2, waiting: 3, problems: 1, needInviting: 1 },
+  };
+  const text = await render(buildTemplate("rsvpAlert", props), { plainText: true });
+  expect(text).toContain("Wedding · 2");
+  expect(text).toContain("Alex Taylor, Jamie Morgan");
+  expect(text).toContain("7 of 12 parties replied");
+  expect(text).toMatch(/Attending\s+5/);
+  expect(text).toMatch(/Declined\s+2/);
+  expect(text).toMatch(/Waiting for a reply\s+3/);
+  expect(text).toMatch(/Delivery problems\s+1/);
+  expect(text).toMatch(/Still to invite\s+1/);
 });

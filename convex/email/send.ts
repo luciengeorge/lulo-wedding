@@ -110,7 +110,10 @@ export const sendEmail = internalAction({
 
     let emailId;
     try {
-      const element = buildTemplate(template, props ?? {});
+      // An unavailable overview should never cost the team the individual reply.
+      const overview =
+        template === "rsvpAlert" ? await ctx.runQuery(internal.admin.rsvpOverview, {}).catch(() => null) : null;
+      const element = buildTemplate(template, overview ? { ...props, overview } : (props ?? {}));
       const html = await render(element);
       if (
         sendId &&

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Doc, Id } from "./_generated/dataModel";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
 
 vi.mock("./lib/adminAuth", () => ({
@@ -159,6 +159,24 @@ async function scenario(t: T) {
   await insertSend(t, elie, { campaignId: inviteRun, status: "failed" });
   await insertSend(t, elie, { campaignId: reminderRun, kind: "reminder", status: "cancelled", cancelKind: "stopped" });
 }
+
+it("counts each party once in the inbox overview, including early declines and failed invitations", async () => {
+  const t = setup();
+  await scenario(t);
+  await insertParty(t, {});
+  const waiting = await insertParty(t, {});
+  await insertSend(t, waiting, {});
+  await insertSend(t, waiting, { status: "failed" });
+
+  expect(await t.query(internal.admin.rsvpOverview, {})).toEqual({
+    total: 7,
+    replied: 3,
+    declined: 2,
+    waiting: 1,
+    problems: 2,
+    needInviting: 1,
+  });
+});
 
 describe("admin.dashboard", () => {
   it("counts seats per event from party flags and per-guest invites, with plus-ones apart", async () => {
