@@ -7,13 +7,13 @@ import { buildDashboard } from "../src/lib/dashboard";
 import { MAX_CAMPAIGN, SEND_SPACING_MS, senderName } from "../src/lib/email-campaign";
 import { buildImportKey } from "../src/lib/guest-csv";
 import { MAX_BULK } from "../src/lib/party-bulk";
-import { deriveRsvp, type LatestInvite, type LatestReminder, type RsvpState } from "../src/lib/party-filters";
+import { deriveRsvp, type LatestInvite, type LatestReminder, type RsvpState, tabOf } from "../src/lib/party-filters";
 import { partyPhones } from "../src/lib/phones";
 import { replyOutcome } from "../src/lib/pipeline";
 import { effectiveInvite, type EventFlags, partyFlags, partyInvitedTo } from "../src/lib/rsvp-rules";
 import { GiftAccountSchema } from "../src/lib/schemas/gift-account";
 import { internal } from "./_generated/api";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import {
   type CampaignKind,
   campaignKind,
@@ -347,6 +347,29 @@ async function loadParties(ctx: QueryCtx): Promise<PartyRow[]> {
     };
   });
 }
+
+/** Read after submission so a guest never waits for the full list and concurrent replies do not conflict. */
+export const rsvpOverview = internalQuery({
+  args: {},
+  returns: v.object({
+    total: v.number(),
+    replied: v.number(),
+    declined: v.number(),
+    waiting: v.number(),
+    problems: v.number(),
+    needInviting: v.number(),
+  }),
+  handler: async (ctx) => {
+    const rows = await loadParties(ctx);
+    const counts = { total: rows.length, replied: 0, declined: 0, waiting: 0, problems: 0, needInviting: 0 };
+    for (const row of rows) {
+      const tab = tabOf(row);
+      counts[tab]++;
+      if (tab === "replied" && row.rsvp.state === "declined") counts.declined++;
+    }
+    return counts;
+  },
+});
 
 /**
  * The whole guest list for an allowlisted admin, in one query.

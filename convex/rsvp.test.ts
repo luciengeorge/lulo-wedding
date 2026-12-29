@@ -523,7 +523,7 @@ describe("submit: plus ones", () => {
 });
 
 describe("RSVP inbox", () => {
-  it("only sends to the configured inbox, with counts for the events each guest was invited to", async () => {
+  it("only sends to the configured inbox, with names only for events each guest is attending", async () => {
     vi.stubEnv("RSVP_INBOX_EMAIL", " team@example.com ");
     const invitedTo = { preWedding: false, wedding: false, brunch: true };
     const { ctx, scheduler } = harness([{ ...party, plusOneAllowed: true }], [storedGuest("g1", { invitedTo })]);
@@ -533,7 +533,7 @@ describe("RSVP inbox", () => {
       guestNote: "private message",
       guests: [
         card({ guestId: guestId("g1"), brunch: true, dietaryNotes: "private diet" }),
-        card({ firstName: "Plus", isPlusOne: true }),
+        card({ firstName: " Plus ", lastName: " ", isPlusOne: true }),
         card({ firstName: "", lastName: "" }),
       ],
     });
@@ -547,8 +547,8 @@ describe("RSVP inbox", () => {
           title: "New RSVP · 2 attending",
           displayName: party.displayName,
           events: [
-            { label: "Wedding", count: 1 },
-            { label: "Brunch", count: 1 },
+            { label: "Wedding", names: ["Plus"] },
+            { label: "Brunch", names: ["Rae Haddad"] },
           ],
           submittedAt: expect.any(Number),
         },
@@ -558,14 +558,14 @@ describe("RSVP inbox", () => {
     expect(scheduled(scheduler, "slack:notifyReply")).toHaveLength(1);
   });
 
-  it("keeps the original counts when a party immediately changes its reply to a decline", async () => {
+  it("keeps the original names when a party immediately changes its reply to a decline", async () => {
     vi.stubEnv("RSVP_INBOX_EMAIL", "team@example.com");
     const { ctx, scheduler } = harness();
     await submit._handler(ctx, { token: TOKEN, declined: false, guests: [card()] });
     await submit._handler(ctx, { token: TOKEN, declined: true, guests: [], contactEmail: "receipt@example.com" });
     expect(scheduled(scheduler, "email/send:sendEmail")).toMatchObject([
-      { subject: "New RSVP · 1 attending", props: { events: [{ label: "Wedding", count: 1 }] } },
-      { subject: "Updated RSVP · Declined", props: { events: [{ label: "Wedding", count: 0 }] } },
+      { subject: "New RSVP · 1 attending", props: { events: [{ label: "Wedding", names: ["Rae Haddad"] }] } },
+      { subject: "Updated RSVP · Declined", props: { events: [{ label: "Wedding", names: [] }] } },
     ]);
     expect(scheduled(scheduler, "rsvp:sendConfirmation")).toHaveLength(1);
   });

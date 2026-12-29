@@ -27,11 +27,13 @@ export async function scheduleReplyNotifications(
   const to = process.env.RSVP_INBOX_EMAIL?.trim();
   if (!to || !z.email().safeParse(to).success) return;
 
-  // Snapshot this submission so a quick edit cannot replace the counts in an earlier alert.
+  // Keep the names with this submission, even if the party edits its reply before delivery.
   const invited = partyInvitedTo(party, existing);
   const events = RSVP_EVENTS.filter(({ key }) => invited[key]).map(({ key, label }) => ({
     label,
-    count: attending.filter((guest) => effectiveInvite(party, guest)[key] && guest.attending[key]).length,
+    names: attending
+      .filter((guest) => effectiveInvite(party, guest)[key] && guest.attending[key])
+      .map((guest) => `${guest.firstName.trim()} ${guest.lastName.trim()}`.trim()),
   }));
   const outcome = attending.length ? `${attending.length} attending` : "Declined";
   const subject = `${first ? "New RSVP" : "Updated RSVP"} · ${outcome}`;
