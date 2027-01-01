@@ -22,7 +22,7 @@ describe("the invitation and reminder emails", () => {
       expect(html).toContain("Pre-wedding");
       expect(html).toContain("Saturday 17 July 2027");
       expect(html).not.toContain("Brunch");
-      expect(html).toContain("Venues and times will be on the site soon.");
+      expect(html).not.toContain("Venues and times will be on the site soon.");
       expect(html).toContain('href="https://lauralucien.com/rsvp/token-haddad?s=send-1"');
       expect(html).toContain("Reply to our invitation");
       expect(html).toContain("cid:monogram");

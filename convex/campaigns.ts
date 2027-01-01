@@ -202,7 +202,7 @@ export type InvitationProps = {
 export type InvitationMessage = { subject: string; template: CampaignKind; props: InvitationProps };
 
 export const SUBJECTS: Record<CampaignKind, string> = {
-  invite: "You are invited: Laura & Lucien, 17 July 2027",
+  invite: "You are invited: Laura & Lucien",
   reminder: "A gentle reminder from Laura & Lucien",
 };
 
@@ -267,7 +267,7 @@ export function invitationMessage(
   const replyBy = replyByDate(options.deadline ?? process.env.RSVP_DEADLINE);
 
   return {
-    subject: SUBJECTS[kind],
+    subject: kind === "invite" && invited.wedding ? `${SUBJECTS.invite}, 17 July 2027` : SUBJECTS[kind],
     template: kind,
     props: {
       displayName: party.displayName,

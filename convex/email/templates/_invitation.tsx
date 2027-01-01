@@ -43,10 +43,6 @@ export function InvitationDetails({ events, rsvpUrl, replyBy }: Omit<InvitationE
         ))}
       </Section>
 
-      <Text className="my-4" style={{ ...BODY, textAlign: "center", color: "#6F5E50", fontSize: 15 }}>
-        Venues and times will be on the site soon.
-      </Text>
-
       <Section className="my-7" style={{ textAlign: "center" }}>
         <Button
           href={rsvpUrl}
