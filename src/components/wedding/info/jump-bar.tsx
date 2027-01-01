@@ -53,7 +53,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
 
       <div
         ref={linksRef}
-        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 has-focus-visible:[mask-image:none] md:justify-center-safe md:gap-4 md:[mask-image:none] md:pl-0 lg:gap-5 xl:gap-6 [&::-webkit-scrollbar]:hidden"
+        className="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%_-_4rem),transparent)] pl-5 has-focus-visible:[mask-image:none] md:justify-center-safe md:gap-4 md:[mask-image:none] md:pl-0 lg:gap-5 xl:gap-9 [&::-webkit-scrollbar]:hidden"
       >
         {sections.map((section) => (
           <a
