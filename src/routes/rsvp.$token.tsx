@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { createFileRoute, lazyRouteComponent, Link, notFound, redirect, useRouter } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createFileRoute, lazyRouteComponent, Link, notFound, useRouter } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 import z from "zod";
 
 import type { GuestDraft } from "@/components/rsvp/guest-card";
@@ -61,19 +61,16 @@ export const Route = createFileRoute("/rsvp/$token")({
   loader: async ({ params: { token }, deps: { home, ...link }, location }) => {
     if (!home) return getRsvp({ data: { token, ...link } });
 
-    if (link.test) {
-      const preview = await getHomeContent({ data: { testToken: token } });
-      if (preview) return { preview };
-    } else if (await getRsvp({ data: { token, ...link } })) {
-      // The guest cookie now identifies this party. Keep the token out of shared homepage links.
-      throw redirect({ to: "/", replace: true });
-    }
+    const invitation = await getHomeContent({ data: { link: { token, ...link } } });
+    if (invitation) return { invitation };
     await requireGuestUnlocked(location.href);
     return null;
   },
-  head: () => ({
+  // Masking an already rendered link must not record a second visit.
+  shouldReload: ({ deps, cause }) => (deps.home && cause === "stay" ? false : undefined),
+  head: ({ match }) => ({
     meta: seo({
-      title: "RSVP",
+      title: match.search.home ? undefined : "RSVP",
       description: "Reply to Laura and Lucien's invitation.",
       path: "/rsvp",
       noPreview: true,
@@ -93,14 +90,30 @@ type ContactEmail = { value: string; set: (value: string) => void };
 /** Taken from the query itself, so the screens cannot drift from what it returns. */
 type RsvpData = NonNullable<FunctionReturnType<typeof api.rsvp.getByToken>>;
 
-const TestHome = lazyRouteComponent(() => import("@/components/wedding/home"), "Home");
+const InvitationHome = lazyRouteComponent(() => import("@/components/wedding/home"), "Home");
 
 function RsvpPage() {
   const { token } = Route.useParams();
   const data = Route.useLoaderData();
 
+  const navigate = Route.useNavigate();
+  const showInvitation = data && "invitation" in data && !data.invitation.rsvp?.test;
+  useEffect(() => {
+    if (!showInvitation || window.location.pathname === "/") return;
+    // Keep this tab's route and loader data, but give guests a safe URL to share.
+    void navigate({
+      to: "/rsvp/$token",
+      params: { token },
+      search: true,
+      state: (state) => ({ ...state, invitationOpened: true }),
+      mask: { to: "/", unmaskOnReload: true },
+      replace: true,
+      resetScroll: false,
+    });
+  }, [navigate, showInvitation, token]);
+
   if (data === null) return <NotFound />;
-  if ("preview" in data) return <TestHome data={data.preview} />;
+  if ("invitation" in data) return <InvitationHome data={data.invitation} />;
 
   return <RsvpFlow token={token} data={data} />;
 }

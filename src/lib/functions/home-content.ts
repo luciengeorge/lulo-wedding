@@ -8,6 +8,7 @@ import { api } from "@/../convex/_generated/api";
 import { albumConfigured } from "@/lib/album.server";
 import { fetchAuthQuery, guestClient } from "@/lib/auth-server";
 import { getAdminSession } from "@/lib/functions/admin-session";
+import { getRsvp, GetRsvpSchema } from "@/lib/functions/rsvp";
 import { STRANGER_LET_IN, useGuestSession } from "@/lib/guest-session.server";
 import { type EventFlags, invitedNames, RSVP_EVENTS } from "@/lib/rsvp-rules";
 import { scenesFor } from "@/lib/story-scenes.server";
@@ -30,7 +31,7 @@ type Invitation = {
 
 const HomeContentSchema = z.object({
   as: z.string().max(64).optional(),
-  testToken: z.string().trim().min(1).max(64).optional(),
+  link: GetRsvpSchema.optional(),
 });
 
 /**
@@ -51,19 +52,19 @@ export const getHomeContent = createServerFn({ method: "GET" })
       // Checked before the guest cookie: a couple who once picked a party on this
       // device still get the whole page.
       const signedIn = (await getAdminSession()).status === "ok";
-      const admin = signedIn && !data.testToken;
+      const admin = signedIn && !data.link;
       const preview = admin && data.as ? await previewOf(data.as) : null;
       let invitation = preview;
-      let rsvpToken = data.testToken;
-      if (data.testToken) {
-        // Test the party's view without changing who this device belongs to.
-        invitation = await invitationFor(data.testToken);
+      let rsvpToken = data.link?.token;
+      if (data.link) {
+        // Render from this link. Another tab may already have replaced the cookie.
+        invitation = invitationFor(await getRsvp({ data: data.link }));
         if (!invitation) return null;
       } else if (!admin) {
         const session = await useGuestSession();
         if (!session.data.token) return null;
         rsvpToken = session.data.token;
-        invitation = await invitationFor(rsvpToken);
+        invitation = invitationFor(await guestClient().query(api.rsvp.getByToken, { token: rsvpToken }));
         if (!invitation) {
           await session.update(STRANGER_LET_IN);
           return null;
@@ -83,11 +84,11 @@ export const getHomeContent = createServerFn({ method: "GET" })
       return {
         isAdmin: admin,
         // A second tab can change the cookie before this guest clicks RSVP.
-        rsvp: rsvpToken ? { token: rsvpToken, test: !!data.testToken } : null,
+        rsvp: rsvpToken ? { token: rsvpToken, test: !!data.link?.test } : null,
         guest: admin ? null : (invitation?.displayName ?? null),
         preview: preview?.displayName ?? null,
-        showAlbum: (!data.testToken || signedIn) && albumConfigured(),
-        showRegistry: !data.testToken || signedIn,
+        showAlbum: (!data.link?.test || signedIn) && albumConfigured(),
+        showRegistry: !data.link?.test || signedIn,
         events,
         faqs: showTo(FAQS, keys),
         travelNotes: showTo(TRAVEL_NOTES, keys),
@@ -107,9 +108,7 @@ async function previewOf(partyId: string): Promise<Invitation | null> {
   return await fetchAuthQuery(api.admin.previewInvitation, { partyId }).catch(() => null);
 }
 
-async function invitationFor(token: string): Promise<Invitation | null> {
-  // This lookup also checks access. Only a confirmed missing party clears the cookie.
-  const result = await guestClient().query(api.rsvp.getByToken, { token });
+function invitationFor(result: Awaited<ReturnType<typeof getRsvp>>): Invitation | null {
   if (!result) return null;
 
   const { party, guests } = result;

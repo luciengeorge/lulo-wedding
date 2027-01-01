@@ -37,7 +37,7 @@ const TokenSchema = z.string().trim().min(1).max(64);
 /** How the guest reached the page, when the route knows better than "they had the link". */
 export const VisitViaSchema = z.enum(["lookup", "remembered"]);
 
-const GetRsvpSchema = z.object({
+export const GetRsvpSchema = z.object({
   token: TokenSchema,
   /** The send id an email link carries, so the visit can be joined back to that email. */
   s: z.string().max(64).optional(),

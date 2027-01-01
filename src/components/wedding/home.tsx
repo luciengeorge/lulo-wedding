@@ -101,7 +101,8 @@ function Welcome({ name, test }: { name: string; test: boolean }) {
 
   async function notMe() {
     await forgetGuest();
-    await router.navigate({ to: "/enter" });
+    // Back must not reopen the invitation hidden behind the homepage URL.
+    await router.navigate({ to: "/enter", replace: !!router.state.location.maskedLocation });
   }
 
   return (
