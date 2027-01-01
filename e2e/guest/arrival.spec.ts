@@ -31,6 +31,29 @@ test.describe("a party opening its own link", () => {
     await expectReplyForm(page);
   });
 
+  test("both RSVP links stay with the displayed invitation when another tab opens a different one", async ({
+    page,
+  }) => {
+    await backend.seed([party({ token: TOKEN }), party({ token: "e2e-other", displayName: "Lina", surname: "Saad" })]);
+    await visit(page, `/rsvp/${TOKEN}?home=1`);
+    await expect(page.getByText("Welcome, Rae & Cherif")).toBeVisible();
+
+    const other = await page.context().newPage();
+    await visit(other, "/rsvp/e2e-other?home=1");
+    await expect(other.getByText("Welcome, Lina")).toBeVisible();
+
+    const links = page.getByRole("link", { name: "RSVP", exact: true });
+    await expect(links).toHaveCount(2);
+    await expect(links.last()).toHaveAttribute("href", `/rsvp/${TOKEN}?via=remembered`);
+    await links.first().click();
+    await expect(page).toHaveURL(`/rsvp/${TOKEN}?via=remembered`);
+    await expect(page.getByText("Rae & Cherif")).toBeVisible();
+
+    await other.getByRole("link", { name: "RSVP", exact: true }).last().click();
+    await expect(other).toHaveURL("/rsvp/e2e-other?via=remembered");
+    await expect(other.getByText("Lina")).toBeVisible();
+  });
+
   test("a direct RSVP link still opens the reply form", async ({ page }) => {
     await backend.seed([party({ token: TOKEN })]);
 

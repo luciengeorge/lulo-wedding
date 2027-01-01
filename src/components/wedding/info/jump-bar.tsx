@@ -15,11 +15,17 @@ export const INFO_SECTIONS = [
 
 const WITH_ALBUM = [...INFO_SECTIONS, { id: "album", label: "Photos" }];
 
-// A test invitation has no remembered party. Keep both RSVP links on the test copy.
-export function rsvpLink(testToken?: string) {
-  return testToken
-    ? ({ to: "/rsvp/$token", params: { token: testToken }, search: { test: 1 } } as const)
-    : ({ to: "/rsvp" } as const);
+export type RsvpTarget = { token: string; test: boolean } | null;
+
+export function rsvpLink(rsvp: RsvpTarget) {
+  if (!rsvp) return { to: "/rsvp" } as const;
+  return {
+    to: "/rsvp/$token",
+    params: { token: rsvp.token },
+    search: rsvp.test ? { test: 1 } : { via: "remembered" },
+    // Hovering must not switch the remembered party or log a visit.
+    preload: false,
+  } as const;
 }
 
 const WITHOUT_REGISTRY = INFO_SECTIONS.filter((section) => section.id !== "registry");
@@ -27,11 +33,11 @@ const WITHOUT_REGISTRY = INFO_SECTIONS.filter((section) => section.id !== "regis
 export function JumpBar({
   showAlbum,
   showRegistry = true,
-  testToken,
+  rsvp,
 }: {
   showAlbum: boolean;
   showRegistry?: boolean;
-  testToken?: string;
+  rsvp: RsvpTarget;
 }) {
   const sections = showAlbum ? WITH_ALBUM : showRegistry ? INFO_SECTIONS : WITHOUT_REGISTRY;
   const active = useActiveSection(sections);
@@ -95,7 +101,7 @@ export function JumpBar({
       {FEATURES.rsvp ? (
         <div className="flex shrink-0 justify-end md:w-22 lg:w-[140px] xl:w-[220px]">
           <Link
-            {...rsvpLink(testToken)}
+            {...rsvpLink(rsvp)}
             className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-display text-xs font-semibold tracking-[0.18em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper md:mr-0 lg:h-10 lg:px-6 lg:text-[13px]"
           >
             RSVP

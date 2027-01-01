@@ -100,7 +100,7 @@ function RsvpPage() {
   const data = Route.useLoaderData();
 
   if (data === null) return <NotFound />;
-  if ("preview" in data) return <TestHome data={data.preview} testToken={token} />;
+  if ("preview" in data) return <TestHome data={data.preview} />;
 
   return <RsvpFlow token={token} data={data} />;
 }

@@ -51,6 +51,7 @@ it("checks access and loads a guest's schedule in one query, ignoring a preview 
   request.mockResolvedValueOnce(Response.json({ status: "success", value: { party, guests: [] } }));
   const home = await getHomeContent({ data: { as: "other-party" } });
   expect(home).toMatchObject({ isAdmin: false, guest: party.displayName, preview: null, events: [{ key: "wedding" }] });
+  expect(home?.rsvp).toEqual({ token: session.token, test: false });
   expect(preview).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledOnce();
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({ path: "rsvp:getByToken" });
@@ -69,6 +70,7 @@ it("previews only the linked party without replacing the remembered guest or gra
     guest: party.displayName,
     showAlbum: false,
     showRegistry: false,
+    rsvp: { token: "test-link", test: true },
     events: [{ key: "wedding" }],
   });
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({ args: [{ token: "test-link" }] });
@@ -98,7 +100,7 @@ it.each(["", "__Secure-"])("verifies the %sBetter Auth session before using an o
   vi.stubEnv("ADMIN_EMAILS", "admin@example.test");
   request.mockResolvedValueOnce(Response.json({ user: { id: "sample", email: "admin@example.test" } }));
   const home = await getHomeContent({ data: {} });
-  expect(home).toMatchObject({ isAdmin: true, guest: null });
+  expect(home).toMatchObject({ isAdmin: true, guest: null, rsvp: null });
   expect(home?.events).toHaveLength(3);
   expect(request).toHaveBeenCalledOnce();
   expect(request.mock.calls[0][0]).toBe("https://example.test/api/auth/get-session");

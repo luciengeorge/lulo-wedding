@@ -54,6 +54,7 @@ export const getHomeContent = createServerFn({ method: "GET" })
       const admin = signedIn && !data.testToken;
       const preview = admin && data.as ? await previewOf(data.as) : null;
       let invitation = preview;
+      let rsvpToken = data.testToken;
       if (data.testToken) {
         // Test the party's view without changing who this device belongs to.
         invitation = await invitationFor(data.testToken);
@@ -61,7 +62,8 @@ export const getHomeContent = createServerFn({ method: "GET" })
       } else if (!admin) {
         const session = await useGuestSession();
         if (!session.data.token) return null;
-        invitation = await invitationFor(session.data.token);
+        rsvpToken = session.data.token;
+        invitation = await invitationFor(rsvpToken);
         if (!invitation) {
           await session.update(STRANGER_LET_IN);
           return null;
@@ -80,6 +82,8 @@ export const getHomeContent = createServerFn({ method: "GET" })
       const story = storyFor(keys);
       return {
         isAdmin: admin,
+        // A second tab can change the cookie before this guest clicks RSVP.
+        rsvp: rsvpToken ? { token: rsvpToken, test: !!data.testToken } : null,
         guest: admin ? null : (invitation?.displayName ?? null),
         preview: preview?.displayName ?? null,
         showAlbum: (!data.testToken || signedIn) && albumConfigured(),

@@ -5,7 +5,7 @@ import type { getHomeContent } from "@/lib/functions/home-content";
 import { AdminBar } from "@/components/wedding/admin-bar";
 import { PhotoAlbum } from "@/components/wedding/album/photo-album";
 import { InfoSections } from "@/components/wedding/info/info-sections";
-import { JumpBar, rsvpLink } from "@/components/wedding/info/jump-bar";
+import { JumpBar, rsvpLink, type RsvpTarget } from "@/components/wedding/info/jump-bar";
 import { Monogram } from "@/components/wedding/monogram";
 import { Story, WatchStory } from "@/components/wedding/story/story";
 import { VenueSketch } from "@/components/wedding/venue-sketch";
@@ -14,21 +14,21 @@ import { forgetGuest } from "@/lib/functions/guest-gate";
 
 type HomeData = NonNullable<Awaited<ReturnType<typeof getHomeContent>>>;
 
-export function Home({ data, testToken }: { data: HomeData; testToken?: string }) {
-  const { isAdmin, preview, guest, story, showAlbum, ...content } = data;
+export function Home({ data }: { data: HomeData }) {
+  const { isAdmin, preview, guest, story, showAlbum, rsvp, ...content } = data;
 
   return (
     <div id="top" className="lulo-paper flex min-h-svh w-full flex-col">
       <div className="lulo-invitation flex flex-col">
         {preview ? <PreviewBar name={preview} /> : null}
         <Story {...story}>
-          <Hero guest={guest} isAdmin={isAdmin} test={!!testToken} />
+          <Hero guest={guest} isAdmin={isAdmin} test={!!rsvp?.test} />
         </Story>
       </div>
-      <JumpBar showAlbum={showAlbum} showRegistry={content.showRegistry} testToken={testToken} />
+      <JumpBar showAlbum={showAlbum} showRegistry={content.showRegistry} rsvp={rsvp} />
       <InfoSections {...content} />
       {showAlbum ? <PhotoAlbum /> : null}
-      <Closing testToken={testToken} />
+      <Closing rsvp={rsvp} />
     </div>
   );
 }
@@ -148,7 +148,7 @@ function OliveBranch() {
 }
 
 /** One last way to reply before the album. */
-function Closing({ testToken }: { testToken?: string }) {
+function Closing({ rsvp }: { rsvp: RsvpTarget }) {
   return (
     <div className="flex flex-col items-center gap-5 px-6 py-16 lg:py-24">
       <span aria-hidden className="block h-px w-[52px] bg-amber" />
@@ -157,7 +157,7 @@ function Closing({ testToken }: { testToken?: string }) {
       </p>
       {FEATURES.rsvp ? (
         <Link
-          {...rsvpLink(testToken)}
+          {...rsvpLink(rsvp)}
           className="flex h-[52px] w-full max-w-[342px] items-center justify-center rounded-[3px] bg-ink font-display text-[15px] font-semibold tracking-[0.16em] text-paper transition-opacity hover:opacity-90"
         >
           RSVP
