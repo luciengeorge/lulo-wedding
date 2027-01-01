@@ -4,7 +4,7 @@ import type { EmailEvent } from "@convex-dev/resend";
 
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Doc, Id } from "./_generated/dataModel";
 
@@ -83,10 +83,14 @@ const guestsOf = (t: T, partyId: Id<"parties">) =>
 const APP_SERVER_SECRET = "app-server-secret-for-tests";
 
 beforeEach(() => {
+  // Keep scheduled notifications queued until a test explicitly runs them.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   auth.admin = false;
   delete process.env.RSVP_DEADLINE;
   process.env.APP_SERVER_SECRET = APP_SERVER_SECRET;
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("handleEmailEvent", () => {
   const common = {
@@ -177,6 +181,7 @@ describe("sendConfirmation", () => {
     expect(send).toMatchObject({ partyId, channel: "email", kind: "receipt", to: "rae@example.com", status: "queued" });
 
     const [job] = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(job.state.kind).toBe("pending");
     const [args] = job.args as [{ sendId: string; props: { rsvpUrl: string } }];
     expect(args.sendId).toBe(send._id);
     expect(args.props.rsvpUrl).toBe(`https://lauralucien.com/rsvp/token-haddad?s=${send._id}`);
@@ -184,13 +189,6 @@ describe("sendConfirmation", () => {
 });
 
 describe("submit", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    return () => {
-      vi.useRealTimers();
-    };
-  });
-
   const reply = (declined: boolean) => ({
     token: PARTY.token,
     declined,
