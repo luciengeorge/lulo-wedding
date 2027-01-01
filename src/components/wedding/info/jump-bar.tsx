@@ -15,8 +15,31 @@ export const INFO_SECTIONS = [
 
 const WITH_ALBUM = [...INFO_SECTIONS, { id: "album", label: "Photos" }];
 
-export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
-  const sections = showAlbum ? WITH_ALBUM : INFO_SECTIONS;
+export type RsvpTarget = { token: string; test: boolean } | null;
+
+export function rsvpLink(rsvp: RsvpTarget) {
+  if (!rsvp) return { to: "/rsvp" } as const;
+  return {
+    to: "/rsvp/$token",
+    params: { token: rsvp.token },
+    search: rsvp.test ? { test: 1 } : { via: "remembered" },
+    // Hovering must not switch the remembered party or log a visit.
+    preload: false,
+  } as const;
+}
+
+const WITHOUT_REGISTRY = INFO_SECTIONS.filter((section) => section.id !== "registry");
+
+export function JumpBar({
+  showAlbum,
+  showRegistry = true,
+  rsvp,
+}: {
+  showAlbum: boolean;
+  showRegistry?: boolean;
+  rsvp: RsvpTarget;
+}) {
+  const sections = showAlbum ? WITH_ALBUM : showRegistry ? INFO_SECTIONS : WITHOUT_REGISTRY;
   const active = useActiveSection(sections);
   const linksRef = useRef<HTMLDivElement>(null);
 
@@ -78,7 +101,7 @@ export function JumpBar({ showAlbum }: { showAlbum: boolean }) {
       {FEATURES.rsvp ? (
         <div className="flex shrink-0 justify-end md:w-22 lg:w-[140px] xl:w-[220px]">
           <Link
-            to="/rsvp"
+            {...rsvpLink(rsvp)}
             className="relative mr-4 flex h-9 items-center rounded-[3px] border border-ink/60 px-4 font-display text-xs font-semibold tracking-[0.18em] text-ink transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink hover:text-paper md:mr-0 lg:h-10 lg:px-6 lg:text-[13px]"
           >
             RSVP

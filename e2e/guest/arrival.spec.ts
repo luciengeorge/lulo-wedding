@@ -13,7 +13,71 @@ import { sendButton, expectReplyForm } from "../rsvp-form";
 const TOKEN = "e2e-arrival";
 
 test.describe("a party opening its own link", () => {
-  test("is let straight in, onto the reply form", async ({ page }) => {
+  test("a WhatsApp invitation opens the right homepage on a shared phone, then RSVP opens the form", async ({
+    page,
+  }) => {
+    await backend.seed([party({ token: TOKEN }), party({ token: "e2e-other", displayName: "Lina", surname: "Saad" })]);
+    const sendId = await backend.seedSend({ token: TOKEN, channel: "whatsapp", kind: "invite" });
+    await visit(page, "/rsvp/e2e-other");
+    await visit(page, `/rsvp/${TOKEN}?s=${sendId}&home=1`);
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("Welcome, Rae & Cherif")).toBeVisible();
+    await expect(page.getByText("FARAYA · LEBANON")).toBeVisible();
+    expect((await backend.activity(TOKEN)).visits).toEqual([{ source: "whatsapp", sendId }]);
+
+    await page.getByRole("link", { name: "RSVP", exact: true }).first().click();
+    await expect(page).toHaveURL(`/rsvp/${TOKEN}?via=remembered`);
+    await expectReplyForm(page);
+  });
+
+  test("both RSVP links stay with the displayed invitation when another tab opens a different one", async ({
+    page,
+  }) => {
+    await backend.seed([party({ token: TOKEN }), party({ token: "e2e-other", displayName: "Lina", surname: "Saad" })]);
+    const other = await page.context().newPage();
+    await Promise.all([visit(page, `/rsvp/${TOKEN}?home=1`), visit(other, "/rsvp/e2e-other?home=1")]);
+    await expect(page).toHaveURL("/");
+    await expect(other).toHaveURL("/");
+    await expect(page.getByText("Welcome, Rae & Cherif")).toBeVisible();
+    await expect(other.getByText("Welcome, Lina")).toBeVisible();
+
+    const links = page.getByRole("link", { name: "RSVP", exact: true });
+    await expect(links).toHaveCount(2);
+    await expect(links.last()).toHaveAttribute("href", `/rsvp/${TOKEN}?via=remembered`);
+    await links.first().click();
+    await expect(page).toHaveURL(`/rsvp/${TOKEN}?via=remembered`);
+    await expect(page.getByText("Rae & Cherif")).toBeVisible();
+
+    await other.getByRole("link", { name: "RSVP", exact: true }).last().click();
+    await expect(other).toHaveURL("/rsvp/e2e-other?via=remembered");
+    await expect(other.getByText("Lina")).toBeVisible();
+  });
+
+  test("the invitation and its reply work without a guest cookie", async ({ page }) => {
+    await backend.seed([party({ token: TOKEN })]);
+    const response = await page.goto(`/rsvp/${TOKEN}?home=1`);
+    expect(response?.request().redirectedFrom()).toBeNull();
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("Welcome, Rae & Cherif")).toBeVisible();
+    await page.context().clearCookies();
+    await page.getByRole("link", { name: "RSVP", exact: true }).first().click();
+    await expectReplyForm(page);
+  });
+
+  test("Not you removes the invitation from this tab's history", async ({ page }) => {
+    await backend.seed([party({ token: TOKEN })]);
+    await visit(page, "/enter");
+    await visit(page, `/rsvp/${TOKEN}?home=1`);
+    await expect(page).toHaveURL("/");
+    await page.getByRole("button", { name: "Not you?" }).click();
+    await expect(page).toHaveURL("/enter");
+    await page.goBack();
+    await expect(page).toHaveURL("/enter");
+    await expect(page.getByText("Welcome, Rae & Cherif")).toHaveCount(0);
+  });
+
+  test("a direct RSVP link still opens the reply form", async ({ page }) => {
     await backend.seed([party({ token: TOKEN })]);
 
     await visit(page, `/rsvp/${TOKEN}`);

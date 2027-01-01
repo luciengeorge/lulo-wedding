@@ -1630,12 +1630,13 @@ export const resendWhatsApp = mutation({
       throw new ConvexError("That number is no longer on this party.");
     }
 
+    const kind = send.kind === "reminder" ? "reminder" : "invite";
     await ctx.db.patch(sendId, { status: "queued", uncertain: undefined, sentAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendInvite, {
       sendId,
       to: send.to,
-      params: whatsAppInviteParams(party, guests, { sendId }),
-      kind: send.kind === "reminder" ? "reminder" : "invite",
+      params: whatsAppInviteParams(kind, party, guests, { sendId }),
+      kind,
     });
     return null;
   },

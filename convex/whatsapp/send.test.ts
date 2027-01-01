@@ -616,7 +616,7 @@ describe("sendTestWhatsApp", () => {
 
     expect(await test(t, partyId, "+44 20 7946 0123")).toEqual({ ok: true });
 
-    expect(await captured(t)).toMatchObject([{ to: TO, params: { button: "token-test?test=1" } }]);
+    expect(await captured(t)).toMatchObject([{ to: TO, params: { button: "token-test?test=1&home=1" } }]);
     expect(await t.run((ctx) => ctx.db.query("sends").collect())).toHaveLength(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -645,7 +645,7 @@ describe("sendTestWhatsApp", () => {
     const body = JSON.parse(init.body as string);
     expect(body.template.components[0].parameters[0].image.link).toBe(link);
     expect(body.biz_opaque_callback_data).toBeUndefined();
-    expect(body.template.components[2].parameters[0].text).toMatch(/\?test=1$/);
+    expect(body.template.components[2].parameters[0].text).toMatch(/\?test=1&home=1$/);
   });
 
   it("gives Meta's reason when it refuses, and admits when it did not answer", async () => {
@@ -674,6 +674,7 @@ describe("sendTestWhatsApp", () => {
     const body = JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string);
     expect(body.template.name).toBe("reminder_template");
     expect(body.template.components.map((part: { type: string }) => part.type)).toEqual(["body", "button"]);
+    expect(body.template.components[1].parameters[0].text).toMatch(/\?test=1$/);
     expect(await t.run(async (ctx) => (await ctx.db.get(partyId))?.card ?? null)).toBeNull();
 
     delete process.env.WHATSAPP_REMINDER_TEMPLATE;

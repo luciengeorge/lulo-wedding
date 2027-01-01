@@ -351,7 +351,12 @@ describe("uncertain rows", () => {
       (row) => row.name === "whatsapp/send:sendInvite",
     );
     expect(job.args).toMatchObject([
-      { sendId, to: "+442079460123", params: { button: expect.stringMatching(`\\?s=${sendId}$`) }, kind: "invite" },
+      {
+        sendId,
+        to: "+442079460123",
+        params: { button: expect.stringMatching(`\\?s=${sendId}&home=1$`) },
+        kind: "invite",
+      },
     ]);
 
     await receive(
@@ -374,7 +379,9 @@ describe("uncertain rows", () => {
     const [job] = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).filter(
       (row) => row.name === "whatsapp/send:sendInvite",
     );
-    expect(job.args).toMatchObject([{ sendId, kind: "reminder" }]);
+    expect(job.args).toMatchObject([
+      { sendId, kind: "reminder", params: { button: expect.stringMatching(`\\?s=${sendId}$`) } },
+    ]);
   });
 
   it("refuses a number that is no longer on the party", async () => {
