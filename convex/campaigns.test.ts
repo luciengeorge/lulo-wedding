@@ -102,6 +102,16 @@ describe("invitationMessage", () => {
     ]);
   });
 
+  it("includes the wedding date only when someone in the party is invited to the wedding", () => {
+    const brunch = { ...party, invitedToWedding: false, invitedToBrunch: true };
+    const message = invitationMessage("invite", brunch, []);
+    expect(message.subject).toBe("You are invited: Laura & Lucien");
+    expect(message.props.events).toEqual([{ label: "Brunch", date: "Sunday 18 July 2027" }]);
+
+    const guest = { invitedTo: { preWedding: false, wedding: true, brunch: true } };
+    expect(invitationMessage("invite", brunch, [guest]).subject).toBe("You are invited: Laura & Lucien, 17 July 2027");
+  });
+
   it("puts the send id on the link, or marks a test copy", () => {
     const sent = invitationMessage("invite", party, [], { sendId: "s1" as Id<"sends"> });
     expect(sent.props.rsvpUrl).toBe("https://lauralucien.com/rsvp/token-haddad?s=s1");
