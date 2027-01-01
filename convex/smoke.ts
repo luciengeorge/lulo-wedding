@@ -58,7 +58,7 @@ async function resetSmokeParty(ctx: MutationCtx) {
     .collect();
 
   for (const party of existing) {
-    for (const table of ["guests", "sends", "visits"] as const) {
+    for (const table of ["guests", "sends", "visits", "visitSummaries"] as const) {
       const rows = await ctx.db
         .query(table)
         .withIndex("by_party", (q) => q.eq("partyId", party._id))

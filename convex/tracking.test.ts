@@ -253,6 +253,24 @@ describe("recordVisit", () => {
   const visit = (t: T, args: { source?: "link" | "email" | "lookup" | "remembered"; sendId?: string } = {}) =>
     t.mutation(api.rsvp.recordVisit, { token: PARTY.token, source: args.source ?? "link", sendId: args.sendId });
 
+  it("keeps historical and new visits exact while summaries catch up", async () => {
+    const t = setup();
+    const partyId = await insertParty(t);
+    await t.run(async (ctx) => {
+      for (let at = 1; at <= 130; at++) await ctx.db.insert("visits", { partyId, at, source: "link" });
+    });
+    const first = async () => (await t.query(api.admin.listParties, {})).rows[0];
+    expect(await first()).toMatchObject({ visitCount: 130, lastVisitAt: 130 });
+    await visit(t);
+    const latest = (await first())?.lastVisitAt;
+    expect(latest).toBeGreaterThan(130);
+    for (let round = 0; round < 4; round++) {
+      await t.mutation(internal.rsvp.summarizeVisits, {});
+      expect(await first()).toMatchObject({ visitCount: 131, lastVisitAt: latest });
+    }
+    expect(await visitsOf(t, partyId)).toHaveLength(131);
+  });
+
   it("counts a reload within half an hour once, but a different way in separately", async () => {
     const t = setup();
     const partyId = await insertParty(t);

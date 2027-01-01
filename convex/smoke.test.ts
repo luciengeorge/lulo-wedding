@@ -20,7 +20,14 @@ const reset = handlerOf(registeredReset);
 
 /** Just enough of a database for the seed: rows by table, found by one indexed field. */
 function fakeDb() {
-  const tables: Record<string, Row[]> = { parties: [], guests: [], sends: [], visits: [], giftAccounts: [] };
+  const tables: Record<string, Row[]> = {
+    parties: [],
+    guests: [],
+    sends: [],
+    visits: [],
+    visitSummaries: [],
+    giftAccounts: [],
+  };
   let next = 0;
   const db = {
     query: (table: string) => ({
@@ -44,6 +51,7 @@ function fakeDb() {
     ctx: { db } as unknown as MutationCtx,
     parties: () => tables.parties as Row[],
     accounts: () => tables.giftAccounts as Row[],
+    summaries: () => tables.visitSummaries as Row[],
   };
 }
 
@@ -99,6 +107,17 @@ describe("what a preview is seeded with", () => {
     expect(parties().find((party) => party.displayName === "Whole & Weekend")).toEqual(before);
     expect(again.token).not.toBe(first?.token);
     expect(parties()).toHaveLength(2);
+  });
+
+  it("only removes visit summaries belonging to the smoke party on reset", async () => {
+    const { ctx, parties, summaries } = fakeDb();
+    await seed._handler(ctx, {});
+    for (const party of parties()) {
+      summaries().push({ _id: `summary-${party._id}`, partyId: party._id, count: 1, lastAt: 123 });
+    }
+    const weekend = parties().find((party) => party.displayName === "Whole & Weekend");
+    await reset._handler(ctx, {});
+    expect(summaries().map((row) => row.partyId)).toEqual([weekend?._id]);
   });
 
   it("refuses anywhere mail is not captured", async () => {

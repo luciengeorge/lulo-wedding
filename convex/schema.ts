@@ -241,6 +241,7 @@ export default defineSchema({
 
   /** A party's link being opened. The receiving end of every channel, WhatsApp included. */
   visits: defineTable({
+    summarized: v.optional(v.literal(true)),
     partyId: v.id("parties"),
     at: v.number(),
     source: v.union(
@@ -252,7 +253,15 @@ export default defineSchema({
     ),
     /** The message the visit came from, when the link carried one. */
     sendId: v.optional(v.id("sends")),
-  }).index("by_party", ["partyId", "at"]),
+  })
+    .index("by_party", ["partyId", "at"])
+    .index("by_summarized", ["summarized"]),
+
+  visitSummaries: defineTable({
+    partyId: v.id("parties"),
+    count: v.number(),
+    lastAt: v.number(),
+  }).index("by_party", ["partyId"]),
 
   /**
    * Outbound email, captured instead of sent.

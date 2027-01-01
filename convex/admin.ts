@@ -208,12 +208,17 @@ function bucketByParty<T extends { partyId: Id<"parties"> }>(rows: readonly T[])
  * with a throttle on visits and a handful of messages per party they stay in the
  * low thousands for one wedding — scanning them beats 400 index reads per table.
  */
-export async function loadAll(ctx: QueryCtx) {
+export async function loadAll(ctx: QueryCtx, legacyVisitsOnly = false) {
   const [parties, guests, sends, visits] = await Promise.all([
     ctx.db.query("parties").collect(),
     ctx.db.query("guests").collect(),
     ctx.db.query("sends").collect(),
-    ctx.db.query("visits").collect(),
+    legacyVisitsOnly
+      ? ctx.db
+          .query("visits")
+          .withIndex("by_summarized", (q) => q.eq("summarized", undefined))
+          .collect()
+      : ctx.db.query("visits").collect(),
   ]);
   return {
     parties,
@@ -322,10 +327,13 @@ const stillDeclinedEarly = (party: PartyRow) => party.earlyDecline && party.resp
 
 /** Loads every party with its RSVP summary and engagement attached. */
 async function loadParties(ctx: QueryCtx): Promise<PartyRow[]> {
-  const [{ parties, guestsByParty, sendsByParty, allSendsByParty, visitsByParty }, campaigns] = await Promise.all([
-    loadAll(ctx),
-    ctx.db.query("campaigns").collect(),
-  ]);
+  const [{ parties, guestsByParty, sendsByParty, allSendsByParty, visitsByParty }, campaigns, summaries] =
+    await Promise.all([
+      loadAll(ctx, true),
+      ctx.db.query("campaigns").collect(),
+      ctx.db.query("visitSummaries").collect(),
+    ]);
+  const visits = new Map(summaries.map((summary) => [summary.partyId, summary]));
   const senders = new Map(
     campaigns.map((campaign) => [campaign._id, senderName(campaign.createdByName, campaign.createdBy)]),
   );
@@ -334,6 +342,11 @@ async function loadParties(ctx: QueryCtx): Promise<PartyRow[]> {
   return parties.map(({ _creationTime: _ignored, confirmationPending: _pending, ...party }) => {
     const guests = guestsByParty.get(party._id) ?? [];
     const engagement = engagementOf(sendsByParty.get(party._id) ?? [], visitsByParty.get(party._id) ?? []);
+    const summary = visits.get(party._id);
+    if (summary) {
+      engagement.visitCount += summary.count;
+      engagement.lastVisitAt = Math.max(engagement.lastVisitAt ?? summary.lastAt, summary.lastAt);
+    }
     const invitation = invitationOf(allSendsByParty.get(party._id) ?? [], sentBy);
     return {
       ...party,
@@ -447,7 +460,11 @@ async function deleteDependents(ctx: MutationCtx, partyId: Id<"parties">): Promi
     .withIndex("by_party", (q) => q.eq("partyId", partyId))
     .collect();
 
-  for (const row of [...guests, ...sends, ...visits]) await ctx.db.delete(row._id);
+  const summaries = await ctx.db
+    .query("visitSummaries")
+    .withIndex("by_party", (q) => q.eq("partyId", partyId))
+    .collect();
+  for (const row of [...guests, ...sends, ...visits, ...summaries]) await ctx.db.delete(row._id);
 
   // A run whose only recipients were deleted would linger in Recent sends as an
   // empty "0 sent". One that still reaches other parties stays, with true counts.

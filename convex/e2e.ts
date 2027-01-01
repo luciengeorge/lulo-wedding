@@ -120,7 +120,7 @@ export const reset = internalMutation({
     for (const send of await ctx.db.query("sends").collect()) {
       if (send.scheduledId) await ctx.scheduler.cancel(send.scheduledId);
     }
-    for (const table of ["sends", "visits", "campaigns", "capturedWhatsApp"] as const) {
+    for (const table of ["sends", "visits", "visitSummaries", "campaigns", "capturedWhatsApp"] as const) {
       for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
     }
 

@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import type { EventFlags, ReplyGuest, RsvpEventKey, RsvpStatus } from "../src/lib/rsvp-rules";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 import { matches, nameKeys } from "../src/lib/name-search";
 import {
@@ -525,12 +525,50 @@ export const recordVisit = mutation({
       .collect();
     if (recent.some((visit) => visit.source === from)) return null;
 
+    const legacy = await ctx.db
+      .query("visits")
+      .withIndex("by_summarized", (q) => q.eq("summarized", undefined))
+      .first();
+    if (legacy) await ctx.scheduler.runAfter(0, internal.rsvp.summarizeVisits, {});
+    await addVisit(ctx, party._id, now);
     await ctx.db.insert("visits", {
+      summarized: true,
       partyId: party._id,
       at: now,
       source: from,
       ...(send ? { sendId: send._id } : {}),
     });
+    return null;
+  },
+});
+
+// Only summarized visits contribute to this counter. The guest list includes
+// unmarked historical visits separately throughout the incremental upgrade.
+async function addVisit(ctx: MutationCtx, partyId: Id<"parties">, at: number) {
+  const prior = await ctx.db
+    .query("visitSummaries")
+    .withIndex("by_party", (q) => q.eq("partyId", partyId))
+    .unique();
+  if (prior) {
+    await ctx.db.patch(prior._id, { count: prior.count + 1, lastAt: Math.max(at, prior.lastAt) });
+  } else {
+    await ctx.db.insert("visitSummaries", { partyId, count: 1, lastAt: at });
+  }
+}
+
+export const summarizeVisits = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const batch = await ctx.db
+      .query("visits")
+      .withIndex("by_summarized", (q) => q.eq("summarized", undefined))
+      .take(64);
+    for (const visit of batch) {
+      await addVisit(ctx, visit.partyId, visit.at);
+      await ctx.db.patch(visit._id, { summarized: true });
+    }
+    if (batch.length === 64) await ctx.scheduler.runAfter(0, internal.rsvp.summarizeVisits, {});
     return null;
   },
 });
