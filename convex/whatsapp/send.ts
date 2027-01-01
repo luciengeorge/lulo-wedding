@@ -127,9 +127,7 @@ function sendTemplate(
           type: "body",
           parameters: [
             { type: "text", parameter_name: "display_name", text: message.params.displayName },
-            ...(message.kind === "invite"
-              ? [{ type: "text", parameter_name: "password", text: config.password }]
-              : []),
+            ...(message.kind === "invite" ? [{ type: "text", parameter_name: "password", text: config.password }] : []),
             { type: "text", parameter_name: "reply_by", text: message.params.replyBy },
           ],
         },
@@ -270,11 +268,11 @@ async function partyFor(ctx: QueryCtx, partyId: Id<"parties">) {
 }
 
 export const testParams = internalQuery({
-  args: { partyId: v.id("parties") },
+  args: { partyId: v.id("parties"), kind: campaignKind },
   returns: params,
-  handler: async (ctx, { partyId }) => {
+  handler: async (ctx, { partyId, kind }) => {
     const { party, guests } = await partyFor(ctx, partyId);
-    return whatsAppInviteParams(party, guests, { test: true });
+    return whatsAppInviteParams(kind, party, guests, { test: true });
   },
 });
 
@@ -290,7 +288,7 @@ export const preview = query({
   }),
   handler: async (ctx, { partyId }) => {
     const { party, guests } = await partyFor(ctx, partyId);
-    const { displayName, replyBy } = whatsAppInviteParams(party, guests);
+    const { displayName, replyBy } = whatsAppInviteParams("invite", party, guests);
     return {
       displayName,
       events: invitedEventLines(party, guests),
@@ -448,7 +446,7 @@ export const sendTestWhatsApp = action({
   args: { partyId: v.id("parties"), to: v.string(), kind: v.optional(campaignKind) },
   returns: v.union(v.object({ ok: v.literal(true) }), v.object({ ok: v.literal(false), reason: v.string() })),
   handler: async (ctx, { partyId, to, kind = "invite" }) => {
-    const values = await ctx.runQuery(internal.whatsapp.send.testParams, { partyId });
+    const values = await ctx.runQuery(internal.whatsapp.send.testParams, { partyId, kind });
     const { numbers, unreadable } = parsePhones(to);
     if (numbers.length !== 1 || unreadable.length > 0) {
       return { ok: false as const, reason: "Type one phone number, starting with + and its country code." };

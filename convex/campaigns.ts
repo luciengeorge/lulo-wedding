@@ -244,7 +244,12 @@ type InvitedParty = Pick<
 >;
 type InvitationLink = { sendId?: Id<"sends">; test?: boolean };
 
-const linkQuery = (link: InvitationLink) => (link.sendId ? `?s=${link.sendId}` : link.test ? "?test=1" : "");
+// Both channels use the approved WhatsApp path. Only invitations start at the film.
+function linkQuery(kind: CampaignKind, link: InvitationLink) {
+  const query = link.sendId ? `?s=${link.sendId}` : link.test ? "?test=1" : "";
+  if (kind === "reminder") return query;
+  return query ? `${query}&home=1` : "?home=1";
+}
 
 /**
  * What one party's email says. Built from fields listed one by one, like the
@@ -263,7 +268,7 @@ export function invitationMessage(
   options: { siteUrl?: string; deadline?: string } = {},
 ): InvitationMessage {
   const invited = partyInvitedTo(party, guests);
-  const query = linkQuery(link);
+  const query = linkQuery(kind, link);
   const replyBy = replyByDate(options.deadline ?? process.env.RSVP_DEADLINE);
 
   return {
@@ -306,6 +311,7 @@ export const inviteName = (displayName: string) => displayName.replace(/\s+/g, "
  * gets a sentence. `button` completes the template's `/rsvp/{{1}}` link.
  */
 export function whatsAppInviteParams(
+  kind: CampaignKind,
   party: InvitedParty,
   guests: readonly { invitedTo?: EventFlags }[],
   link: InvitationLink = {},
@@ -318,7 +324,7 @@ export function whatsAppInviteParams(
       .map((event) => EVENT_LETTERS[event.key])
       .join(""),
     replyBy: replyBy ? `Please reply by ${replyBy}.` : "Please reply when you can.",
-    button: `${party.token}${linkQuery(link)}`,
+    button: `${party.token}${linkQuery(kind, link)}`,
   };
 }
 
@@ -605,7 +611,7 @@ async function dispatchWhatsApp(
   await ctx.scheduler.runAfter(0, internal.whatsapp.send.sendInvite, {
     sendId: send._id,
     to,
-    params: whatsAppInviteParams(party, guests, { sendId: send._id }),
+    params: whatsAppInviteParams(kind, party, guests, { sendId: send._id }),
     kind,
   });
   await ctx.db.patch(send._id, { scheduledId: undefined, sentAt: now });

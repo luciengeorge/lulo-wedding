@@ -13,7 +13,25 @@ import { sendButton, expectReplyForm } from "../rsvp-form";
 const TOKEN = "e2e-arrival";
 
 test.describe("a party opening its own link", () => {
-  test("is let straight in, onto the reply form", async ({ page }) => {
+  test("a WhatsApp invitation opens the right homepage on a shared phone, then RSVP opens the form", async ({
+    page,
+  }) => {
+    await backend.seed([party({ token: TOKEN }), party({ token: "e2e-other", displayName: "Lina", surname: "Saad" })]);
+    const sendId = await backend.seedSend({ token: TOKEN, channel: "whatsapp", kind: "invite" });
+    await visit(page, "/rsvp/e2e-other");
+    await visit(page, `/rsvp/${TOKEN}?s=${sendId}&home=1`);
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("Welcome, Rae & Cherif")).toBeVisible();
+    await expect(page.getByText("FARAYA · LEBANON")).toBeVisible();
+    expect((await backend.activity(TOKEN)).visits).toEqual([{ source: "whatsapp", sendId }]);
+
+    await page.getByRole("link", { name: "RSVP", exact: true }).first().click();
+    await expect(page).toHaveURL(`/rsvp/${TOKEN}?via=remembered`);
+    await expectReplyForm(page);
+  });
+
+  test("a direct RSVP link still opens the reply form", async ({ page }) => {
     await backend.seed([party({ token: TOKEN })]);
 
     await visit(page, `/rsvp/${TOKEN}`);

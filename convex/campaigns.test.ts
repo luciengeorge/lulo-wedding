@@ -114,7 +114,7 @@ describe("invitationMessage", () => {
 
   it("puts the send id on the link, or marks a test copy", () => {
     const sent = invitationMessage("invite", party, [], { sendId: "s1" as Id<"sends"> });
-    expect(sent.props.rsvpUrl).toBe("https://lauralucien.com/rsvp/token-haddad?s=s1");
+    expect(sent.props.rsvpUrl).toBe("https://lauralucien.com/rsvp/token-haddad?s=s1&home=1");
     const test = invitationMessage("reminder", party, [], { test: true });
     expect(test.props.rsvpUrl).toBe("https://lauralucien.com/rsvp/token-haddad?test=1");
     expect(test.subject).toBe("A gentle reminder from Laura & Lucien");
@@ -427,9 +427,12 @@ describe("dispatch", () => {
     expect(after?.scheduledId).toBeUndefined();
 
     const email = (await jobs(t)).find((job) => job.name === "email/send:sendEmail");
-    const [args] = email?.args as [{ to: string; template: string; subject: string; sendId: string; props: object }];
+    expect(email).toBeDefined();
+    const [args] = email!.args as [
+      { to: string; template: string; subject: string; sendId: string; props: { rsvpUrl: string } },
+    ];
     expect(args).toMatchObject({ to: "new@example.com", template: "reminder", sendId: row._id });
-    expect(args.props).toMatchObject({ rsvpUrl: expect.stringContaining(`?s=${row._id}`) });
+    expect(new URL(args.props.rsvpUrl).search).toBe(`?s=${row._id}`);
 
     // Running it twice sends once.
     await t.mutation(internal.campaigns.dispatch, { sendId: row._id });
@@ -676,7 +679,7 @@ describe("sendTestEmail", () => {
     expect(args.to).toBe(ADMIN_EMAIL);
     expect(args.subject).toBe("[Test] You are invited: Laura & Lucien, 17 July 2027");
     expect(args.sendId).toBeUndefined();
-    expect(args.props.rsvpUrl).toMatch(/\?test=1$/);
+    expect(args.props.rsvpUrl).toMatch(/\?test=1&home=1$/);
   });
 });
 
@@ -790,7 +793,7 @@ describe("skipReasonFor on WhatsApp", () => {
 
 describe("whatsAppInviteParams", () => {
   const party = { ...PARTY, _id: "p1" as Id<"parties">, _creationTime: 1 };
-  const keyOf = (flags: Partial<typeof PARTY>) => whatsAppInviteParams({ ...party, ...flags }, []).eventsKey;
+  const keyOf = (flags: Partial<typeof PARTY>) => whatsAppInviteParams("invite", { ...party, ...flags }, []).eventsKey;
   const linesOf = (flags: Partial<typeof PARTY>) => invitedEventLines({ ...party, ...flags }, []);
 
   it("keys the template by the party's events, in date order", () => {
@@ -811,7 +814,7 @@ describe("whatsAppInviteParams", () => {
 
   it("counts events a named guest was invited to further", () => {
     const guests = [{ invitedTo: { preWedding: false, wedding: true, brunch: true } }];
-    expect(whatsAppInviteParams(party, guests).eventsKey).toBe("wb");
+    expect(whatsAppInviteParams("invite", party, guests).eventsKey).toBe("wb");
     expect(invitedEventLines(party, guests)).toEqual([
       "the Wedding on Saturday 17 July 2027",
       "the Brunch on Sunday 18 July 2027",
@@ -819,18 +822,20 @@ describe("whatsAppInviteParams", () => {
   });
 
   it("asks for a reply by the deadline, or whenever once there is none", () => {
-    expect(whatsAppInviteParams(party, []).replyBy).toBe("Please reply when you can.");
-    expect(whatsAppInviteParams(party, [], {}, { deadline: "2027-06-01" }).replyBy).toBe(
+    expect(whatsAppInviteParams("invite", party, []).replyBy).toBe("Please reply when you can.");
+    expect(whatsAppInviteParams("invite", party, [], {}, { deadline: "2027-06-01" }).replyBy).toBe(
       "Please reply by Tuesday 1 June 2027.",
     );
-    expect(whatsAppInviteParams(party, [], {}, { deadline: "soon" }).replyBy).toBe("Please reply when you can.");
+    expect(whatsAppInviteParams("invite", party, [], {}, { deadline: "soon" }).replyBy).toBe(
+      "Please reply when you can.",
+    );
     process.env.RSVP_DEADLINE = "2027-06-01";
-    expect(whatsAppInviteParams(party, []).replyBy).toBe("Please reply by Tuesday 1 June 2027.");
+    expect(whatsAppInviteParams("invite", party, []).replyBy).toBe("Please reply by Tuesday 1 June 2027.");
   });
 
   it("never puts a new line, tab or run of spaces in a parameter", () => {
     process.env.RSVP_DEADLINE = "2027-06-01";
-    const messy = whatsAppInviteParams({ ...party, displayName: "Rae\n&\r\n  Cherif\t Haddad \n" }, [], {
+    const messy = whatsAppInviteParams("invite", { ...party, displayName: "Rae\n&\r\n  Cherif\t Haddad \n" }, [], {
       sendId: "s1" as Id<"sends">,
     });
     expect(messy.displayName).toBe("Rae & Cherif Haddad");
@@ -842,13 +847,16 @@ describe("whatsAppInviteParams", () => {
   });
 
   it("ends the link with the party's token, and the send id or test mark", () => {
-    expect(whatsAppInviteParams(party, [], { sendId: "s1" as Id<"sends"> }).button).toBe("token-haddad?s=s1");
-    expect(whatsAppInviteParams(party, [], { test: true }).button).toBe("token-haddad?test=1");
-    expect(whatsAppInviteParams(party, []).button).toBe("token-haddad");
+    expect(whatsAppInviteParams("invite", party, [], { sendId: "s1" as Id<"sends"> }).button).toBe(
+      "token-haddad?s=s1&home=1",
+    );
+    expect(whatsAppInviteParams("invite", party, [], { test: true }).button).toBe("token-haddad?test=1&home=1");
+    expect(whatsAppInviteParams("invite", party, []).button).toBe("token-haddad?home=1");
+    expect(whatsAppInviteParams("reminder", party, [], { test: true }).button).toBe("token-haddad?test=1");
   });
 
   it("carries nothing the couple keep private about the party", () => {
-    const params = whatsAppInviteParams({ ...party, who: "nayla" } as Doc<"parties">, []);
+    const params = whatsAppInviteParams("invite", { ...party, who: "nayla" } as Doc<"parties">, []);
     expect(Object.keys(params).sort()).toEqual(["button", "displayName", "eventsKey", "replyBy"]);
     const text = JSON.stringify(params);
     for (const secret of ["tier2", "Work", "Seat far from the bar", "nayla", "family"]) {
@@ -1237,7 +1245,7 @@ describe("WhatsApp runs", () => {
           displayName: "Rae and Cherif",
           eventsKey: "w",
           replyBy: "Please reply when you can.",
-          button: `${(await t.run((ctx) => ctx.db.get(a)))?.token}?s=${row._id}`,
+          button: `${(await t.run((ctx) => ctx.db.get(a)))?.token}?s=${row._id}&home=1`,
         },
         kind: "invite",
       },

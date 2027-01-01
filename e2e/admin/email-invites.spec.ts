@@ -115,7 +115,12 @@ test.describe("emailing invitations", () => {
     const phone = await outsider.newPage();
     await phone.goto(testLink);
     await waitForHydration(phone);
-    await expect(phone.getByText("Bassam").first()).toBeVisible();
+    await expect(phone.getByText("Welcome, Bassam")).toBeVisible();
+    await phone.getByRole("link", { name: "RSVP", exact: true }).last().click();
+    await expect(phone).toHaveURL(`/rsvp/${BASSAM.token}?test=1`);
+    await expect(phone.getByRole("button", { name: /^SEND (OUR|MY) REPLY$/ })).toBeVisible();
+    await phone.goto("/rsvp");
+    await expect(phone).toHaveURL(/\/enter\?redirect=%2Frsvp$/);
     await outsider.close();
     expect((await backend.activity(BASSAM.token)).visits).toHaveLength(0);
 
@@ -166,7 +171,8 @@ test.describe("emailing invitations", () => {
     const guest = await mail.newPage();
     await guest.goto(link);
     await waitForHydration(guest);
-    await expect(guest.getByText("Amal").first()).toBeVisible();
+    await expect(guest).toHaveURL("/");
+    await expect(guest.getByText("Welcome, Amal")).toBeVisible();
     await mail.close();
 
     await expect
@@ -310,7 +316,9 @@ test.describe("emailing reminders", () => {
     expect(reminder.subject).toBe(REMINDER_SUBJECT);
     expect(reminder.template).toBe("reminder");
     const sent = (await backend.activity(AMAL.token)).sends.find((send) => send.kind === "reminder");
-    expect(new URL(linkFromEmail(reminder.html, `/rsvp/${AMAL.token}`)).searchParams.get("s")).toBe(sent?._id);
+    const url = new URL(linkFromEmail(reminder.html, `/rsvp/${AMAL.token}`));
+    expect(url.searchParams.get("s")).toBe(sent?._id);
+    expect(url.searchParams.has("home")).toBe(false);
     expect(await backend.emailCount(BASSAM.email)).toBe(0);
     expect(await backend.emailCount("chadi@example.com")).toBe(0);
 

@@ -77,12 +77,13 @@ function Subhead({ children }: { children: ReactNode }) {
 const body = "font-display text-[17px] leading-[25px] text-bark";
 
 type InfoSectionsProps = {
+  showRegistry?: boolean;
   events: readonly ScheduleEvent[];
   faqs: readonly ShownFaq[];
   travelNotes: readonly ShownTravelNote[];
 };
 
-export function InfoSections({ events, faqs, travelNotes }: InfoSectionsProps) {
+export function InfoSections({ events, faqs, travelNotes, showRegistry = true }: InfoSectionsProps) {
   return (
     <div className={sectionWidth}>
       <Schedule events={events} />
@@ -90,7 +91,7 @@ export function InfoSections({ events, faqs, travelNotes }: InfoSectionsProps) {
       <Stay />
       <Faq faqs={faqs} />
       <Discover />
-      <Registry />
+      {showRegistry ? <Registry /> : null}
     </div>
   );
 }

@@ -107,7 +107,7 @@ test.describe("inviting on WhatsApp", () => {
     await dialog.getByRole("button", { name: "Send test" }).click();
     await expect(page.getByText("Test sent to the number ending 0109")).toBeVisible();
 
-    await expect.poll(async () => (await backend.latestWhatsApp("+14165550109"))?.button).toMatch(/\?test=1$/);
+    await expect.poll(async () => (await backend.latestWhatsApp("+14165550109"))?.button).toMatch(/\?test=1&home=1$/);
     expect((await backend.latestWhatsApp("+14165550109"))?.displayName).toBe("Amal");
     expect(await backend.whatsAppCount("+14165550101")).toBe(0);
     expect((await backend.activity("e2e-amal")).sends).toHaveLength(0);
@@ -177,7 +177,7 @@ test.describe("inviting on WhatsApp", () => {
     }
     const [send] = (await backend.activity("e2e-bassam")).sends;
     expect(send).toEqual(expect.objectContaining({ channel: "whatsapp", kind: "invite", to: "+14165550103" }));
-    expect((await backend.latestWhatsApp("+14165550103"))?.button).toBe(`e2e-bassam?s=${send._id}`);
+    expect((await backend.latestWhatsApp("+14165550103"))?.button).toBe(`e2e-bassam?s=${send._id}&home=1`);
 
     await page.keyboard.press("Escape");
     await openAdmin(page, "/admin/dashboard");
@@ -303,7 +303,7 @@ test.describe("inviting on WhatsApp", () => {
     await sheet.getByRole("button", { name: "Send again" }).click();
 
     await expect.poll(() => backend.whatsAppCount("+14165550131")).toBe(1);
-    expect((await backend.latestWhatsApp("+14165550131"))?.button).toBe(`e2e-ghada?s=${sendId}`);
+    expect((await backend.latestWhatsApp("+14165550131"))?.button).toBe(`e2e-ghada?s=${sendId}&home=1`);
     await expect(sheet.getByText("Sent", { exact: true })).toBeVisible();
     await expect(sheet.getByText("May not have gone")).toHaveCount(0);
     await expect(sheet.getByRole("button", { name: "Send again" })).toHaveCount(0);

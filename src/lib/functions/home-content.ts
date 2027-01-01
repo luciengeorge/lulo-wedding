@@ -28,7 +28,10 @@ type Invitation = {
   guests: { firstName: string; isPlusOne: boolean; invitedTo: EventFlags }[];
 };
 
-const HomeContentSchema = z.object({ as: z.string().max(64).optional() });
+const HomeContentSchema = z.object({
+  as: z.string().max(64).optional(),
+  testToken: z.string().trim().min(1).max(64).optional(),
+});
 
 /**
  * Everything on the home page that depends on who is looking.
@@ -47,10 +50,15 @@ export const getHomeContent = createServerFn({ method: "GET" })
     return Sentry.startSpan({ name: "getHomeContent" }, async () => {
       // Checked before the guest cookie: a couple who once picked a party on this
       // device still get the whole page.
-      const admin = (await getAdminSession()).status === "ok";
+      const signedIn = (await getAdminSession()).status === "ok";
+      const admin = signedIn && !data.testToken;
       const preview = admin && data.as ? await previewOf(data.as) : null;
       let invitation = preview;
-      if (!admin) {
+      if (data.testToken) {
+        // Test the party's view without changing who this device belongs to.
+        invitation = await invitationFor(data.testToken);
+        if (!invitation) return null;
+      } else if (!admin) {
         const session = await useGuestSession();
         if (!session.data.token) return null;
         invitation = await invitationFor(session.data.token);
@@ -74,7 +82,8 @@ export const getHomeContent = createServerFn({ method: "GET" })
         isAdmin: admin,
         guest: admin ? null : (invitation?.displayName ?? null),
         preview: preview?.displayName ?? null,
-        showAlbum: albumConfigured(),
+        showAlbum: (!data.testToken || signedIn) && albumConfigured(),
+        showRegistry: !data.testToken || signedIn,
         events,
         faqs: showTo(FAQS, keys),
         travelNotes: showTo(TRAVEL_NOTES, keys),

@@ -56,6 +56,27 @@ it("checks access and loads a guest's schedule in one query, ignoring a preview 
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({ path: "rsvp:getByToken" });
 });
 
+it("previews only the linked party without replacing the remembered guest or granting private access", async () => {
+  const party = {
+    displayName: "Test invitation",
+    headCount: 1,
+    invitedToWedding: true,
+    defaultInvitedTo: { preWedding: false, wedding: true, brunch: false },
+  };
+  request.mockResolvedValueOnce(Response.json({ status: "success", value: { party, guests: [] } }));
+  const home = await getHomeContent({ data: { testToken: "test-link" } });
+  expect(home).toMatchObject({
+    guest: party.displayName,
+    showAlbum: false,
+    showRegistry: false,
+    events: [{ key: "wedding" }],
+  });
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({ args: [{ token: "test-link" }] });
+  request.mockResolvedValueOnce(Response.json({ status: "success", value: null }));
+  expect(await getHomeContent({ data: { testToken: "unknown" } })).toBeNull();
+  expect(update).not.toHaveBeenCalled();
+});
+
 it("returns no content or access for an unknown device", async () => {
   session.token = undefined;
   expect(await getHomeContent({ data: {} })).toBeNull();

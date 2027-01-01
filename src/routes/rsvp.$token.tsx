@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
+import { createFileRoute, lazyRouteComponent, Link, notFound, redirect, useRouter } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import z from "zod";
 
@@ -15,6 +15,7 @@ import { CardLabel, RsvpCard, RsvpHeader, RsvpIntro, RsvpShell } from "@/compone
 import { convexErrorMessage } from "@/lib/convex-error";
 import { FEATURES } from "@/lib/flags";
 import { isGuestUnlocked, requireGuestUnlocked, unlockWithToken } from "@/lib/functions/guest-gate";
+import { getHomeContent } from "@/lib/functions/home-content";
 import { getRsvp, submitRsvp, VisitViaSchema } from "@/lib/functions/rsvp";
 import { invitedEvents, isBlankCard, RSVP_EVENTS, validateReply } from "@/lib/rsvp-rules";
 import { seo } from "@/lib/seo";
@@ -22,16 +23,17 @@ import { seo } from "@/lib/seo";
 /**
  * `s` is the send an email link came from; `via` is how a guest without a link
  * got here. Both only label the visit, so junk in either is dropped, not refused.
- * `test` marks a test copy the couple emailed themselves, whose visits are not counted.
+ * `home` opens the film first. A `test` copy never remembers the party or records a visit.
  */
+const flag = z
+  .union([z.literal(1), z.literal("1")])
+  .optional()
+  .catch(undefined);
 const RsvpSearchSchema = z.object({
   s: z.string().max(64).optional().catch(undefined),
   via: VisitViaSchema.optional().catch(undefined),
-  // The router reads `?test=1` as the number 1.
-  test: z
-    .union([z.literal(1), z.literal("1")])
-    .optional()
-    .catch(undefined),
+  test: flag,
+  home: flag,
 });
 
 export const Route = createFileRoute("/rsvp/$token")({
@@ -40,17 +42,35 @@ export const Route = createFileRoute("/rsvp/$token")({
     // Unfinished work must be unreachable, not merely unlinked. A guest who
     // guessed the path should get the 404 the rest of the site gives.
     if (!FEATURES.rsvp) throw notFound();
-    if (await isGuestUnlocked()) return;
+    // The invitation loader validates the link itself, even on a shared device.
+    if (search.home || (await isGuestUnlocked())) return;
     // A valid link is its own way in. Only a dead one gets the name search. A test
     // copy the couple opened is let in without this device becoming that party.
     if (await unlockWithToken({ data: { token: params.token, remember: search.test === undefined } })) return;
     return requireGuestUnlocked(location.href);
   },
-  loaderDeps: ({ search }) => ({ s: search.s, via: search.via, test: search.test !== undefined }),
+  loaderDeps: ({ search }) => ({
+    s: search.s,
+    via: search.via,
+    test: search.test !== undefined,
+    home: search.home !== undefined,
+  }),
   // Loaded on the server, so the invitation is in the first response rather than
   // a round trip later, and so the page does not depend on the browser's Convex
   // client, which holds queries until an auth token a guest will never have.
-  loader: ({ params, deps }) => getRsvp({ data: { token: params.token, ...deps } }),
+  loader: async ({ params: { token }, deps: { home, ...link }, location }) => {
+    if (!home) return getRsvp({ data: { token, ...link } });
+
+    if (link.test) {
+      const preview = await getHomeContent({ data: { testToken: token } });
+      if (preview) return { preview };
+    } else if (await getRsvp({ data: { token, ...link } })) {
+      // The guest cookie now identifies this party. Keep the token out of shared homepage links.
+      throw redirect({ to: "/", replace: true });
+    }
+    await requireGuestUnlocked(location.href);
+    return null;
+  },
   head: () => ({
     meta: seo({
       title: "RSVP",
@@ -73,11 +93,14 @@ type ContactEmail = { value: string; set: (value: string) => void };
 /** Taken from the query itself, so the screens cannot drift from what it returns. */
 type RsvpData = NonNullable<FunctionReturnType<typeof api.rsvp.getByToken>>;
 
+const TestHome = lazyRouteComponent(() => import("@/components/wedding/home"), "Home");
+
 function RsvpPage() {
   const { token } = Route.useParams();
   const data = Route.useLoaderData();
 
   if (data === null) return <NotFound />;
+  if ("preview" in data) return <TestHome data={data.preview} testToken={token} />;
 
   return <RsvpFlow token={token} data={data} />;
 }
